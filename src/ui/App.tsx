@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createHost } from '../plugins/builtin.ts';
 import { DocView, type ChatApi, type FileActions, type ViewActions } from './DocView.tsx';
 import { baseName, desktop, type DesktopApi } from './desktop.ts';
+import { closeAcp } from '../acp/connection.ts';
 import {
   activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, cycle, dirtyLabel, docName, initialDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText,
   type Docs,
@@ -73,6 +74,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     if (!doc) return;
     if (isUnsaved(doc) && !(await d.confirmDiscard(docName(doc)))) return;
     viewActions.current.delete(id);
+    closeAcp(id);
     setS((prev) => closeDoc(prev, id, NEW_TEXT));
   };
 

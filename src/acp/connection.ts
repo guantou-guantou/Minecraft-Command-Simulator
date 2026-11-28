@@ -1,0 +1,136 @@
+import { applyUpdate, emptyTurn, type Turn } from './transcript.ts';
+import { AcpClient, RpcError, sliceLines, startSession, type AgentInfo, type PermissionRequest } from './client.ts';
+import { ipcTransport } from './ipcTransport.ts';
+import { desktop } from '../ui/desktop.ts';
+
+export interface AcpConfig {
+  command: string;
+  args: string[];
+  cwd: string;
+}
+
+/** What the interface does for the connection; replaced whenever the pane is drawn again. */
+export interface AcpHooks {
+  getText(): string;
+  onTurn(turn: Turn): void;
+  permission(req: PermissionRequest): Promise<{ optionId: string } | 'cancelled'>;
+  /** Resolves when the user applied the change, throws when they refused it. */
+  write(content: string): Promise<void>;
+  onClosed(reason: string): void;
+}
+
+const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+const joinPath = (dir: string, name: string) => `${dir}${dir.includes('\\') ? '\\' : '/'}${name}`;
+const LOG_LINES = 40;
+
+const connections = new Map<number, AcpConnection>();
+
+/** One agent process and one session, for one script tab. */
+export class AcpConnection {
+  info!: AgentInfo;
+  sessionId = '';
+  virtualPath = '';
+  cwd = '';
+  turn: Turn = emptyTurn();
+  logs: string[] = [];
+  /** The script text the agent was last given, so that it is sent again only when it changed. */
+  lastScript: string | null = null;
+  prompts = 0;
+  /** A turn is running. */
+  busy = false;
+  closed: string | null = null;
+  hooks: AcpHooks;
+  private client!: AcpClient;
+  private id = '';
+  readonly key: string;
+  readonly docKey: number;
+
+  private constructor(docKey: number, key: string, hooks: AcpHooks) {
+    this.docKey = docKey;
+    this.key = key;
+    this.hooks = hooks;
+  }
+
+  static find(docKey: number): AcpConnection | undefined {
+    const c = connections.get(docKey);
+    return c && !c.closed ? c : undefined;
+  }
+
+  static configKey(cfg: AcpConfig): string {
+    return JSON.stringify([cfg.command, cfg.args, cfg.cwd]);
+  }
+
+  /** Starts the agent, initializes the protocol and opens a session. Throws a readable error when any step fails. */
+  static async open(docKey: number, docName: string, cfg: AcpConfig, hooks: AcpHooks): Promise<AcpConnection> {
+    AcpConnection.close(docKey);
+    const c = new AcpConnection(docKey, AcpConnection.configKey(cfg), hooks);
+    c.id = `doc-${docKey}-${Date.now()}`;
+    const started = await desktop?.acpStart(c.id, { command: cfg.command, args: cfg.args, cwd: cfg.cwd || undefined });
+    if (!started || started.error || !started.cwd) throw new Error(started?.error ?? 'The desktop shell is not available');
+    c.cwd = started.cwd;
+    c.virtualPath = joinPath(c.cwd, docName);
+    const off = desktop?.onAcp((kind, p) => {
+      if (kind === 'log' && p.id === c.id && p.text) c.logs = [...c.logs, ...p.text.split(/\r?\n/).filter(Boolean)].slice(-LOG_LINES);
+    });
+    c.client = new AcpClient(ipcTransport(c.id), {
+      update: (_s, u) => {
+        c.turn = applyUpdate(c.turn, u);
+        c.hooks.onTurn(c.turn);
+      },
+      permission: (req) => c.hooks.permission(req),
+      readText: async (path, line, limit) => {
+        if (norm(path) !== norm(c.virtualPath)) throw new RpcError('Only the open script can be read', -32602);
+        return sliceLines(c.hooks.getText(), line, limit);
+      },
+      writeText: async (path, content) => {
+        if (norm(path) !== norm(c.virtualPath)) throw new RpcError('Only the open script can be changed', -32602);
+        await c.hooks.write(content);
+      },
+      closed: (reason) => {
+        c.closed = reason;
+        off?.();
+        if (connections.get(docKey) === c) connections.delete(docKey);
+        c.hooks.onClosed(reason);
+      },
+    });
+    connections.set(docKey, c);
+    try {
+      const s = await startSession(c.client, c.cwd);
+      c.info = s.info;
+      c.sessionId = s.sessionId;
+      return c;
+    } catch (e) {
+      const tail = c.logs.slice(-5).join('\n');
+      AcpConnection.close(docKey);
+      throw new Error(tail ? `${(e as Error).message}\n${tail}` : (e as Error).message);
+    }
+  }
+
+  /** Sends one prompt turn and resolves to the stop reason; the turn so far is in `turn`. */
+  async ask(blocks: Record<string, unknown>[]): Promise<string> {
+    this.turn = emptyTurn();
+    this.prompts++;
+    this.busy = true;
+    try {
+      return await this.client.prompt(this.sessionId, blocks);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  cancel(): void {
+    if (!this.closed) this.client.cancel(this.sessionId);
+  }
+
+  static close(docKey: number): void {
+    const c = connections.get(docKey);
+    connections.delete(docKey);
+    if (c && !c.closed) {
+      c.closed = 'closed';
+      c.client?.dispose();
+    }
+  }
+}
+
+/** Ends the agent of a tab (closing the tab, a new conversation). */
+export const closeAcp = (docKey: number) => AcpConnection.close(docKey);

@@ -113,7 +113,8 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
   }
 }
 
-const DEFAULTS = { enabled: false, baseUrl: 'https://api.openai.com/v1', model: '', includeScript: true };
+const DEFAULTS = { enabled: false, baseUrl: 'https://api.openai.com/v1', model: '', includeScript: true, backend: 'api', acpCommand: '', acpArgs: '', acpCwd: '' };
+const BACKENDS = ['api', 'acp'];
 
 /** Settings live in one JSON file; the key is stored only as what `crypto.encrypt` returns (base64). */
 function loadSettings(fs, file, crypto) {
@@ -141,6 +142,8 @@ function saveSettings(fs, file, crypto, write, change) {
   const next = { ...cur.settings };
   for (const k of Object.keys(DEFAULTS)) if (change[k] !== undefined && typeof change[k] === typeof DEFAULTS[k]) next[k] = change[k];
   if (typeof next.baseUrl === 'string' && next.baseUrl.trim()) checkBaseUrl(next.baseUrl);
+  if (!BACKENDS.includes(next.backend)) throw new Error('Unknown backend');
+  if (next.acpCommand.length > 500 || next.acpArgs.length > 2000 || next.acpCwd.length > 500) throw new Error('The agent command, arguments or folder are too long');
   let key;
   if (change.key === undefined) {
     try {

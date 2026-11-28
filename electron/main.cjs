@@ -1,11 +1,15 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
+const acpProc = require('./acp-process.cjs');
 
 const DEV_URL = process.env.MC_SIM_DEV_URL || '';
+const APP_URL = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href;
+const sameApp = (url) => decodeURI(url.split(/[#?]/)[0]).toLowerCase() === decodeURI(APP_URL).toLowerCase();
 const SMOKE = process.env.MC_SIM_SMOKE === '1';
 const FILTERS = [{ name: 'MC Command Simulator', extensions: ['mcsim', 'txt'] }, { name: 'All files', extensions: ['*'] }];
 
@@ -314,7 +318,58 @@ function registerIpc() {
       dialog.showErrorBox(T('cannotOpen'), e.message);
       return null;
     }
-  });  ipcMain.handle('app:confirm-discard', (_e, name) => {
+  });  const acpAgents = new Map();
+  const acpSend = (channel, payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+  const stopAcp = (id) => {
+    const a = acpAgents.get(id);
+    acpAgents.delete(id);
+    a?.agent.kill();
+  };
+  app.on('before-quit', () => [...acpAgents.keys()].forEach(stopAcp));
+  ipcMain.handle('acp:start', (_e, id, cfg) => {
+    if (typeof id !== 'string' || !id || id.length > 64 || !cfg || typeof cfg.command !== 'string' || !cfg.command.trim() || cfg.command.length > 500) return { error: 'Enter the agent command in the settings first' };
+    const args = Array.isArray(cfg.args) && cfg.args.length <= 50 && cfg.args.every((a) => typeof a === 'string' && a.length <= 2000) ? cfg.args : null;
+    if (!args) return { error: 'Bad agent arguments' };
+    stopAcp(id);
+    if (acpAgents.size >= 8) return { error: 'Too many agents are running; close a tab first' };
+    let cwd = typeof cfg.cwd === 'string' ? cfg.cwd.trim() : '';
+    try {
+      if (cwd) {
+        if (!path.isAbsolute(cwd) || !fs.statSync(cwd).isDirectory()) return { error: `The working folder does not exist: ${cwd}` };
+      } else {
+        cwd = path.join(app.getPath('userData'), 'acp-scratch', id.replace(/[^\w-]/g, '_'));
+        fs.mkdirSync(cwd, { recursive: true });
+      }
+      const agent = acpProc.startAgent(
+        { command: cfg.command.trim(), args, cwd },
+        {
+          onMessage: (msg) => acpSend('acp:message', { id, msg }),
+          onLog: (text) => acpSend('acp:log', { id, text: String(text).slice(0, 4000) }),
+          onExit: (e) => {
+            if (acpAgents.get(id)?.agent === agent) acpAgents.delete(id);
+            acpSend('acp:exit', { id, ...e });
+          },
+        },
+      );
+      acpAgents.set(id, { agent, cwd });
+      return { cwd };
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ipcMain.handle('acp:send', (_e, id, msg) => {
+    const a = acpAgents.get(id);
+    if (!a || !msg || typeof msg !== 'object') return { error: 'The agent is not running' };
+    try {
+      a.agent.send(msg);
+      return {};
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ipcMain.handle('acp:stop', (_e, id) => stopAcp(id));  ipcMain.handle('app:confirm-discard', (_e, name) => {
     const r = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: [T('discard'), T('cancel')],
@@ -380,7 +435,7 @@ function createWindow() {
   win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {
-    if (!(DEV_URL && url.startsWith(DEV_URL)) && !url.startsWith('file://')) e.preventDefault();
+    if (!(DEV_URL && url.startsWith(DEV_URL)) && !sameApp(url)) e.preventDefault();
   });
   win.on('close', (e) => {
     if (forceClose || !state.dirty) return;

@@ -24,7 +24,7 @@ import type { PluginHost } from '../plugins/host.ts';
 import { EditorView } from '@codemirror/view';
 import { ChainPicker } from './ChainPicker.tsx';
 import { CodeEditor, type EditorHandle } from './CodeEditor.tsx';
-import type { Doc } from './docs.ts';
+import { docName, type Doc } from './docs.ts';
 import { Inspector, type Selection } from './Inspector.tsx';
 import { MIN, MIN_REST, SPLITTER, DEFAULT_LAYOUT, maxC1, maxC2, type Layout } from './layout.ts';
 import { parseMcText } from './mctext.ts';
@@ -420,7 +420,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
             <div className="drawer" ref={drawerRef} style={{ flex: `0 1 ${layout.drawer}px`, minWidth: MIN.drawer }}>
               <h3>{aiOpen ? t('ai.title') : panel?.title}<button className="close" onClick={() => setPanelId(null)}>x</button></h3>
               <div className="drawerbody">
-                {aiOpen ? <AiPane host={aiHost} chatApi={chatApi} /> : panel?.render({ sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const s = new Simulation(program); s.library = library.current; host.apply(s); return s; }, insertText: (t) => setText(`${text.replace(/\s*$/, '')}\n${t}\n`) })}
+                {aiOpen ? <AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} /> : panel?.render({ sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const s = new Simulation(program); s.library = library.current; host.apply(s); return s; }, insertText: (t) => setText(`${text.replace(/\s*$/, '')}\n${t}\n`) })}
               </div>
             </div>
           </>

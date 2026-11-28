@@ -6,6 +6,11 @@ import { desktop, type AiSettings } from './desktop.ts';
 import { isChatDirty, type ChatState } from './docs.ts';
 import { useLang, useT } from './I18n.tsx';
 import { Markdown } from './Markdown.tsx';
+import { splitArgs } from '../acp/args.ts';
+import { AcpConnection, closeAcp, type AcpHooks } from '../acp/connection.ts';
+import { buildAcpPrompt } from '../acp/prompt.ts';
+import type { PermissionRequest } from '../acp/client.ts';
+import { emptyTurn, type Turn } from '../acp/transcript.ts';
 
 export interface ChatApi {
   chat: ChatState;
@@ -40,25 +45,38 @@ interface Pending {
 
 const short = (s: string) => (s.length > 40 ? `${s.slice(0, 40)}...` : s).replace(/\s+/g, ' ');
 
-export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
+interface PendingWrite {
+  content: string;
+  base: string;
+  check: ChangeCheck;
+  resolve(): void;
+  reject(e: Error): void;
+}
+
+const STATUS_MARK: Record<string, string> = { completed: '✓', failed: '✗', in_progress: '…', pending: '·' };
+
+export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatApi: ChatApi; docId: number; docName: string }) {
   const t = useT();
   const [lang] = useLang();
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [form, setForm] = useState({ enabled: false, baseUrl: '', model: '', includeScript: true, key: '' });
+  const [form, setForm] = useState({ enabled: false, baseUrl: '', model: '', includeScript: true, key: '', backend: 'api' as 'api' | 'acp', acpCommand: '', acpArgs: '', acpCwd: '' });
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [input, setInput] = useState('');
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [stream, setStream] = useState<{ id: string; text: string } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [acpTurn, setAcpTurn] = useState<Turn | null>(null);
+  const [perm, setPerm] = useState<{ req: PermissionRequest; resolve(r: { optionId: string } | 'cancelled'): void } | null>(null);
+  const [writeReq, setWriteReq] = useState<PendingWrite | null>(null);
   const [, bump] = useState(0);
-  const live = useRef({ chatApi, stream, testId: '' });
-  live.current = { chatApi, stream, testId: live.current.testId };
+  const live = useRef({ chatApi, stream, testId: '', host, perm, writeReq, t });
+  live.current = { chatApi, stream, testId: live.current.testId, host, perm, writeReq, t };
   const listEnd = useRef<HTMLDivElement>(null);
 
   const load = (s: AiSettings) => {
     setSettings(s);
-    setForm({ enabled: s.enabled, baseUrl: s.baseUrl, model: s.model, includeScript: s.includeScript, key: '' });
+    setForm({ enabled: s.enabled, baseUrl: s.baseUrl, model: s.model, includeScript: s.includeScript, key: '', backend: s.backend, acpCommand: s.acpCommand, acpArgs: s.acpArgs, acpCwd: s.acpCwd });
   };
   useEffect(() => {
     void desktop?.aiGetSettings().then((s) => {
@@ -91,10 +109,16 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
   }, [t]);
   useEffect(() => {
     listEnd.current?.scrollIntoView?.({ block: 'end' });
-  }, [chatApi.chat.messages.length, stream?.text]);
+  }, [chatApi.chat.messages.length, stream?.text, acpTurn]);
+  useEffect(() => {
+    return () => {
+      live.current.perm?.resolve('cancelled');
+      live.current.writeReq?.reject(new Error('The pane was closed'));
+    };
+  }, []);
 
   const saveSettings = async () => {
-    const r = await desktop?.aiSetSettings({ enabled: form.enabled, baseUrl: form.baseUrl, model: form.model, includeScript: form.includeScript, ...(form.key ? { key: form.key } : {}) });
+    const r = await desktop?.aiSetSettings({ enabled: form.enabled, baseUrl: form.baseUrl, model: form.model, includeScript: form.includeScript, backend: form.backend, acpCommand: form.acpCommand, acpArgs: form.acpArgs, acpCwd: form.acpCwd, ...(form.key ? { key: form.key } : {}) });
     if (!r) return;
     if (r.error) setNote({ ok: false, text: r.error });
     else if (r.settings) {
@@ -106,8 +130,38 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
     const r = await desktop?.aiSetSettings({ key: '' });
     if (r?.settings) load(r.settings);
   };
+  const makeHooks = (): AcpHooks => ({
+    getText: () => live.current.host.scriptText,
+    onTurn: (turn) => setAcpTurn(turn),
+    permission: (req) => new Promise((resolve) => setPerm({ req, resolve })),
+    write: (content) =>
+      new Promise<void>((resolve, reject) => {
+        const base = live.current.host.scriptText;
+        setWriteReq({ content, base, check: checkChange(base, 0, base.length, content), resolve, reject });
+      }),
+    onClosed: (reason) => {
+      live.current.perm?.resolve('cancelled');
+      live.current.writeReq?.reject(new Error(reason));
+      setPerm(null);
+      setWriteReq(null);
+      setNote({ ok: false, text: live.current.t('ai.acpClosed', { reason }) });
+    },
+  });
+  const acpConfig = () => ({ command: (settings?.acpCommand ?? '').trim(), args: splitArgs(settings?.acpArgs ?? ''), cwd: (settings?.acpCwd ?? '').trim() });
+  const testAcp = async () => {
+    const cfg = acpConfig();
+    if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
+    setNote({ ok: true, text: t('ai.acpConnecting') });
+    try {
+      const c = await AcpConnection.open(docId, docName, cfg, makeHooks());
+      setNote({ ok: true, text: t('ai.acpConnected', { name: c.info.name ?? cfg.command }) });
+    } catch (e) {
+      setNote({ ok: false, text: (e as Error).message });
+    }
+  };
   const test = async () => {
     await saveSettings();
+    if (form.backend === 'acp') return void testAcp();
     const id = `test-${Date.now()}`;
     live.current.testId = id;
     const r = await desktop?.aiChat(id, [{ role: 'user', content: 'Reply with OK.' }], { test: true });
@@ -119,8 +173,54 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
   const next: ChatMessage = { role: 'user', content: input.trim(), ...(quotes.length ? { quotes } : {}) };
   const preview = useMemo(() => (showSettings ? '' : request(next).map((m) => `[${m.role}]\n${m.content}`).join('\n\n')), [showSettings, input, quotes, chatApi.chat.messages, settings, host.scriptText, lang]);
 
+  const sendAcp = async () => {
+    const cfg = acpConfig();
+    if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
+    setNote(null);
+    const userMsg = next;
+    chatApi.set([...chatApi.chat.messages, userMsg]);
+    setInput('');
+    setQuotes([]);
+    setStream({ id: 'acp', text: '' });
+    setAcpTurn(emptyTurn());
+    let conn = AcpConnection.find(docId);
+    if (conn && conn.key !== AcpConnection.configKey(cfg)) {
+      closeAcp(docId);
+      conn = undefined;
+    }
+    let stop = 'end_turn';
+    let failed: string | null = null;
+    try {
+      if (!conn) {
+        setNote({ ok: true, text: t('ai.acpConnecting') });
+        conn = await AcpConnection.open(docId, docName, cfg, makeHooks());
+        setNote(null);
+      } else conn.hooks = makeHooks();
+      if (conn.busy) throw new Error(t('ai.acpBusy'));
+      const script = settings?.includeScript && conn.lastScript !== host.scriptText ? host.scriptText : undefined;
+      const blocks = buildAcpPrompt({ first: conn.prompts === 0, language: lang, text: userMsg.content, quotes: userMsg.quotes, diagnostics: host.diagnostics, script, scriptPath: conn.virtualPath, embedded: conn.info.embeddedContext });
+      if (script !== undefined) conn.lastScript = script;
+      stop = await conn.ask(blocks);
+    } catch (e) {
+      failed = (e as Error).message;
+    }
+    const turn = conn?.turn ?? emptyTurn();
+    const stopped = stop === 'cancelled' ? `\n\n${t('ai.stopped')}` : '';
+    const empty = !turn.text && !turn.tools.length && !turn.thought;
+    if (!empty || (!failed && stop !== 'cancelled')) {
+      api().set([...api().chat.messages, { role: 'assistant', content: (turn.text || (empty ? t('ai.acpEmpty') : '')) + stopped, ...(turn.thought ? { thought: turn.thought } : {}), ...(turn.tools.length ? { tools: turn.tools } : {}) }]);
+    }
+    if (failed) setNote({ ok: false, text: failed });
+    setPerm(null);
+    setWriteReq(null);
+    setStream(null);
+    setAcpTurn(null);
+  };
+  const api = () => live.current.chatApi;
+
   const send = async () => {
     if (!input.trim() || stream) return;
+    if (settings?.backend === 'acp') return void sendAcp();
     setNote(null);
     const messages = request(next);
     const id = `chat-${Date.now()}`;
@@ -167,13 +267,15 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
   const newChat = async () => {
     if (isChatDirty({ chat: chatApi.chat } as never) && (await desktop?.choose(t('ai.discard'), [t('ai.discardYes'), t('ai.cancel')])) !== 0) return;
     chatApi.set([]);
-    void chatApi.chat.path;
+    closeAcp(docId);
   };
   const dirty = isChatDirty({ chat: chatApi.chat } as never);
 
   const renderMessage = (m: ChatMessage, key: string) => (
     <div key={key} className={`aimsg ${m.role}`}>
       <div className="aiwho">{m.role === 'user' ? t('ai.you') : t('ai.assistant')}</div>
+      {m.thought && <details className="aithought"><summary>{t('ai.thought')}</summary><div className="aitext">{m.thought}</div></details>}
+      {m.tools?.map((c) => <div key={c.id} className="aitool" title={c.detail ?? ''}><span>{STATUS_MARK[c.status] ?? '·'}</span> <b>{c.title}</b> <span className="muted">{c.kind}</span>{c.detail && <div className="aitooldetail">{short(c.detail)}</div>}</div>)}
       {m.quotes?.map((q, i) => (
         <button key={i} className="aiquote" onClick={() => host.goto(q.fromLine)} title={q.text}>{t('ai.lines', { from: q.fromLine, to: q.toLine })}: {short(q.text)}</button>
       ))}
@@ -215,6 +317,16 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
       {showSettings && settings && (
         <div className="aiset">
           <label><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> {t('ai.enabled')}</label>
+          <div className="nxrow"><span className="nxlabel">{t('ai.backend')}</span><select value={form.backend} onChange={(e) => setForm({ ...form, backend: e.target.value as 'api' | 'acp' })}><option value="api">{t('ai.backendApi')}</option><option value="acp">{t('ai.backendAcp')}</option></select></div>
+          {form.backend === 'acp' ? (
+            <>
+              <div className="nxrow"><span className="nxlabel">{t('ai.acpCommand')}</span><input style={{ flex: 1 }} value={form.acpCommand} onChange={(e) => setForm({ ...form, acpCommand: e.target.value })} /></div>
+              <div className="nxrow"><span className="nxlabel">{t('ai.acpArgs')}</span><input style={{ flex: 1 }} value={form.acpArgs} onChange={(e) => setForm({ ...form, acpArgs: e.target.value })} /></div>
+              <div className="nxrow"><span className="nxlabel">{t('ai.acpCwd')}</span><input style={{ flex: 1 }} placeholder={t('ai.acpCwdHint')} value={form.acpCwd} onChange={(e) => setForm({ ...form, acpCwd: e.target.value })} /></div>
+              <div className="muted">{t('ai.acpTrust')}</div>
+            </>
+          ) : (
+            <>
           <div className="nxrow"><span className="nxlabel">{t('ai.baseUrl')}</span><input style={{ flex: 1 }} value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} /></div>
           <div className="nxrow"><span className="nxlabel">{t('ai.model')}</span><input style={{ flex: 1 }} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} /></div>
           <div className="nxrow">
@@ -223,6 +335,8 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
             {settings.hasKey && <button onClick={() => void removeKey()}>{t('ai.keyRemove')}</button>}
           </div>
           {!settings.canEncrypt && <div className="muted">{t('ai.noEncrypt')}</div>}
+            </>
+          )}
           <label><input type="checkbox" checked={form.includeScript} onChange={(e) => setForm({ ...form, includeScript: e.target.checked })} /> {t('ai.includeScript')}</label>
           <div className="nxrow"><button onClick={() => void saveSettings()}>{t('ai.saveSettings')}</button><button onClick={() => void test()}>{t('ai.test')}</button></div>
         </div>
@@ -230,9 +344,46 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
       {!showSettings && settings && !settings.enabled && <div className="muted">{t('ai.off')}</div>}
       <div className="ailist">
         {chatApi.chat.messages.map((m, i) => renderMessage(m, `m${i}`))}
-        {stream && renderMessage({ role: 'assistant', content: stream.text || '...' }, 'stream')}
+        {stream && !acpTurn && renderMessage({ role: 'assistant', content: stream.text || '...' }, 'stream')}
+        {acpTurn && renderMessage({ role: 'assistant', content: acpTurn.text || '...', ...(acpTurn.thought ? { thought: acpTurn.thought } : {}), ...(acpTurn.tools.length ? { tools: acpTurn.tools } : {}) }, 'acp')}
+        {acpTurn && acpTurn.plan.length > 0 && <div className="aiplan"><b>{t('ai.plan')}</b>{acpTurn.plan.map((p, i) => <div key={i}>{STATUS_MARK[p.status] ?? '·'} {p.content}</div>)}</div>}
         <div ref={listEnd} />
       </div>
+      {perm && (
+        <div className="aipending">
+          <div className="nxhead">{t('ai.permission')}</div>
+          {(() => {
+            const call = perm.req.toolCall;
+            const known = AcpConnection.find(docId)?.turn.tools.find((c) => c.id === call.toolCallId);
+            const raw = call.rawInput === undefined ? '' : JSON.stringify(call.rawInput, null, 1);
+            return (
+              <>
+                <div><b>{String(call.title ?? known?.title ?? call.toolCallId ?? '')}</b> <span className="muted">{String(call.kind ?? known?.kind ?? '')}</span></div>
+                {raw && <pre className="aidiff">{raw.length > 2000 ? `...` : raw}</pre>}
+              </>
+            );
+          })()}
+          <div className="nxrow">
+            {perm.req.options.map((o) => <button key={o.optionId} onClick={() => { perm.resolve({ optionId: o.optionId }); setPerm(null); }}>{o.name}</button>)}
+            <button onClick={() => { perm.resolve('cancelled'); setPerm(null); }}>{t('ai.cancel')}</button>
+          </div>
+        </div>
+      )}
+      {writeReq && (
+        <div className="aipending">
+          <div className="nxhead">{t('ai.writeRequest')}</div>
+          <pre className="aidiff">{diffLines(writeReq.base, writeReq.content).map((d, i) => <div key={i} className={`d${d.kind === '+' ? 'add' : d.kind === '-' ? 'del' : 'same'}`}>{d.kind} {d.text}</div>)}</pre>
+          {writeReq.check.added.length ? (
+            <div className="nxstatus bad">{t('ai.problemsAdded', { n: writeReq.check.added.length })}{writeReq.check.added.slice(0, 6).map((d, i) => <div key={i}>{d.message}</div>)}</div>
+          ) : (
+            <div className="nxstatus ok">{t('ai.noProblems')}</div>
+          )}
+          <div className="nxrow">
+            <button onClick={() => { if (host.scriptText !== writeReq.base) { writeReq.reject(new Error(t('ai.writeStale'))); } else { host.replace(0, writeReq.base.length, writeReq.content); writeReq.resolve(); } setWriteReq(null); }}>{t('ai.apply')}</button>
+            <button onClick={() => { writeReq.reject(new Error(t('ai.rejected'))); setWriteReq(null); }}>{t('ai.reject')}</button>
+          </div>
+        </div>
+      )}
       {pending && (
         <div className="aipending">
           <div className="nxhead">{t('ai.changes')}</div>
@@ -255,7 +406,7 @@ export function AiPane({ host, chatApi }: { host: AiHost; chatApi: ChatApi }) {
         <textarea rows={3} value={input} placeholder={t('ai.placeholder')} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
         <div className="nxrow">
           <button onClick={quoteSelection}>{t('ai.quote')}</button>
-          {stream ? <button onClick={() => void desktop?.aiCancel(stream.id)}>{t('ai.stop')}</button> : <button disabled={!input.trim() || !settings?.enabled} onClick={() => void send()}>{t('ai.send')}</button>}
+          {stream ? <button onClick={() => { if (stream.id === 'acp') { AcpConnection.find(docId)?.cancel(); perm?.resolve('cancelled'); setPerm(null); writeReq?.reject(new Error(t('ai.rejected'))); setWriteReq(null); } else void desktop?.aiCancel(stream.id); }}>{t('ai.stop')}</button> : <button disabled={!input.trim() || !settings?.enabled} onClick={() => void send()}>{t('ai.send')}</button>}
         </div>
         {!showSettings && (
           <details>

@@ -118,3 +118,13 @@ test('the key is stored encrypted and only a replacement or removal changes it',
   assert.throws(() => ai.saveSettings(m.fs, 'f', crypto(false), m.write, { key: 'sk-new' }), /cannot encrypt/);
   assert.throws(() => ai.saveSettings(m.fs, 'f', crypto(), m.write, { baseUrl: 'http://example.com' }), /https/);
 });
+
+test('the agent settings have defaults and the backend is checked', () => {
+  const m = memory();
+  const d = ai.loadSettings(m.fs, 'f', crypto()).settings;
+  assert.deepEqual([d.backend, d.acpCommand, d.acpArgs, d.acpCwd], ['api', '', '', '']);
+  ai.saveSettings(m.fs, 'f', crypto(), m.write, { backend: 'acp', acpCommand: 'devin', acpArgs: 'acp' });
+  const s = ai.loadSettings(m.fs, 'f', crypto()).settings;
+  assert.deepEqual([s.backend, s.acpCommand, s.acpArgs], ['acp', 'devin', 'acp']);
+  assert.throws(() => ai.saveSettings(m.fs, 'f', crypto(), m.write, { backend: 'telepathy' }), /Unknown backend/);
+});

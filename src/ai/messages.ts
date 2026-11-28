@@ -11,10 +11,22 @@ export interface Quote {
   toLine: number;
 }
 
+/** One tool call of an ACP agent, as shown in the conversation. */
+export interface ToolCard {
+  id: string;
+  title: string;
+  kind: string;
+  status: string;
+  detail?: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   quotes?: Quote[];
+  /** An ACP agent's reasoning for this answer. */
+  thought?: string;
+  tools?: ToolCard[];
 }
 
 /** What a user message looks like to the model: the lines it quoted first, then the question. */
@@ -59,6 +71,9 @@ export function parseChat(text: string): ChatMessage[] {
     const quotes = Array.isArray(x.quotes)
       ? x.quotes.filter((q): q is Quote => !!q && typeof q.text === 'string' && Number.isInteger(q.fromLine) && Number.isInteger(q.toLine))
       : undefined;
-    return { role: x.role, content: x.content, ...(quotes?.length ? { quotes } : {}) };
+    const tools = Array.isArray(x.tools)
+      ? x.tools.filter((c): c is ToolCard => !!c && typeof c.id === 'string' && typeof c.title === 'string' && typeof c.status === 'string').map((c) => ({ id: c.id, title: c.title, kind: typeof c.kind === 'string' ? c.kind : 'other', status: c.status, ...(typeof c.detail === 'string' ? { detail: c.detail } : {}) }))
+      : undefined;
+    return { role: x.role, content: x.content, ...(quotes?.length ? { quotes } : {}), ...(typeof x.thought === 'string' && x.thought ? { thought: x.thought } : {}), ...(tools?.length ? { tools } : {}) };
   });
 }

@@ -28,6 +28,17 @@ contextBridge.exposeInMainWorld('desktop', {
   },
   chatSaveAs: (suggestedName, content) => ipcRenderer.invoke('chat:save-as', suggestedName, content),
   chatOpen: () => ipcRenderer.invoke('chat:open'),
+  acpStart: (id, cfg) => ipcRenderer.invoke('acp:start', id, cfg),
+  acpSend: (id, msg) => ipcRenderer.invoke('acp:send', id, msg),
+  acpStop: (id) => ipcRenderer.invoke('acp:stop', id),
+  onAcp: (cb) => {
+    const subs = ['message', 'log', 'exit'].map((k) => {
+      const listener = (_e, payload) => cb(k, payload);
+      ipcRenderer.on('acp:' + k, listener);
+      return () => ipcRenderer.removeListener('acp:' + k, listener);
+    });
+    return () => subs.forEach((off) => off());
+  },
   exportFolder: (files) => ipcRenderer.invoke('file:export-folder', files),
   choose: (message, buttons) => ipcRenderer.invoke('app:choose', message, buttons),
   confirmDiscard: (name) => ipcRenderer.invoke('app:confirm-discard', name),

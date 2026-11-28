@@ -11,6 +11,11 @@ export interface AiSettings {
   baseUrl: string;
   model: string;
   includeScript: boolean;
+  /** Where answers come from: an OpenAI-format API, or an agent started through the Agent Client Protocol. */
+  backend: 'api' | 'acp';
+  acpCommand: string;
+  acpArgs: string;
+  acpCwd: string;
   hasKey: boolean;
   canEncrypt: boolean;
 }
@@ -46,6 +51,11 @@ export interface DesktopApi {
   /** Asks where to save a conversation (.mcchat); resolves to the path, or null when cancelled. */
   chatSaveAs(suggestedName: string, content: string): Promise<string | null>;
   chatOpen(): Promise<{ path: string; content: string } | null>;
+  /** Starts an ACP agent as a subprocess; messages come back through onAcp. cwd empty means a scratch folder, which is returned. */
+  acpStart(id: string, cfg: { command: string; args: string[]; cwd?: string }): Promise<{ cwd?: string; error?: string }>;
+  acpSend(id: string, msg: Record<string, unknown>): Promise<{ error?: string }>;
+  acpStop(id: string): Promise<void>;
+  onAcp(cb: (kind: 'message' | 'log' | 'exit', payload: { id: string; msg?: Record<string, unknown>; text?: string; code?: number | null; signal?: string | null; error?: string }) => void): () => void;
   /** Asks for a folder and writes the files (relative paths with slashes) into it; resolves to the folder, or null when cancelled. */
   exportFolder(files: { path: string; content: string }[]): Promise<string | null>;
   /** A warning box with the given buttons; resolves to the index of the one pressed (the last one is also what closing the box does). */
