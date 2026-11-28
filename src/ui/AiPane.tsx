@@ -125,14 +125,19 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     };
   }, []);
 
-  const saveSettings = async () => {
+  /** Saves the form; resolves to the saved settings (the state is only updated in the next drawing), or null when saving failed. */
+  const saveSettings = async (): Promise<AiSettings | null> => {
     const r = await desktop?.aiSetSettings({ enabled: form.enabled, baseUrl: form.baseUrl, model: form.model, includeScript: form.includeScript, backend: form.backend, acpCommand: form.acpCommand, acpArgs: form.acpArgs, acpCwd: form.acpCwd, ...(form.key ? { key: form.key } : {}) });
-    if (!r) return;
-    if (r.error) setNote({ ok: false, text: r.error });
-    else if (r.settings) {
+    if (!r) return null;
+    if (r.error) {
+      setNote({ ok: false, text: r.error });
+      return null;
+    }
+    if (r.settings) {
       load(r.settings);
       setNote({ ok: true, text: t('ai.settingsSaved') });
     }
+    return r.settings ?? null;
   };
   const changeEnv = async (change: { envSet?: Record<string, string>; envRemove?: string[] }) => {
     const r = await desktop?.aiSetSettings(change);
@@ -167,9 +172,9 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     },
   });
   const acpConfigOf = (s: AiSettings | null) => ({ command: (s?.acpCommand ?? '').trim(), args: splitArgs(s?.acpArgs ?? ''), cwd: (s?.acpCwd ?? '').trim(), envRev: s?.acpEnvRev ?? 0 });
-  const acpConfig = () => acpConfigOf(settings);
-  const testAcp = async () => {
-    const cfg = acpConfig();
+  
+  const testAcp = async (s: AiSettings | null = settings) => {
+    const cfg = acpConfigOf(s);
     if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
     setNote({ ok: true, text: t('ai.acpConnecting') });
     try {
@@ -180,8 +185,9 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     }
   };
   const test = async () => {
-    await saveSettings();
-    if (form.backend === 'acp') return void testAcp();
+    const saved = await saveSettings();
+    if (!saved) return;
+    if (form.backend === 'acp') return void testAcp(saved);
     const id = `test-${Date.now()}`;
     live.current.testId = id;
     const r = await desktop?.aiChat(id, [{ role: 'user', content: 'Reply with OK.' }], { test: true });

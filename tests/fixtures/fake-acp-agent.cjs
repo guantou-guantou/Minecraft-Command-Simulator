@@ -69,6 +69,7 @@ async function prompt(msg) {
   turns++;
   update({ sessionUpdate: 'usage_update', used: 1000 * turns, size: 200000, cost: { amount: 0.01 * turns, currency: 'USD' } });
   send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  if (/late/.test(said)) setTimeout(() => update({ sessionUpdate: 'session_info_update', title: 'A title' }), 300);
 }
 
 rl.on('line', (line) => {

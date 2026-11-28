@@ -99,6 +99,7 @@ export class AcpConnection {
         else if (u?.sessionUpdate === 'usage_update') c.usage = parseUsage(u) ?? c.usage;
         else if (u?.sessionUpdate === 'available_commands_update') c.commands = parseCommands(u.availableCommands);
         else {
+          if (!c.busy) return;
           c.turn = applyUpdate(c.turn, u);
           c.hooks.onTurn(c.turn);
           return;
