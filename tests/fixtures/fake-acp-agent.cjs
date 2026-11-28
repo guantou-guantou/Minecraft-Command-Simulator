@@ -10,6 +10,18 @@ const text = (t) => ({ type: 'text', text: t });
 let cancelled = false;
 let caps = {};
 let sessionCwd = '';
+let turns = 0;
+const makeOptions = () => {
+  const o = [
+    { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'fast', options: [{ group: 'main', name: 'Main', options: [{ value: 'fast', name: 'Fast model' }, { value: 'smart', name: 'Smart model', description: 'The most capable' }] }] },
+    { id: 'effort', name: 'Reasoning', category: 'thought_level', type: 'select', currentValue: 'medium', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] },
+    { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'ask', options: [{ value: 'ask', name: 'Ask' }, { value: 'code', name: 'Code' }] },
+    { id: 'odd', name: 'Odd', type: 'slider', currentValue: 3 },
+  ];
+  if (caps.session && caps.session.configOptions && caps.session.configOptions.boolean) o.push({ id: 'brave', name: 'Brave', type: 'boolean', currentValue: false });
+  return o;
+};
+let options = [];
 const scriptPath = () => process.env.FAKE_PATH || require('node:path').join(sessionCwd, 'Untitled-1.mcsim');
 
 async function prompt(msg) {
@@ -50,8 +62,11 @@ async function prompt(msg) {
     update({ sessionUpdate: 'agent_message_chunk', content: text(r.error ? 'terminal refused ' + r.error.code : 'terminal ok') });
   }
   if (/envcheck/.test(said)) update({ sessionUpdate: 'agent_message_chunk', content: text('env=' + process.env.FAKE_SECRET + ' run_as_node=' + process.env.ELECTRON_RUN_AS_NODE) });
+  if (/cfgupdate/.test(said)) { options.find((x) => x.id === 'model').currentValue = 'smart'; update({ sessionUpdate: 'config_option_update', configOptions: options }); }
   if (/stream/.test(said)) for (const p of ['Hel', 'lo ', 'world']) update({ sessionUpdate: 'agent_message_chunk', content: text(p) });
   if (/plan/.test(said)) update({ sessionUpdate: 'plan', entries: [{ content: 'step one', priority: 'high', status: 'pending' }] });
+  turns++;
+  update({ sessionUpdate: 'usage_update', used: 1000 * turns, size: 200000, cost: { amount: 0.01 * turns, currency: 'USD' } });
   send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
 }
 
@@ -66,9 +81,17 @@ rl.on('line', (line) => {
   if (msg.method === 'session/new') {
     if (process.env.FAKE_AUTH && !global.authed) { global.authed = true; return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } }); }
     sessionCwd = msg.params.cwd;
-    return send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_1', _cwd: msg.params.cwd } });
+    options = makeOptions();
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_1', configOptions: options, _cwd: msg.params.cwd } });
+    return send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess_1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'plan', description: 'Make a plan', input: { hint: 'what to plan' } }, { name: 'test', description: 'Run tests' }] } } });
   }
   if (msg.method === 'session/prompt') return void prompt(msg);
+  if (msg.method === 'session/set_config_option') {
+    const o = options.find((x) => x.id === msg.params.configId);
+    if (!o) return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown option' } });
+    o.currentValue = msg.params.value;
+    return send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: options } });
+  }
   if (msg.method === 'session/cancel') { cancelled = true; return; }
   if (msg.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
 });

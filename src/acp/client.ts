@@ -102,7 +102,7 @@ export class AcpClient {
   async initialize(): Promise<AgentInfo> {
     const r = await this.request(
       'initialize',
-      { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false }, clientInfo: { name: 'mc-command-sim', title: 'MC Command Simulator', version: '0.4' } },
+      { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false, session: { configOptions: { boolean: {} } } }, clientInfo: { name: 'mc-command-sim', title: 'MC Command Simulator', version: '0.4' } },
       this.timeouts.initialize,
     );
     if (r?.protocolVersion !== 1) throw new Error(`The agent speaks ACP version ${r?.protocolVersion}, this program speaks version 1`);
@@ -120,10 +120,16 @@ export class AcpClient {
     await this.request('authenticate', { methodId }, this.timeouts.session);
   }
 
-  async newSession(cwd: string): Promise<string> {
+  async newSession(cwd: string): Promise<{ sessionId: string; configOptions: unknown }> {
     const r = await this.request('session/new', { cwd, mcpServers: [] }, this.timeouts.session);
     if (typeof r?.sessionId !== 'string') throw new Error('The agent did not return a session id');
-    return r.sessionId;
+    return { sessionId: r.sessionId, configOptions: r.configOptions };
+  }
+
+  /** Changes one option of the session; resolves to the complete list of options with their values. */
+  async setConfigOption(sessionId: string, configId: string, value: string | boolean): Promise<unknown> {
+    const r = await this.request('session/set_config_option', typeof value === 'boolean' ? { sessionId, configId, type: 'boolean', value } : { sessionId, configId, value }, this.timeouts.session);
+    return r?.configOptions;
   }
 
   /** Resolves to the stop reason when the turn ends. No timeout: a turn can take as long as the agent needs. */
@@ -207,16 +213,16 @@ export class AcpClient {
  * Initializes the connection and opens a session. When the agent wants a login first, it tries the agent-handled
  * authentication methods once (the ones that do not need a terminal) and asks again.
  */
-export async function startSession(client: AcpClient, cwd: string): Promise<{ info: AgentInfo; sessionId: string }> {
+export async function startSession(client: AcpClient, cwd: string): Promise<{ info: AgentInfo; sessionId: string; configOptions: unknown }> {
   const info = await client.initialize();
   try {
-    return { info, sessionId: await client.newSession(cwd) };
+    return { info, ...(await client.newSession(cwd)) };
   } catch (e) {
     const method = info.authMethods.find((m) => !m.type || m.type === 'agent');
     if (!(e instanceof RpcError) || !method) throw withLoginHint(e as Error, info);
     try {
       await client.authenticate(method.id);
-      return { info, sessionId: await client.newSession(cwd) };
+      return { info, ...(await client.newSession(cwd)) };
     } catch (e2) {
       throw withLoginHint(e2 as Error, info);
     }

@@ -1,6 +1,7 @@
 import { applyUpdate, emptyTurn, type Turn } from './transcript.ts';
 import { AcpClient, RpcError, sliceLines, startSession, type AgentInfo, type PermissionRequest } from './client.ts';
 import { ipcTransport } from './ipcTransport.ts';
+import { parseCommands, parseConfigOptions, parseUsage, type AgentCommand, type ConfigOption, type Usage } from './config.ts';
 import { desktop } from '../ui/desktop.ts';
 
 export interface AcpConfig {
@@ -19,6 +20,8 @@ export interface AcpHooks {
   /** Resolves when the user applied the change, throws when they refused it. */
   write(content: string): Promise<void>;
   onClosed(reason: string): void;
+  /** The options, the usage or the commands of the agent changed (see config, usage, commands of the connection). */
+  onMeta(): void;
 }
 
 const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
@@ -34,6 +37,10 @@ export class AcpConnection {
   virtualPath = '';
   cwd = '';
   turn: Turn = emptyTurn();
+  /** What the agent offers and reports about the session. */
+  config: ConfigOption[] = [];
+  usage: Usage | null = null;
+  commands: AgentCommand[] = [];
   logs: string[] = [];
   /** The script text the agent was last given, so that it is sent again only when it changed. */
   lastScript: string | null = null;
@@ -76,8 +83,15 @@ export class AcpConnection {
     });
     c.client = new AcpClient(ipcTransport(c.id), {
       update: (_s, u) => {
-        c.turn = applyUpdate(c.turn, u);
-        c.hooks.onTurn(c.turn);
+        if (u?.sessionUpdate === 'config_option_update') c.config = parseConfigOptions(u.configOptions);
+        else if (u?.sessionUpdate === 'usage_update') c.usage = parseUsage(u) ?? c.usage;
+        else if (u?.sessionUpdate === 'available_commands_update') c.commands = parseCommands(u.availableCommands);
+        else {
+          c.turn = applyUpdate(c.turn, u);
+          c.hooks.onTurn(c.turn);
+          return;
+        }
+        c.hooks.onMeta();
       },
       permission: (req) => c.hooks.permission(req),
       readText: async (path, line, limit) => {
@@ -100,6 +114,8 @@ export class AcpConnection {
       const s = await startSession(c.client, c.cwd);
       c.info = s.info;
       c.sessionId = s.sessionId;
+      c.config = parseConfigOptions(s.configOptions);
+      c.hooks.onMeta();
       return c;
     } catch (e) {
       const message = (e as Error).message;
@@ -119,6 +135,12 @@ export class AcpConnection {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Changes one option of the agent (model, reasoning level, ...); the agent answers with the complete list. */
+  async setConfig(id: string, value: string | boolean): Promise<void> {
+    this.config = parseConfigOptions(await this.client.setConfigOption(this.sessionId, id, value));
+    this.hooks.onMeta();
   }
 
   cancel(): void {

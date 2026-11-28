@@ -11,6 +11,7 @@ import { AcpConnection, closeAcp, type AcpHooks } from '../acp/connection.ts';
 import { buildAcpPrompt } from '../acp/prompt.ts';
 import type { PermissionRequest } from '../acp/client.ts';
 import { emptyTurn, type Turn } from '../acp/transcript.ts';
+import { matchCommands, tokens } from '../acp/config.ts';
 
 export interface ChatApi {
   chat: ChatState;
@@ -69,6 +70,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   const [acpTurn, setAcpTurn] = useState<Turn | null>(null);
   const [perm, setPerm] = useState<{ req: PermissionRequest; resolve(r: { optionId: string } | 'cancelled'): void } | null>(null);
   const [writeReq, setWriteReq] = useState<PendingWrite | null>(null);
+  const [, setMetaRev] = useState(0);
   const [envName, setEnvName] = useState('');
   const [envValue, setEnvValue] = useState('');
   const [, bump] = useState(0);
@@ -152,6 +154,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
         const base = live.current.host.scriptText;
         setWriteReq({ content, base, check: checkChange(base, 0, base.length, content), resolve, reject });
       }),
+    onMeta: () => setMetaRev((n) => n + 1),
     onClosed: (reason) => {
       live.current.perm?.resolve('cancelled');
       live.current.writeReq?.reject(new Error(reason));
@@ -233,6 +236,18 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     setAcpTurn(null);
   };
   const api = () => live.current.chatApi;
+
+  const conn = settings?.backend === 'acp' ? AcpConnection.find(docId) : undefined;
+  const setOption = async (id: string, value: string | boolean) => {
+    try {
+      await conn?.setConfig(id, value);
+    } catch (e) {
+      setNote({ ok: false, text: (e as Error).message });
+    }
+  };
+  const slash = conn ? matchCommands(input, conn.commands) : [];
+  const usage = conn?.usage;
+  const usagePct = usage ? Math.min(100, Math.round((usage.used / usage.size) * 100)) : 0;
 
   const send = async () => {
     if (!input.trim() || stream) return;
@@ -420,13 +435,42 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
           <div className="nxrow"><button onClick={apply}>{t('ai.apply')}</button><button onClick={() => setPending(null)}>{t('ai.cancel')}</button></div>
         </div>
       )}
-      <div className="aiinput">
+      {conn && !showSettings && (conn.config.length > 0 || usage) && (
+        <div className="aimeta">
+          {conn.config.map((o) =>
+            o.type === 'boolean' ? (
+              <label key={o.id} title={o.description ?? ''}><input type="checkbox" checked={o.currentValue === true} onChange={(e) => void setOption(o.id, e.target.checked)} /> {o.name}</label>
+            ) : (
+              <label key={o.id} title={o.description ?? ''}>
+                {o.name}{' '}
+                <select value={String(o.currentValue)} onChange={(e) => void setOption(o.id, e.target.value)}>
+                  {o.groups.map((g, i) => {
+                    const items = g.options.map((v) => <option key={v.value} value={v.value} title={v.description ?? ''}>{v.name}</option>);
+                    return g.name ? <optgroup key={i} label={g.name}>{items}</optgroup> : items;
+                  })}
+                </select>
+              </label>
+            ),
+          )}
+          {usage && (
+            <span className="aiusage" title={`${usage.used} / ${usage.size}`}>
+              <span className="aiusagebar"><i style={{ width: `${usagePct}%` }} /></span> {t('ai.usage', { used: tokens(usage.used), size: tokens(usage.size), pct: usagePct })}
+              {usage.cost ? ` · ${t('ai.cost', { amount: usage.cost.amount.toFixed(usage.cost.amount < 1 ? 4 : 2), currency: usage.cost.currency })}` : ''}
+            </span>
+          )}
+        </div>
+      )}      <div className="aiinput">
         {quotes.map((q, i) => (
           <span key={i} className="aiquote">
             <button onClick={() => host.goto(q.fromLine)}>{t('ai.lines', { from: q.fromLine, to: q.toLine })}: {short(q.text)}</button>
             <button onClick={() => setQuotes(quotes.filter((_, k) => k !== i))}>x</button>
           </span>
         ))}
+        {slash.length > 0 && (
+          <div className="aislash">
+            {slash.map((c) => <button key={c.name} onClick={() => setInput(`/${c.name} `)}>/{c.name} <span className="muted">{c.description}{c.hint ? ` - ${c.hint}` : ''}</span></button>)}
+          </div>
+        )}
         <textarea rows={3} value={input} placeholder={t('ai.placeholder')} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
         <div className="nxrow">
           <button onClick={quoteSelection}>{t('ai.quote')}</button>
