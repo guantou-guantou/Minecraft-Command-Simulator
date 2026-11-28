@@ -45,8 +45,9 @@ function findOnPath(command, env = process.env, exists = fs.existsSync, platform
  */
 function startAgent({ command, args = [], cwd, env = {} }, handlers) {
   if (!command || typeof command !== 'string') throw new Error('The agent command is empty');
-  const childEnv = { ...process.env, ...env };
-  delete childEnv.ELECTRON_RUN_AS_NODE;
+  const inherited = { ...process.env };
+  delete inherited.ELECTRON_RUN_AS_NODE;
+  const childEnv = { ...inherited, ...env };
   let child = null;
   let exited = false;
   let buffer = '';
