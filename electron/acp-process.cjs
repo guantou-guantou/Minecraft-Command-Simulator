@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 
 const MAX_LINE = 32 * 1024 * 1024;
 
@@ -25,12 +25,52 @@ function spawnPlan(command, args, platform = process.platform) {
   return { file: command, args, verbatim: false };
 }
 
+/** The value of a registry variable from `reg query` output, or '' when there is none. */
+function parseRegValue(output) {
+  const m = /\bPath\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(String(output));
+  return m ? m[1].trim() : '';
+}
+
+/** Expands %NAME% the way Windows does, using `env` (case-insensitive). */
+function expandVars(text, env) {
+  const lower = Object.fromEntries(Object.entries(env).map(([k, v]) => [k.toLowerCase(), v]));
+  return text.replace(/%([^%]+)%/g, (all, name) => lower[name.toLowerCase()] ?? all);
+}
+
+/**
+ * The PATH a program started now would get: the one this process has, plus the folders of the current user and machine PATH in the registry
+ * that it lacks. A program that was started before an installer added its folder (an npm global folder, say) keeps the old PATH otherwise.
+ */
+function mergePath(processPath, registryPaths, env = process.env) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of [processPath, ...registryPaths].flatMap((p) => String(p || '').split(';'))) {
+    const dir = expandVars(raw.trim().replace(/^"(.*)"$/, '$1'), env);
+    if (!dir) continue;
+    const key = dir.replace(/[\\/]+$/, '').toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(dir);
+  }
+  return out.join(';');
+}
+
+function readRegistryPaths() {
+  const read = (key) => {
+    try {
+      return parseRegValue(execFileSync('reg', ['query', key, '/v', 'Path'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }));
+    } catch {
+      return '';
+    }
+  };
+  return [read('HKCU\\Environment'), read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')];
+}
 /** On Windows a bare command like `npx` is a .cmd file somewhere on PATH; finds it the way cmd.exe would. Returns null when there is none. */
 function findOnPath(command, env = process.env, exists = fs.existsSync, platform = process.platform) {
   if (platform !== 'win32') return command;
   const exts = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
   const hasExt = /\.[A-Za-z0-9]+$/.test(command);
-  const dirs = /[\\/]/.test(command) ? [''] : (env.PATH || env.Path || '').split(';').filter(Boolean);
+  const dirs = /[\\/]/.test(command) ? [''] : (env.PATH || env.Path || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
   for (const dir of dirs) {
     const base = dir ? path.join(dir, command) : command;
     for (const candidate of hasExt ? [base] : exts.map((e) => base + e.toLowerCase())) if (exists(candidate)) return candidate;
@@ -48,6 +88,10 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
   const inherited = { ...process.env };
   delete inherited.ELECTRON_RUN_AS_NODE;
   const childEnv = { ...inherited, ...env };
+  if (process.platform === 'win32') {
+    const key = Object.keys(childEnv).find((k) => k.toLowerCase() === 'path') ?? 'Path';
+    childEnv[key] = mergePath(childEnv[key], readRegistryPaths(), childEnv);
+  }
   let child = null;
   let exited = false;
   let buffer = '';
@@ -136,4 +180,4 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
   };
 }
 
-module.exports = { startAgent, splitArgs, spawnPlan, findOnPath };
+module.exports = { startAgent, splitArgs, spawnPlan, findOnPath, mergePath, parseRegValue };

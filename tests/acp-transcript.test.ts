@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { applyUpdate, emptyTurn } from '../src/acp/transcript.ts';
 import { parseChat, serializeChat } from '../src/ai/messages.ts';
 
-const { findOnPath } = createRequire(import.meta.url)('../electron/acp-process.cjs') as { findOnPath(c: string, env: Record<string, string>, exists: (p: string) => boolean, platform: string): string | null };
+const { findOnPath, mergePath, parseRegValue } = createRequire(import.meta.url)('../electron/acp-process.cjs') as { findOnPath(c: string, env: Record<string, string>, exists: (p: string) => boolean, platform: string): string | null; mergePath(p: string, reg: string[], env?: Record<string, string>): string; parseRegValue(o: string): string };
 
 test('updates build up a turn: text, thought, tool calls merged by id, and the plan', () => {
   const updates = [
@@ -46,4 +46,14 @@ test('on Windows a bare command is looked up on PATH with the usual extensions',
   assert.equal(findOnPath('a.bat', env, exists, 'win32'), 'D:\\tools\\a.bat');
   assert.equal(findOnPath('nothing', env, exists, 'win32'), null);
   assert.equal(findOnPath('whatever', env, exists, 'linux'), 'whatever');
+});
+
+test('the PATH of an agent gets the registry folders this process was started without', () => {
+  const env = { USERPROFILE: 'C:\\Users\\u' };
+  assert.equal(mergePath('C:\\a;C:\\b\\', ['%USERPROFILE%\\.npm-global;"C:\\b";C:\\c', 'C:\\A'], env), 'C:\\a;C:\\b\\;C:\\Users\\u\\.npm-global;C:\\c');
+  assert.equal(mergePath('', [], env), '');
+  assert.equal(parseRegValue('\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    C:\\x;%USERPROFILE%\\y\r\n'), 'C:\\x;%USERPROFILE%\\y');
+  assert.equal(parseRegValue('ERROR: The system was unable to find the specified registry key or value.'), '');
+  const exists = (p: string) => p === 'C:\\q\\tool.cmd';
+  assert.equal(findOnPath('tool', { PATH: '"C:\\q";C:\\z' }, exists, 'win32'), 'C:\\q\\tool.cmd');
 });
