@@ -102,9 +102,10 @@ export class AcpConnection {
       c.sessionId = s.sessionId;
       return c;
     } catch (e) {
-      const tail = c.logs.slice(-5).join('\n');
+      const message = (e as Error).message;
+      const tail = c.logs.slice(-5).filter((l) => !message.includes(l)).join('\n');
       AcpConnection.close(docKey);
-      throw new Error(tail ? `${(e as Error).message}\n${tail}` : (e as Error).message);
+      throw new Error(tail ? `${message}\n${tail}` : message);
     }
   }
 

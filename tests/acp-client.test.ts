@@ -110,7 +110,7 @@ test('an agent that dies fails the turn and reports why; unreadable output is on
   assert.ok(log.logs.some((l) => /not a protocol message/.test(l)));
   await assert.rejects(prompt(client, sid, 'crash'), /exit code 3/);
   assert.equal(log.closed.length, 1);
-  await assert.rejects(prompt(client, sid, 'stream'), /not running/);
+  await assert.rejects(prompt(client, sid, 'stream'), /exit code 3/);
 });
 
 test('a missing command is reported by name', async () => {
@@ -156,4 +156,10 @@ test('an environment variable given to the agent is passed on, but ELECTRON_RUN_
     if (before === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
     else process.env.ELECTRON_RUN_AS_NODE = before;
   }
+});
+
+test('an agent that quits at once is reported with its exit code and what it printed, even if it quit before the first message', async () => {
+  const { client } = connect({}, {}, process.execPath, ['-e', "process.stderr.write('boom: not logged in'); process.exit(2)"]);
+  await new Promise((r) => setTimeout(r, 600));
+  await assert.rejects(client.initialize(), /exit code 2.*boom: not logged in/);
 });

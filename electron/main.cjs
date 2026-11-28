@@ -327,13 +327,14 @@ function registerIpc() {
     acpAgents.delete(id);
     a?.agent.kill();
   };
+  const aliveAgents = () => [...acpAgents.values()].filter((a) => !a.exited).length;
   app.on('before-quit', () => [...acpAgents.keys()].forEach(stopAcp));
   ipcMain.handle('acp:start', (_e, id, cfg) => {
     if (typeof id !== 'string' || !id || id.length > 64 || !cfg || typeof cfg.command !== 'string' || !cfg.command.trim() || cfg.command.length > 500) return { error: 'Enter the agent command in the settings first' };
     const args = Array.isArray(cfg.args) && cfg.args.length <= 50 && cfg.args.every((a) => typeof a === 'string' && a.length <= 2000) ? cfg.args : null;
     if (!args) return { error: 'Bad agent arguments' };
     stopAcp(id);
-    if (acpAgents.size >= 8) return { error: 'Too many agents are running; close a tab first' };
+    if (aliveAgents() >= 8) return { error: 'Too many agents are running; close a tab first' };
     let cwd = typeof cfg.cwd === 'string' ? cfg.cwd.trim() : '';
     try {
       if (cwd) {
@@ -348,12 +349,13 @@ function registerIpc() {
           onMessage: (msg) => acpSend('acp:message', { id, msg }),
           onLog: (text) => acpSend('acp:log', { id, text: String(text).slice(0, 4000) }),
           onExit: (e) => {
-            if (acpAgents.get(id)?.agent === agent) acpAgents.delete(id);
+            const entry = acpAgents.get(id);
+            if (entry?.agent === agent) entry.exited = true;
             acpSend('acp:exit', { id, ...e });
           },
         },
       );
-      acpAgents.set(id, { agent, cwd });
+      acpAgents.set(id, { agent, cwd, exited: false });
       return { cwd };
     } catch (e) {
       return { error: e.message };

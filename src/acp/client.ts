@@ -61,6 +61,7 @@ export class AcpClient {
   private nextId = 1;
   private pending = new Map<number | string, { resolve: (v: any) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }>();
   private closed = false;
+  private closeReason = '';
   info: AgentInfo | null = null;
   private transport: Transport;
   private handlers: ClientHandlers;
@@ -75,7 +76,7 @@ export class AcpClient {
   }
 
   private request(method: string, params: Msg, timeoutMs?: number): Promise<any> {
-    if (this.closed) return Promise.reject(new Error('The agent is not running'));
+    if (this.closed) return Promise.reject(new Error(this.closeReason && this.closeReason !== 'closed' ? this.closeReason : 'The agent is not running'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const entry: { resolve: (v: any) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> } = { resolve, reject };
@@ -143,6 +144,7 @@ export class AcpClient {
   private shutdown(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.closeReason = reason;
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
       p.reject(new Error(reason === 'closed' ? 'The connection was closed' : reason));

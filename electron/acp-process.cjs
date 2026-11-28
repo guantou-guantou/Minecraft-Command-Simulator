@@ -51,6 +51,16 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
   let child = null;
   let exited = false;
   let buffer = '';
+  let why = '';
+  const tail = [];
+  const note = (text) => {
+    for (const l of String(text).split(/\r?\n/)) if (l.trim()) tail.push(l.trim().slice(0, 300));
+    while (tail.length > 20) tail.shift();
+  };
+  const describe = (e) => {
+    const base = e.error ?? (e.signal ? `The agent was stopped (${e.signal})` : `The agent stopped (exit code ${e.code})`);
+    return tail.length ? `${base}: ${tail.slice(-4).join(' | ')}` : base;
+  };
 
   const resolved = findOnPath(command, childEnv);
   if (!resolved) {
@@ -74,6 +84,7 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
         try {
           handlers.onMessage(JSON.parse(line));
         } catch {
+          note(line);
           handlers.onLog?.(`(not a protocol message) ${line.slice(0, 300)}`);
         }
       }
@@ -82,17 +93,22 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
         handlers.onLog?.('A message from the agent was too long and was dropped');
       }
     });
-    c.stderr.on('data', (t) => handlers.onLog?.(t));
+    c.stderr.on('data', (t) => {
+      note(t);
+      handlers.onLog?.(t);
+    });
     c.stdin.on('error', () => {});
     c.on('error', (e) => {
       if (exited) return;
       exited = true;
-      handlers.onExit({ code: null, signal: null, error: e.code === 'ENOENT' ? `Cannot find the command "${command}"` : e.message });
+      why = describe({ error: e.code === 'ENOENT' ? `Cannot find the command "${command}"` : e.message });
+      handlers.onExit({ code: null, signal: null, error: why });
     });
     c.on('close', (code, signal) => {
       if (exited || c !== child) return;
       exited = true;
-      handlers.onExit({ code, signal });
+      why = describe({ code, signal });
+      handlers.onExit({ code, signal, error: why });
     });
     return c;
   };
@@ -103,7 +119,7 @@ function startAgent({ command, args = [], cwd, env = {} }, handlers) {
       return child?.pid;
     },
     send(obj) {
-      if (exited || !child?.stdin.writable) throw new Error('The agent is not running');
+      if (exited || !child?.stdin.writable) throw new Error(why || 'The agent is not running');
       child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
     kill() {
