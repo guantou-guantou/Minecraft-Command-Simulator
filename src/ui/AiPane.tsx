@@ -7,7 +7,7 @@ import { isChatDirty, type ChatState } from './docs.ts';
 import { useLang, useT } from './I18n.tsx';
 import { Markdown } from './Markdown.tsx';
 import { splitArgs } from '../acp/args.ts';
-import { AcpConnection, closeAcp, type AcpHooks } from '../acp/connection.ts';
+import { AcpConnection, closeAcp, listenAcp, type AcpHooks } from '../acp/connection.ts';
 import { buildAcpPrompt } from '../acp/prompt.ts';
 import type { PermissionRequest } from '../acp/client.ts';
 import { emptyTurn, type Turn } from '../acp/transcript.ts';
@@ -76,7 +76,9 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   const [, bump] = useState(0);
   const live = useRef({ chatApi, stream, testId: '', host, perm, writeReq, t });
   live.current = { chatApi, stream, testId: live.current.testId, host, perm, writeReq, t };
-  const listEnd = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  /** Follow the end of the conversation only while the user is at the end. */
+  const stick = useRef(true);
 
   const load = (s: AiSettings) => {
     setSettings(s);
@@ -112,8 +114,10 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     };
   }, [t]);
   useEffect(() => {
-    listEnd.current?.scrollIntoView?.({ block: 'end' });
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [chatApi.chat.messages.length, stream?.text, acpTurn]);
+  useEffect(() => listenAcp(docId, () => setMetaRev((n) => n + 1)), [docId]);
   useEffect(() => {
     return () => {
       live.current.perm?.resolve('cancelled');
@@ -154,7 +158,6 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
         const base = live.current.host.scriptText;
         setWriteReq({ content, base, check: checkChange(base, 0, base.length, content), resolve, reject });
       }),
-    onMeta: () => setMetaRev((n) => n + 1),
     onClosed: (reason) => {
       live.current.perm?.resolve('cancelled');
       live.current.writeReq?.reject(new Error(reason));
@@ -197,6 +200,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
     setNote(null);
     const userMsg = next;
+    stick.current = true;
     chatApi.set([...chatApi.chat.messages, userMsg]);
     setInput('');
     setQuotes([]);
@@ -237,7 +241,9 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   };
   const api = () => live.current.chatApi;
 
-  const conn = settings?.backend === 'acp' ? AcpConnection.find(docId) : undefined;
+  const found = settings?.backend === 'acp' ? AcpConnection.find(docId) : undefined;
+  /** The options belong to the agent that was started with the current settings; after a change they are hidden until the next question restarts it. */
+  const conn = found && found.key === AcpConnection.configKey(acpConfigOf(settings)) ? found : undefined;
   const setOption = async (id: string, value: string | boolean) => {
     try {
       await conn?.setConfig(id, value);
@@ -253,6 +259,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     if (!input.trim() || stream) return;
     if (settings?.backend === 'acp') return void sendAcp();
     setNote(null);
+    stick.current = true;
     const messages = request(next);
     const id = `chat-${Date.now()}`;
     chatApi.set([...chatApi.chat.messages, next]);
@@ -381,12 +388,11 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
         </div>
       )}
       {!showSettings && settings && !settings.enabled && <div className="muted">{t('ai.off')}</div>}
-      <div className="ailist">
+      <div className="ailist" ref={listRef} onScroll={() => { const el = listRef.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {chatApi.chat.messages.map((m, i) => renderMessage(m, `m${i}`))}
         {stream && !acpTurn && renderMessage({ role: 'assistant', content: stream.text || '...' }, 'stream')}
         {acpTurn && renderMessage({ role: 'assistant', content: acpTurn.text || '...', ...(acpTurn.thought ? { thought: acpTurn.thought } : {}), ...(acpTurn.tools.length ? { tools: acpTurn.tools } : {}) }, 'acp')}
         {acpTurn && acpTurn.plan.length > 0 && <div className="aiplan"><b>{t('ai.plan')}</b>{acpTurn.plan.map((p, i) => <div key={i}>{STATUS_MARK[p.status] ?? '·'} {p.content}</div>)}</div>}
-        <div ref={listEnd} />
       </div>
       {perm && (
         <div className="aipending">

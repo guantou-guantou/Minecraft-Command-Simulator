@@ -20,8 +20,6 @@ export interface AcpHooks {
   /** Resolves when the user applied the change, throws when they refused it. */
   write(content: string): Promise<void>;
   onClosed(reason: string): void;
-  /** The options, the usage or the commands of the agent changed (see config, usage, commands of the connection). */
-  onMeta(): void;
 }
 
 const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
@@ -29,6 +27,20 @@ const joinPath = (dir: string, name: string) => `${dir}${dir.includes('\\') ? '\
 const LOG_LINES = 40;
 
 const connections = new Map<number, AcpConnection>();
+const metaListeners = new Map<number, Set<() => void>>();
+
+/**
+ * Calls `fn` whenever the options, the usage or the commands of the agent of a tab change. Unlike the hooks, a listener is bound to
+ * the tab, not to one drawing of the pane, so it keeps working after the pane was closed and opened again.
+ */
+export function listenAcp(docKey: number, fn: () => void): () => void {
+  const set = metaListeners.get(docKey) ?? new Set();
+  set.add(fn);
+  metaListeners.set(docKey, set);
+  return () => {
+    set.delete(fn);
+  };
+}
 
 /** One agent process and one session, for one script tab. */
 export class AcpConnection {
@@ -91,7 +103,7 @@ export class AcpConnection {
           c.hooks.onTurn(c.turn);
           return;
         }
-        c.hooks.onMeta();
+        c.notifyMeta();
       },
       permission: (req) => c.hooks.permission(req),
       readText: async (path, line, limit) => {
@@ -115,7 +127,7 @@ export class AcpConnection {
       c.info = s.info;
       c.sessionId = s.sessionId;
       c.config = parseConfigOptions(s.configOptions);
-      c.hooks.onMeta();
+      c.notifyMeta();
       return c;
     } catch (e) {
       const message = (e as Error).message;
@@ -139,8 +151,22 @@ export class AcpConnection {
 
   /** Changes one option of the agent (model, reasoning level, ...); the agent answers with the complete list. */
   async setConfig(id: string, value: string | boolean): Promise<void> {
-    this.config = parseConfigOptions(await this.client.setConfigOption(this.sessionId, id, value));
-    this.hooks.onMeta();
+    const before = this.config;
+    this.config = before.map((o) => (o.id === id ? { ...o, currentValue: value } : o));
+    this.notifyMeta();
+    try {
+      const list = parseConfigOptions(await this.client.setConfigOption(this.sessionId, id, value));
+      if (list.length) this.config = list;
+    } catch (e) {
+      this.config = before;
+      this.notifyMeta();
+      throw e;
+    }
+    this.notifyMeta();
+  }
+
+  private notifyMeta(): void {
+    metaListeners.get(this.docKey)?.forEach((f) => f());
   }
 
   cancel(): void {

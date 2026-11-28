@@ -62,6 +62,7 @@ async function prompt(msg) {
     update({ sessionUpdate: 'agent_message_chunk', content: text(r.error ? 'terminal refused ' + r.error.code : 'terminal ok') });
   }
   if (/envcheck/.test(said)) update({ sessionUpdate: 'agent_message_chunk', content: text('env=' + process.env.FAKE_SECRET + ' run_as_node=' + process.env.ELECTRON_RUN_AS_NODE) });
+  if (/long/.test(said)) for (let i = 0; i < 60; i++) { update({ sessionUpdate: 'agent_message_chunk', content: text('line ' + i + '\n\n') }); await new Promise((r) => setTimeout(r, 40)); }
   if (/cfgupdate/.test(said)) { options.find((x) => x.id === 'model').currentValue = 'smart'; update({ sessionUpdate: 'config_option_update', configOptions: options }); }
   if (/stream/.test(said)) for (const p of ['Hel', 'lo ', 'world']) update({ sessionUpdate: 'agent_message_chunk', content: text(p) });
   if (/plan/.test(said)) update({ sessionUpdate: 'plan', entries: [{ content: 'step one', priority: 'high', status: 'pending' }] });
