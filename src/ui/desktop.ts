@@ -18,6 +18,10 @@ export interface AiSettings {
   acpCwd: string;
   hasKey: boolean;
   canEncrypt: boolean;
+  /** The names (never the values) of the environment variables the agent is started with. */
+  acpEnvNames: string[];
+  /** Changes whenever those variables change, so a running agent is restarted. */
+  acpEnvRev: number;
 }
 
 export type { AiMessage };
@@ -43,7 +47,7 @@ export interface DesktopApi {
   exportBdx(suggestedName: string, base64: string): Promise<string | null>;
   aiGetSettings(): Promise<AiSettings>;
   /** `key`: undefined keeps the saved key, an empty string removes it. */
-  aiSetSettings(change: Partial<Omit<AiSettings, 'hasKey' | 'canEncrypt'>> & { key?: string }): Promise<{ settings?: AiSettings; error?: string }>;
+  aiSetSettings(change: Partial<Omit<AiSettings, 'hasKey' | 'canEncrypt' | 'acpEnvNames' | 'acpEnvRev'>> & { key?: string; envSet?: Record<string, string>; envRemove?: string[] }): Promise<{ settings?: AiSettings; error?: string }>;
   /** Starts a streamed chat; the pieces arrive through onAiEvent. */
   aiChat(id: string, messages: AiMessage[], opts?: { test?: boolean }): Promise<{ started?: boolean; error?: string }>;
   aiCancel(id: string): Promise<void>;

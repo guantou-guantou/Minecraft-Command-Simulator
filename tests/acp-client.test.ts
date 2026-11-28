@@ -139,3 +139,21 @@ test('sliceLines, splitArgs and the Windows plan for .cmd files', () => {
   assert.deepEqual(plan.args, ['/d', '/s', '/c', '"npx.cmd -y "some pkg""']);
   assert.equal(proc.spawnPlan('agent.cmd', [], 'linux').file, 'agent.cmd');
 });
+
+test('an environment variable given to the agent is passed on, but ELECTRON_RUN_AS_NODE is not inherited', async () => {
+  const before = process.env.ELECTRON_RUN_AS_NODE;
+  process.env.ELECTRON_RUN_AS_NODE = '1';
+  try {
+    const a = connect({}, { FAKE_SECRET: 'abc' });
+    await prompt(a.client, await open(a.client), 'envcheck');
+    assert.equal(messageText(a.log.updates), 'env=abc run_as_node=undefined');
+    a.client.dispose();
+    const b = connect({}, { FAKE_SECRET: 'abc', ELECTRON_RUN_AS_NODE: '1' });
+    await prompt(b.client, await open(b.client), 'envcheck');
+    assert.equal(messageText(b.log.updates), 'env=abc run_as_node=1');
+    b.client.dispose();
+  } finally {
+    if (before === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
+    else process.env.ELECTRON_RUN_AS_NODE = before;
+  }
+});

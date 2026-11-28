@@ -128,3 +128,25 @@ test('the agent settings have defaults and the backend is checked', () => {
   assert.deepEqual([s.backend, s.acpCommand, s.acpArgs], ['acp', 'devin', 'acp']);
   assert.throws(() => ai.saveSettings(m.fs, 'f', crypto(), m.write, { backend: 'telepathy' }), /Unknown backend/);
 });
+
+test('agent environment variables are stored encrypted, kept when other settings change, and only their names are shown', () => {
+  const m = memory();
+  const save = (c: Record<string, unknown>) => ai.saveSettings(m.fs, 'f', crypto(), m.write, c);
+  save({ envSet: { CODEBUDDY_API_KEY: 'sk-secret-1', ELECTRON_RUN_AS_NODE: '1' } });
+  assert.ok(!m.files.get('f')!.includes('sk-secret-1'));
+  let r = ai.loadSettings(m.fs, 'f', crypto()) as ReturnType<typeof ai.loadSettings> & { env: Record<string, string>; envRev: number };
+  assert.deepEqual(r.env, { CODEBUDDY_API_KEY: 'sk-secret-1', ELECTRON_RUN_AS_NODE: '1' });
+  assert.equal(r.envRev, 1);
+  save({ model: 'x', backend: 'acp' });
+  r = ai.loadSettings(m.fs, 'f', crypto()) as typeof r;
+  assert.deepEqual([Object.keys(r.env).length, r.envRev], [2, 1]);
+  save({ envSet: { CODEBUDDY_API_KEY: 'sk-secret-2' }, envRemove: ['ELECTRON_RUN_AS_NODE'] });
+  r = ai.loadSettings(m.fs, 'f', crypto()) as typeof r;
+  assert.deepEqual([r.env, r.envRev], [{ CODEBUDDY_API_KEY: 'sk-secret-2' }, 2]);
+  assert.throws(() => save({ envSet: { 'bad name': 'x' } }), /Bad variable name/);
+  assert.throws(() => ai.saveSettings(m.fs, 'f', crypto(false), m.write, { envSet: { A: 'b' } }), /cannot encrypt/);
+  save({ envRemove: ['CODEBUDDY_API_KEY'] });
+  r = ai.loadSettings(m.fs, 'f', crypto()) as typeof r;
+  assert.deepEqual(r.env, {});
+  assert.ok(!('env' in JSON.parse(m.files.get('f')!)));
+});

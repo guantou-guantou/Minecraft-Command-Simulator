@@ -7,6 +7,8 @@ export interface AcpConfig {
   command: string;
   args: string[];
   cwd: string;
+  /** Changes when the environment variables change. */
+  envRev?: number;
 }
 
 /** What the interface does for the connection; replaced whenever the pane is drawn again. */
@@ -57,7 +59,7 @@ export class AcpConnection {
   }
 
   static configKey(cfg: AcpConfig): string {
-    return JSON.stringify([cfg.command, cfg.args, cfg.cwd]);
+    return JSON.stringify([cfg.command, cfg.args, cfg.cwd, cfg.envRev ?? 0]);
   }
 
   /** Starts the agent, initializes the protocol and opens a session. Throws a readable error when any step fails. */

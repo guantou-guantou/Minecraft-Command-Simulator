@@ -14,7 +14,7 @@ const scriptPath = () => process.env.FAKE_PATH || require('node:path').join(sess
 
 async function prompt(msg) {
   const sid = msg.params.sessionId;
-  const said = msg.params.prompt.map((b) => b.text || (b.resource && b.resource.text) || '').join('\n');
+  const said = String(msg.params.prompt[0].text || '').split('\n\n').pop();
   const update = (u) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: u } });
   cancelled = false;
   if (/crash/.test(said)) process.exit(3);
@@ -49,6 +49,7 @@ async function prompt(msg) {
     const r = await ask('terminal/create', { sessionId: sid, command: 'echo', args: ['hi'] });
     update({ sessionUpdate: 'agent_message_chunk', content: text(r.error ? 'terminal refused ' + r.error.code : 'terminal ok') });
   }
+  if (/envcheck/.test(said)) update({ sessionUpdate: 'agent_message_chunk', content: text('env=' + process.env.FAKE_SECRET + ' run_as_node=' + process.env.ELECTRON_RUN_AS_NODE) });
   if (/stream/.test(said)) for (const p of ['Hel', 'lo ', 'world']) update({ sessionUpdate: 'agent_message_chunk', content: text(p) });
   if (/plan/.test(said)) update({ sessionUpdate: 'plan', entries: [{ content: 'step one', priority: 'high', status: 'pending' }] });
   send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });

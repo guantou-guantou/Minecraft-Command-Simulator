@@ -69,6 +69,8 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   const [acpTurn, setAcpTurn] = useState<Turn | null>(null);
   const [perm, setPerm] = useState<{ req: PermissionRequest; resolve(r: { optionId: string } | 'cancelled'): void } | null>(null);
   const [writeReq, setWriteReq] = useState<PendingWrite | null>(null);
+  const [envName, setEnvName] = useState('');
+  const [envValue, setEnvValue] = useState('');
   const [, bump] = useState(0);
   const live = useRef({ chatApi, stream, testId: '', host, perm, writeReq, t });
   live.current = { chatApi, stream, testId: live.current.testId, host, perm, writeReq, t };
@@ -126,6 +128,17 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
       setNote({ ok: true, text: t('ai.settingsSaved') });
     }
   };
+  const changeEnv = async (change: { envSet?: Record<string, string>; envRemove?: string[] }) => {
+    const r = await desktop?.aiSetSettings(change);
+    if (r?.error) setNote({ ok: false, text: r.error });
+    else if (r?.settings) setSettings(r.settings);
+  };
+  const addEnv = async () => {
+    if (!envName.trim()) return;
+    await changeEnv({ envSet: { [envName.trim()]: envValue } });
+    setEnvName('');
+    setEnvValue('');
+  };
   const removeKey = async () => {
     const r = await desktop?.aiSetSettings({ key: '' });
     if (r?.settings) load(r.settings);
@@ -147,7 +160,8 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
       setNote({ ok: false, text: live.current.t('ai.acpClosed', { reason }) });
     },
   });
-  const acpConfig = () => ({ command: (settings?.acpCommand ?? '').trim(), args: splitArgs(settings?.acpArgs ?? ''), cwd: (settings?.acpCwd ?? '').trim() });
+  const acpConfigOf = (s: AiSettings | null) => ({ command: (s?.acpCommand ?? '').trim(), args: splitArgs(s?.acpArgs ?? ''), cwd: (s?.acpCwd ?? '').trim(), envRev: s?.acpEnvRev ?? 0 });
+  const acpConfig = () => acpConfigOf(settings);
   const testAcp = async () => {
     const cfg = acpConfig();
     if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
@@ -174,7 +188,9 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   const preview = useMemo(() => (showSettings ? '' : request(next).map((m) => `[${m.role}]\n${m.content}`).join('\n\n')), [showSettings, input, quotes, chatApi.chat.messages, settings, host.scriptText, lang]);
 
   const sendAcp = async () => {
-    const cfg = acpConfig();
+    const fresh = (await desktop?.aiGetSettings()) ?? settings;
+    if (fresh) setSettings(fresh);
+    const cfg = acpConfigOf(fresh);
     if (!cfg.command) return setNote({ ok: false, text: t('ai.acpNoCommand') });
     setNote(null);
     const userMsg = next;
@@ -197,7 +213,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
         setNote(null);
       } else conn.hooks = makeHooks();
       if (conn.busy) throw new Error(t('ai.acpBusy'));
-      const script = settings?.includeScript && conn.lastScript !== host.scriptText ? host.scriptText : undefined;
+      const script = fresh?.includeScript && conn.lastScript !== host.scriptText ? host.scriptText : undefined;
       const blocks = buildAcpPrompt({ first: conn.prompts === 0, language: lang, text: userMsg.content, quotes: userMsg.quotes, diagnostics: host.diagnostics, script, scriptPath: conn.virtualPath, embedded: conn.info.embeddedContext });
       if (script !== undefined) conn.lastScript = script;
       stop = await conn.ask(blocks);
@@ -323,6 +339,14 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
               <div className="nxrow"><span className="nxlabel">{t('ai.acpCommand')}</span><input style={{ flex: 1 }} value={form.acpCommand} onChange={(e) => setForm({ ...form, acpCommand: e.target.value })} /></div>
               <div className="nxrow"><span className="nxlabel">{t('ai.acpArgs')}</span><input style={{ flex: 1 }} value={form.acpArgs} onChange={(e) => setForm({ ...form, acpArgs: e.target.value })} /></div>
               <div className="nxrow"><span className="nxlabel">{t('ai.acpCwd')}</span><input style={{ flex: 1 }} placeholder={t('ai.acpCwdHint')} value={form.acpCwd} onChange={(e) => setForm({ ...form, acpCwd: e.target.value })} /></div>
+              <div className="nxhead">{t('ai.acpEnv')}</div>
+              {settings.acpEnvNames.map((n) => <div className="nxrow" key={n}><span>{n} = ••••</span><button onClick={() => void changeEnv({ envRemove: [n] })}>{t('ai.acpEnvRemove')}</button></div>)}
+              <div className="nxrow">
+                <input style={{ width: 130 }} placeholder={t('ai.acpEnvName')} value={envName} onChange={(e) => setEnvName(e.target.value)} />
+                <input style={{ flex: 1 }} type="password" autoComplete="off" disabled={!settings.canEncrypt} placeholder={t('ai.acpEnvValue')} value={envValue} onChange={(e) => setEnvValue(e.target.value)} />
+                <button disabled={!envName.trim() || !settings.canEncrypt} onClick={() => void addEnv()}>{t('ai.acpEnvAdd')}</button>
+              </div>
+              <div className="muted">{settings.canEncrypt ? t('ai.acpEnvHint') : t('ai.noEncrypt')}</div>
               <div className="muted">{t('ai.acpTrust')}</div>
             </>
           ) : (

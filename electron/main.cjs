@@ -272,8 +272,8 @@ function registerIpc() {
   const aiFile = () => path.join(app.getPath('userData'), 'ai-settings.json');
   const aiCrypto = { isAvailable: () => safeStorage.isEncryptionAvailable(), encrypt: (s) => safeStorage.encryptString(s), decrypt: (b) => safeStorage.decryptString(b) };
   const aiView = () => {
-    const { settings, hasStoredKey } = aiCore.loadSettings(fs, aiFile(), aiCrypto);
-    return { ...settings, hasKey: hasStoredKey, canEncrypt: aiCrypto.isAvailable() };
+    const { settings, hasStoredKey, env, envRev } = aiCore.loadSettings(fs, aiFile(), aiCrypto);
+    return { ...settings, hasKey: hasStoredKey, canEncrypt: aiCrypto.isAvailable(), acpEnvNames: Object.keys(env).sort(), acpEnvRev: envRev };
   };
   const aiRuns = new Map();
   const aiSend = (payload) => {
@@ -343,7 +343,7 @@ function registerIpc() {
         fs.mkdirSync(cwd, { recursive: true });
       }
       const agent = acpProc.startAgent(
-        { command: cfg.command.trim(), args, cwd },
+        { command: cfg.command.trim(), args, cwd, env: aiCore.loadSettings(fs, aiFile(), aiCrypto).env },
         {
           onMessage: (msg) => acpSend('acp:message', { id, msg }),
           onLog: (text) => acpSend('acp:log', { id, text: String(text).slice(0, 4000) }),

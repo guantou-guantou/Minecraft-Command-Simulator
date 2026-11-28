@@ -133,7 +133,32 @@ function loadSettings(fs, file, crypto) {
       apiKey = '';
     }
   }
-  return { settings: s, apiKey, hasStoredKey: typeof raw.key === 'string' && !!raw.key };
+  return { settings: s, apiKey, hasStoredKey: typeof raw.key === 'string' && !!raw.key, env: readEnv(raw.env, crypto), envRev: Number(raw.envRev) || 0 };
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** The environment variables of the agent are stored as one encrypted blob (base64) and are only ever read back in the main process. */
+function readEnv(blob, crypto) {
+  if (typeof blob !== 'string' || !blob || !crypto.isAvailable()) return {};
+  try {
+    const o = JSON.parse(crypto.decrypt(Buffer.from(blob, 'base64')));
+    return Object.fromEntries(Object.entries(o).filter(([k, v]) => ENV_NAME.test(k) && typeof v === 'string'));
+  } catch {
+    return {};
+  }
+}
+
+function changeEnv(current, set, remove) {
+  const env = { ...current };
+  for (const n of Array.isArray(remove) ? remove : []) delete env[n];
+  for (const [k, v] of Object.entries(set && typeof set === 'object' ? set : {})) {
+    if (!ENV_NAME.test(k)) throw new Error(`Bad variable name: ${k}`);
+    if (typeof v !== 'string' || v.length > 4000) throw new Error(`The value of ${k} is too long`);
+    env[k] = v;
+  }
+  if (Object.keys(env).length > 30) throw new Error('At most 30 environment variables');
+  return env;
 }
 
 /** `change.key`: undefined keeps the stored key, '' removes it, anything else replaces it. */
@@ -156,7 +181,21 @@ function saveSettings(fs, file, crypto, write, change) {
     if (!crypto.isAvailable()) throw new Error('This computer cannot encrypt the key, so it is not saved');
     key = crypto.encrypt(change.key).toString('base64');
   }
-  write(fs, file, JSON.stringify({ ...next, ...(key ? { key } : {}) }));
+  let raw = {};
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // no file yet
+  }
+  let envBlob = typeof raw.env === 'string' ? raw.env : undefined;
+  let envRev = Number(raw.envRev) || 0;
+  if (change.envSet !== undefined || change.envRemove !== undefined) {
+    const env = changeEnv(cur.env, change.envSet, change.envRemove);
+    if (Object.keys(env).length && !crypto.isAvailable()) throw new Error('This computer cannot encrypt the values, so they are not saved');
+    envBlob = Object.keys(env).length ? crypto.encrypt(JSON.stringify(env)).toString('base64') : undefined;
+    envRev++;
+  }
+  write(fs, file, JSON.stringify({ ...next, ...(key ? { key } : {}), ...(envBlob ? { env: envBlob } : {}), ...(envRev ? { envRev } : {}) }));
 }
 
 module.exports = { endpoint, checkBaseUrl, streamChat, loadSettings, saveSettings, DEFAULTS };
