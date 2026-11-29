@@ -15,6 +15,11 @@ export function holders(text: string, ctx: Ctx, world: World): string[] {
   return [player ? `e:${player.id}` : `n:${name}`];
 }
 
+/** Like holders(), but * is every holder that has a score in the given objective. */
+function wild(text: string, scores: Map<string, number>, ctx: Ctx, world: World): string[] {
+  return text === '*' ? [...scores.keys()] : holders(text, ctx, world);
+}
+
 export function holderName(world: World, key: string): string {
   if (key.startsWith('n:')) return key.slice(2);
   const e = world.entities.find((x) => `e:${x.id}` === key);
@@ -40,7 +45,7 @@ export function scoreCondition(
   if (!target) throw syntax('score: missing target');
   const scores = objective(env.world, tokens[i + 1]);
   const op = tokens[i + 2]?.text;
-  const hs = holders(target.text, ctx, env.world);
+  const hs = wild(target.text, scores, ctx, env.world);
   if (hs.length > 1) throw new CommandError('failed', 'score condition expects a single target');
   const left = hs.length ? scores.get(hs[0]) : undefined;
   if (op === 'matches') {
@@ -51,7 +56,7 @@ export function scoreCondition(
   if (!op || !['<', '<=', '=', '>=', '>'].includes(op)) throw syntax('score: expected matches or a comparison operator');
   if (!tokens[i + 3]) throw syntax('score: missing source');
   const otherScores = objective(env.world, tokens[i + 4]);
-  const oh = holders(tokens[i + 3].text, ctx, env.world);
+  const oh = wild(tokens[i + 3].text, otherScores, ctx, env.world);
   if (oh.length > 1) throw new CommandError('failed', 'score condition expects a single source');
   const right = oh.length ? otherScores.get(oh[0]) : undefined;
   const matched =
@@ -111,7 +116,7 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
   const a = action?.text;
   const target = tokens[3];
   if (a === 'list') {
-    const keys = target ? holders(target.text, ctx, world) : [...new Set([...world.scores.values()].flatMap((m) => [...m.keys()]))];
+    const keys = target && target.text !== '*' ? holders(target.text, ctx, world) : [...new Set([...world.scores.values()].flatMap((m) => [...m.keys()]))];
     if (!keys.length) {
       trace(env, ctx, `scoreboard: no targets for ${target?.text}`, 'no_targets');
       return 0;
@@ -129,7 +134,7 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
     if (!tokens[5]) throw syntax('Usage: scoreboard players test <target> <objective> <min|*> [max|*]');
     const lo = bound(tokens[5], -2147483648);
     const hi = bound(tokens[6], 2147483647);
-    const hs = holders(target.text, ctx, world);
+    const hs = wild(target.text, scores, ctx, world);
     if (hs.length !== 1) throw new CommandError('failed', 'scoreboard players test expects a single target');
     const v = scores.get(hs[0]);
     if (v === undefined) throw new CommandError('failed', `Target has no score in ${tokens[4].text}`);
@@ -142,7 +147,7 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
     const lo = int(tokens[5], 'min');
     const hi = int(tokens[6], 'max');
     if (lo > hi) throw syntax('scoreboard players random: min must not be greater than max');
-    const hs = holders(target.text, ctx, world);
+    const hs = wild(target.text, scores, ctx, world);
     if (!hs.length) {
       trace(env, ctx, `scoreboard: no targets for ${target.text}`, 'no_targets');
       return 0;
@@ -174,7 +179,7 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
   if (a === 'set' || a === 'add' || a === 'remove') {
     const scores = objective(world, tokens[4]);
     const value = int(tokens[5], 'score value');
-    const hs = target.text === '*' ? [...scores.keys()] : holders(target.text, ctx, world);
+    const hs = wild(target.text, scores, ctx, world);
     if (!hs.length) {
       env.emit({ type: 'trace', tick: env.tick, line: env.line, branch: null, status: 'no_targets', message: `scoreboard: no targets for ${target.text}` });
       return 0;
@@ -192,8 +197,8 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
     const op = tokens[5]?.text;
     if (!tokens[6]) throw syntax('Usage: scoreboard players operation <target> <obj> <op> <source> <obj>');
     const srcScores = objective(world, tokens[7]);
-    const targets = holders(target.text, ctx, world);
-    const sources = holders(tokens[6].text, ctx, world);
+    const targets = wild(target.text, scores, ctx, world);
+    const sources = wild(tokens[6].text, srcScores, ctx, world);
     if (!targets.length || !sources.length) return 0;
     if (sources.length > 1) throw new CommandError('failed', 'operation expects a single source');
     const s = srcScores.get(sources[0]);

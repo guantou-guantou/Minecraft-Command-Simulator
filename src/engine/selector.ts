@@ -43,9 +43,9 @@ function pairs(body: string, what: string): [string, string][] {
   });
 }
 
-/** Replaces the selectors in a chat message by the names they match; text that is not a valid selector (an e-mail address, `@home`) stays as written. */
+/** Replaces the selectors in a chat message by the names they match (a selector is `@` and one letter, wherever it stands: `a@a.com` is replaced too); `@` followed by a letter that is not a selector kind stays as written. */
 export function expandSelectors(text: string, ctx: Ctx, world: World): string {
-  return text.replace(/@([a-z]+)(\[[^\]]*\])?/g, (all, kind: string) => {
+  return text.replace(/@([a-z])(\[[^\]]*\])?/g, (all, kind: string) => {
     if (!KINDS.has(kind)) return all;
     try {
       return resolveTargets(all, ctx, world).map((e) => e.name ?? label(e)).join(', ');

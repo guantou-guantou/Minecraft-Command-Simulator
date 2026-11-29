@@ -9,14 +9,16 @@ const lastText = (s: Simulation) => {
   return chats[chats.length - 1];
 };
 
-test('say replaces valid selectors and leaves other @ text as written', () => {
+test('say replaces every selector, wherever it stands, and leaves an @ before other letters as written', () => {
   const s = sim();
   assert.equal(s.runCommand('/say hi @a', null, [0, 0, 0]), true);
   assert.equal(lastText(s), 'hi Alex, Bob');
   assert.equal(s.runCommand('/say mail me at a@x.com or 5pm@home', null, [0, 0, 0]), true);
   assert.equal(lastText(s), 'mail me at a@x.com or 5pm@home');
-  assert.equal(s.runCommand('/say @player and @p', null, [0, 0, 0]), true);
-  assert.equal(lastText(s), '@player and Alex');
+  assert.equal(s.runCommand('/say a@a.com', null, [0, 0, 0]), true);
+  assert.equal(lastText(s), 'aAlex, Bob.com');
+  assert.equal(s.runCommand('/say @p', null, [0, 0, 0]), true);
+  assert.equal(lastText(s), 'Alex');
   assert.equal(s.runCommand('/say @a[name=Bob]!', null, [0, 0, 0]), true);
   assert.equal(lastText(s), 'Bob!');
 });
@@ -46,4 +48,25 @@ test('scoreboard players set/add/remove * applies to everything that has a score
   assert.equal(run('/scoreboard players set * b 3'), true);
   assert.equal(get('Other', 'b'), 3);
   assert.equal(get('Alex', 'b'), undefined);
+});
+
+test('scoreboard * is a wildcard in operation, random, test and execute if score too', () => {
+  const s = new Simulation(parse('Alex = ent(type=player, pos=(0, 0, 0), name=Alex)\n'));
+  const run = (c: string) => s.runCommand(c, null, [0, 0, 0]);
+  const get = (name: string, obj: string) => s.world.scores.get(obj)!.get(s.world.scores.get(obj)!.has(`n:${name}`) ? `n:${name}` : `e:${s.findEntity(name)?.id}`);
+  run('/scoreboard objectives add a dummy');
+  run('/scoreboard objectives add b dummy');
+  run('/scoreboard players set Alex a 5');
+  run('/scoreboard players set Fake a 7');
+  run('/scoreboard players set Other b 2');
+  assert.equal(run('/scoreboard players operation * a += Other b'), true);
+  assert.deepEqual([get('Alex', 'a'), get('Fake', 'a')], [7, 9]);
+  assert.equal(run('/scoreboard players operation Alex a = * b'), true);
+  assert.equal(get('Alex', 'a'), 2);
+  assert.equal(run('/scoreboard players operation Alex a = * a'), false);
+  assert.equal(run('/scoreboard players random * a 3 3'), true);
+  assert.deepEqual([get('Alex', 'a'), get('Fake', 'a')], [3, 3]);
+  assert.equal(s.world.scores.get('a')!.has('n:*'), false);
+  assert.equal(run('/execute if score * b matches 2 run say one'), true);
+  assert.equal(run('/execute if score * a matches 3 run say two'), false);
 });
