@@ -46,7 +46,7 @@ export function toggleComment(value: string, start: number, end: number): Commen
   const filled = target.filter((l) => l.trim() !== '');
   if (!filled.length) return null;
   const uncomment = filled.every((l) => l.trimStart().startsWith('#'));
-  const indent = Math.min(...filled.map((l) => l.length - l.trimStart().length));
+  const indent = filled.reduce((m, l) => Math.min(m, l.length - l.trimStart().length), Infinity);
   const next = target.map((l) => {
     if (l.trim() === '') return l;
     return uncomment ? l.replace(/^(\s*)# ?/, '$1') : `${l.slice(0, indent)}# ${l.slice(indent)}`;

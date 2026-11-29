@@ -211,3 +211,17 @@ test('give air succeeds with the game messages and changes nothing', () => {
   s.runCommand('/give bob air', null, [0, 0, 0]);
   assert.deepEqual(chats(), [{ text: 'You were given 1 Air', to: 'bob' }]);
 });
+test('clear reports how many items it actually removed, per player', () => {
+  const s = load(`${PLAYERS}
+item(target=alice, slot=slot.hotbar, index=0, type=apple, count=10)
+item(target=alice, slot=slot.inventory, index=0, type=apple, count=10)
+item(target=bob, slot=slot.hotbar, index=0, type=apple, count=3)
+`);
+  const msgs = () => s.events.flatMap((e) => (e.type === 'trace' ? [e.message] : []));
+  assert.equal(run(s, '/clear alice apple -1 12'), true);
+  assert.equal(msgs().at(-1), 'Removed 12 item(s) from player alice');
+  assert.equal(run(s, '/clear alice apple -1 0'), true);
+  assert.equal(msgs().at(-1), 'alice has 8 matching item(s)');
+  assert.equal(run(s, '/clear @a apple'), true);
+  assert.deepEqual(msgs().slice(-2), ['Removed 8 item(s) from player alice', 'Removed 3 item(s) from player bob']);
+});

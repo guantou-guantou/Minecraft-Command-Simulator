@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useT } from '../../ui/I18n.tsx';
 import type { Vec3 } from '../../language/types.ts';
+import { extent } from '../../engine/extent.ts';
 import type { PluginContext } from '../host.ts';
 import { wrapCommand } from '../../language/format.ts';
 import { DEFAULT_SPEC, generate, verify, type NxSpec } from './core.ts';
@@ -28,8 +29,7 @@ function Scatter({ points, axes, title }: { points: Vec3[]; axes: [number, numbe
   const [a, b] = axes;
   const range = (i: number) => {
     const vs = points.map((p) => p[i]);
-    const lo = Math.min(...vs);
-    const hi = Math.max(...vs);
+    const [lo, hi] = extent(vs);
     return { lo, span: hi - lo || 1 };
   };
   const ra = range(a);

@@ -1,4 +1,5 @@
 import type { Vec3 } from '../../language/types.ts';
+import { extent, extent3 } from '../../engine/extent.ts';
 import type { SimEvent } from '../../engine/types.ts';
 
 export interface View {
@@ -55,10 +56,9 @@ export function particlesFrom(events: SimEvent[], window: Window, currentTick: n
 
 export function bounds(points: Vec3[]): { center: Vec3; radius: number } {
   if (!points.length) return { center: [0, 0, 0], radius: 1 };
-  const lo = [0, 1, 2].map((i) => Math.min(...points.map((p) => p[i])));
-  const hi = [0, 1, 2].map((i) => Math.max(...points.map((p) => p[i])));
+  const [lo, hi] = extent3(points, (p) => p);
   const center = lo.map((v, i) => (v + hi[i]) / 2) as Vec3;
-  const radius = Math.max(1, ...points.map((p) => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
+  const radius = Math.max(1, extent(points.map((p) => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])))[1]);
   return { center, radius };
 }
 
@@ -160,7 +160,7 @@ export const withinRadius = (p: Vec3, c: Vec3, r: number) => Math.hypot(p[0] - c
 /** Centre and radius for looking at `points`: around `focus` when given, otherwise around their bounding box. */
 export function fitAround(points: Vec3[], focus: Vec3 | null): { center: Vec3; radius: number } {
   if (!focus) return bounds(points);
-  return { center: focus, radius: Math.max(1, ...points.map((p) => Math.hypot(p[0] - focus[0], p[1] - focus[1], p[2] - focus[2]))) };
+  return { center: focus, radius: Math.max(1, extent(points.map((p) => Math.hypot(p[0] - focus[0], p[1] - focus[1], p[2] - focus[2])))[1]) };
 }
 
 /** A coordinate for display: at most 3 decimals, no trailing zeros. */

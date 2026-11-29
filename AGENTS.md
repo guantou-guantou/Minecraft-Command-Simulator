@@ -38,9 +38,8 @@ Offline simulator for Minecraft Bedrock (NetEase) commands. TypeScript engine, R
 - `rotated as` copies pitch on the target NetEase version (confirmed by the user).
 - Unverified (from general Bedrock knowledge): `/give` slot fill order, `/setblock` on an identical block fails, game rule defaults and feedback texts, command block execution rotation, `summon` default rotation.
 - The smoke test window is shown without focus; a hidden window defers React effects, so editor checks run after the first tab click.
-- Structure support: src/nbt/nbt.ts (little-endian NBT), src/nbt/mcstructure.ts (import/export), src/engine/structure.ts (capture/place). 	ests/fixtures/test_structure.mcstructure is the real NetEase sample. Never open large user .mcstructure files with editor tools; dump them through the NBT reader with limited output instead.
-- 
-ode src/cli.ts file.mcsim --test --only a,b runs only the named tests.
+- Structure support: src/nbt/nbt.ts (little-endian NBT), src/nbt/mcstructure.ts (import/export), src/engine/structure.ts (capture/place). `tests/fixtures/test_structure.mcstructure` is the real NetEase sample. Never open large user .mcstructure files with editor tools; dump them through the NBT reader with limited output instead.
+- `node src/cli.ts file.mcsim --test --only a,b` runs only the named tests.
 - Verified in game with probe commands (user, 2026-11): absolute x/z written without a decimal point are block centres (+0.5) in every command position (`positioned`, `facing`, `tp`, `summon`, ...); y and `~`/`^` are unaffected. `readCoords` in `src/engine/args.ts` implements it. Trig and atan2 precision match the game to 0.01 at 100000 blocks.
 - Declarations follow the same rule: `ent(position=...)` x/z written without a decimal point are block centres (`resolveEntityPos` in `src/language/parser.ts`); position variables keep their written texts so `${p}` expands the same way. Regression fixture: `tests/fixtures/scp_logo.mcsim`.
 - BDX export: `src/bdx/bdx.ts` builds/reads the uncompressed content; the main process adds `BD@` + brotli (`bdxFile` in `electron/lib.cjs`). Block entity data of any block is kept in `BlockData.entityNbt`. Format reference: github.com/Happy2018new/bdump-docs (BDump v3).

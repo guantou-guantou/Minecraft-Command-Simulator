@@ -75,3 +75,11 @@ test('the legacy form still works', () => {
   const r = mcsim(['--help']);
   assert.match(r.out, /Legacy form/);
 });
+test('usage mistakes exit with code 2 and no stack trace', () => {
+  for (const args of [['check', '-', '--bogus'], ['run', '-', '--ticks'], ['--nope', 'x.mcsim'], ['no-such-file.mcsim']]) {
+    const r = mcsim(args, SCRIPT);
+    assert.equal(r.code, 2, args.join(' '));
+    assert.ok(!/^\s+at /m.test(r.err), `${args.join(' ')} printed a stack trace`);
+  }
+  assert.equal(mcsim(['check', '-'], SCRIPT).code, 0);
+});

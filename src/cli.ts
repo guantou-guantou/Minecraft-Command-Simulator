@@ -2,7 +2,7 @@ import fs, { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { parseArgs } from 'node:util';
+import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { parse } from './language/parser.ts';
 import { lintCommands } from './language/cmdlint.ts';
 import type { Diagnostic } from './language/types.ts';
@@ -58,6 +58,15 @@ function fail(message: string, code = 2): never {
   process.exit(code);
 }
 
+/** `parseArgs` that reports an unknown option or a missing value as a usage error (exit code 2) instead of a stack trace. */
+function strictArgs<T extends ParseArgsConfig>(config: T): ReturnType<typeof parseArgs<T>> {
+  try {
+    return parseArgs(config);
+  } catch (e) {
+    return fail(`${(e as Error).message}\n\n${USAGE}`);
+  }
+}
+
 function readSource(path: string | undefined): { text: string; label: string } {
   if (!path) fail(USAGE);
   try {
@@ -93,7 +102,7 @@ const printDiagnostics = (label: string, ds: (Diagnostic & { column?: number })[
 const json = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 
 function subcommand(name: string, argv: string[]): never {
-  const { values, positionals } = parseArgs({
+  const { values, positionals } = strictArgs({
     args: argv,
     allowPositionals: true,
     options: {
@@ -202,7 +211,7 @@ if (first && SUBCOMMANDS.has(first)) {
   await new Promise(() => {});
 }
 
-const { values, positionals } = parseArgs({
+const { values, positionals } = strictArgs({
   allowPositionals: true,
   options: { ticks: { type: 'string' }, export: { type: 'string' }, test: { type: 'boolean' }, only: { type: 'string' } },
 });
@@ -212,7 +221,7 @@ if (!file) {
   process.exit(2);
 }
 
-const program = parse(readFileSync(file, 'utf8'));
+const program = parse(readSource(file).text);
 for (const d of program.diagnostics) console.error(`line ${d.line}: ${d.message}`);
 if (program.diagnostics.length) process.exit(1);
 
@@ -250,6 +259,7 @@ if (values.export) {
 
 const sim = new Simulation(program);
 if (values.ticks) {
+  if (!/^\d+$/.test(values.ticks)) fail('--ticks must be a whole number');
   sim.activate(chain.name);
   sim.advance(Number(values.ticks));
 } else {

@@ -171,7 +171,10 @@ chain d(position=(0, 7, 0), facing=up):
   assert.ok(traces(sim).some((t) => /needs redstone/.test(t)));
   sim.activate('c');
   sim.advance(1);
-  assert.deepEqual(says(sim), ['d0', 'c1']);
+  assert.deepEqual(says(sim), ['d0']);
+  sim.activate('d');
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['d0', 'd0', 'c1']);
 });
 
 test('a first block declared cha does not start by itself', () => {

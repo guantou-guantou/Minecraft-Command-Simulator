@@ -21,6 +21,11 @@ export function Splitter({ dir, value, min, max, measure, invert = false, onChan
   const limit = (v: number) => Math.max(min, Math.min(Math.max(min, max()), v));
   const pos = (e: { clientX: number; clientY: number }) => (dir === 'col' ? e.clientX : e.clientY);
 
+  const end = () => {
+    start.current = null;
+    setActive(false);
+  };
+
   const onKey = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 40 : 10;
     const grow = dir === 'col' ? 'ArrowRight' : 'ArrowDown';
@@ -50,10 +55,9 @@ export function Splitter({ dir, value, min, max, measure, invert = false, onChan
         const delta = pos(e) - s.pos;
         onChange(limit(s.value + (invert ? -delta : delta)));
       }}
-      onPointerUp={() => {
-        start.current = null;
-        setActive(false);
-      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
     />
   );
 }

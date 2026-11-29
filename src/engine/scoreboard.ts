@@ -174,7 +174,7 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
   if (a === 'set' || a === 'add' || a === 'remove') {
     const scores = objective(world, tokens[4]);
     const value = int(tokens[5], 'score value');
-    const hs = holders(target.text, ctx, world);
+    const hs = target.text === '*' ? [...scores.keys()] : holders(target.text, ctx, world);
     if (!hs.length) {
       env.emit({ type: 'trace', tick: env.tick, line: env.line, branch: null, status: 'no_targets', message: `scoreboard: no targets for ${target.text}` });
       return 0;

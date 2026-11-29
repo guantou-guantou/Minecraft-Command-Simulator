@@ -16,6 +16,7 @@ export function maxStack(id: string): number {
     n.startsWith('music_disc_') ||
     ['bow', 'crossbow', 'shield', 'elytra', 'fishing_rod', 'flint_and_steel', 'shears', 'trident', 'mace', 'saddle', 'cake', 'potion', 'minecart'].includes(n)
   ) return 1;
+  if (n !== 'bucket' && n.endsWith('_bucket')) return 1;
   if (['ender_pearl', 'snowball', 'egg', 'bucket', 'banner', 'honey_bottle'].includes(n) || /_sign$/.test(n)) return 16;
   return 64;
 }
@@ -90,7 +91,10 @@ export function containerProblem(blockId: string, index: number): string | null 
   return null;
 }
 
-export const sameItemKind = (a: Item, b: Item) =>
-  a.id === b.id && a.data === b.data && JSON.stringify(a.components) === JSON.stringify(b.components);
+/** JSON with the keys of every object in sorted order, so two components written in a different order compare equal. */
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
+
+export const sameItemKind = (a: Item, b: Item) => a.id === b.id && a.data === b.data && stable(a.components) === stable(b.components);
 
 export const fmtItem = (i: Item) => `${i.count}x ${i.id.replace(/^minecraft:/, '')}${i.data ? `:${i.data}` : ''}`;

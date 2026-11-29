@@ -30,7 +30,7 @@ const EXEC_WORDS = new Set([
 const CONSTS = new Set(['true', 'false', 'imp', 'cha', 'rep', 'needs_redstone', 'always_on']);
 export const TEST_WORDS = new Set(['expect', 'run', 'activate', 'deactivate', 'tick']);
 const TEST_SUB = new Set(['entity', 'score', 'block', 'tag', 'chat', 'particles', 'count', 'has', 'lacks', 'contains']);
-const TOKEN = /(\$\{[^}]*\}?)|("[^"]*"?)|(@[a-z](?:\[[^\]]*\]?)?)|([A-Za-z_][\w:.]*)|([~^]?-?(?:\d+\.?\d*|\.\d+)|[~^])|(\s+)|(.)/g;
+const TOKEN = /(\$\{[^}]*\}?)|("[^"]*"?)|(@(?:[aeprsn])(?![A-Za-z0-9_])(?:\[[^\]]*\]?)?)|([A-Za-z_][\w:.]*)|([~^]?-?(?:\d+\.?\d*|\.\d+)|[~^])|(\s+)|(.)/g;
 const MOLANG_TOKEN = /(\d+\.?\d*|\.\d+)|((?:v|variable|t|temp)\.[A-Za-z_][\w.]*)|((?:math|q|query)\.[A-Za-z_]\w*)|([\s\S])/gi;
 
 function commentStart(line: string): number {

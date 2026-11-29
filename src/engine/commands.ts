@@ -7,7 +7,7 @@ import {
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
-import { resolveTargets } from './selector.ts';
+import { expandSelectors, resolveTargets } from './selector.ts';
 import { CommandError, label, type Ctx, type Entity, type Env } from './types.ts';
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
@@ -197,9 +197,7 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
 export function say({ src, tokens, ctx, env }: { src: string; tokens: Token[]; ctx: Ctx; env: Env }): number {
   if (!tokens[1]) throw syntax('say: missing message');
   const raw = src.slice(tokens[1].start);
-  const text = raw.replace(/@[a-z](?:\[[^\]]*\])?/g, (sel) =>
-    resolveTargets(sel, ctx, env.world).map((e) => e.name ?? label(e)).join(', '),
-  );
+  const text = expandSelectors(raw, ctx, env.world);
   env.emit({ type: 'chat', kind: 'say', tick: env.tick, line: env.line, sender: ctx.executor ? (ctx.executor.name ?? label(ctx.executor)) : env.source === 'block' ? '!' : null, text });
   return 1;
 }

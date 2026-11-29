@@ -78,7 +78,7 @@ canvas.pcanvas { border: 1px solid #333; cursor: grab; touch-action: none; displ
 
 .docview { flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .mainrow { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
-.splitter { flex: none; background: #111; z-index: 2; }
+.splitter { flex: none; background: #111; z-index: 2; touch-action: none; }
 .splitter.col { width: 6px; cursor: col-resize; }
 .splitter.row { height: 6px; cursor: row-resize; }
 .splitter:hover, .splitter.active, .splitter:focus-visible { background: #264f78; outline: 0; }

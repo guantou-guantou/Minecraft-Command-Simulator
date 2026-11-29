@@ -88,15 +88,15 @@ export function clear({ tokens, ctx, env }: Cmd): number {
   }
   let total = 0;
   for (const p of targets) {
-    const { found, changes } = clearFrom(p, id, data, max);
+    const { found, removed, changes } = clearFrom(p, id, data, max);
     total += found;
     if (changes.length) report(env, label(p), changes);
+    if (found) trace(env, ctx, max === 0 ? `${p.name ?? label(p)} has ${found} matching item(s)` : `Removed ${removed} item(s) from player ${p.name ?? label(p)}`);
   }
   if (!total) {
     trace(env, ctx, 'clear: no matching items were found', 'failed');
     return 0;
   }
-  trace(env, ctx, max === 0 ? `clear: ${total} matching item(s) found (nothing removed)` : `clear: ${total} item(s) matched`);
   return targets.length;
 }
 

@@ -14,6 +14,8 @@ export function useCommandLint(text: string): Diagnostic[] {
   const [late, setLate] = useState<Diagnostic[]>([]);
   const worker = useRef<Worker | null>(null);
   const seq = useRef(0);
+  const latest = useRef(text);
+  latest.current = text;
 
   useEffect(() => {
     if (small) return;
@@ -29,7 +31,7 @@ export function useCommandLint(text: string): Diagnostic[] {
             console.error('The command check worker failed; checking on the interface thread instead');
             worker.current?.terminate();
             worker.current = null;
-            setLate(lintCommands(text));
+            setLate(lintCommands(latest.current));
           };
         }
         worker.current.postMessage({ id, text });

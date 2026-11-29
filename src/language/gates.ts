@@ -41,6 +41,9 @@ function build(list: Entry[], from: number, base: number): [Item[], number] {
  * block keeps its own command (it is the first command of `run:`); it is an always-active impulse block, which is what
  * keeps it running once it is a chain block. A `run:` may end with another `if:`/`run:` pair (several levels).
  *
+ * The `if:` is one command block (its cb lines and one command); commands may come before it, and then the `if:` block is an
+ * ordinary chain block behind them instead of the repeating, always-on first block.
+ *
  * This expands such a chain into one ordinary chain with generated commands. The coordinates are filled in later
  * (<<set:chain:level:block>>), once the positions are known.
  */export function expandGates(entries: Entry[]): { entries: Entry[]; diagnostics: Diagnostic[] } {
@@ -80,10 +83,14 @@ function build(list: Entry[], from: number, base: number): [Item[], number] {
 function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number, message: string) => void): void {
   const name = /^chain\s+(\w+)/.exec(header.text)![1];
   const [top] = build(body, 0, 0);
-  if (top.length !== 2 || top[0].kind !== 'if' || top[1].kind !== 'run') {
-    diag(header.line, `chain ${name}: a chain with if:/run: must contain exactly one if: followed by one run:, with every command inside one of them`);
+  const at = top.findIndex((it) => it.kind !== 'line');
+  const front = at < 0 ? top : top.slice(0, at);
+  if (at < 0 || top.length !== at + 2 || top[at].kind !== 'if' || top[at + 1].kind !== 'run') {
+    diag(header.line, `chain ${name}: a chain with if:/run: must contain exactly one if: followed by one run: (commands may come before the if:, none after the run:)`);
     return;
   }
+  const ifPart = top[at] as Exclude<Item, { kind: 'line' }>;
+  const runPart = top[at + 1] as Exclude<Item, { kind: 'line' }>;
   const lines = (items: Item[], what: string): Entry[] | null => {
     const bad = items.find((it) => it.kind !== 'line');
     if (bad) {
@@ -93,6 +100,20 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
     return items.map((it) => it.e);
   };
   const E = (text: string, line: number, indent = 4): Entry => ({ line, text, indent });
+  const isCb = (x: Entry) => /^cb\s*\(/.test(x.text);
+  /** An if: is one command block: its cb(...) lines and exactly one command. */
+  const single = (list: Entry[], label: Entry): boolean => {
+    const commands = list.filter((x) => !isCb(x));
+    if (!commands.length) {
+      diag(label.line, 'if: needs a command');
+      return false;
+    }
+    if (commands.length > 1) {
+      diag(commands[1].line, 'if: is one command block and takes one command; put the other commands before the if: or in run:');
+      return false;
+    }
+    return true;
+  };
   let count = 0;
   const level = (ifLabel: Entry, runLabel: Entry, runItems: Item[]): boolean => {
     const k = ++count;
@@ -111,20 +132,13 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
     out.push(E(`/setblock <<set:${name}:${k}:command_block>>`, runLabel.line));
     if (!nested) return true;
     const nestedIf = lines(nested[0].items, 'if:');
-    if (!nestedIf) return false;
-    if (!nestedIf.some((x) => !/^cb\s*\(/.test(x.text))) {
-      diag(nested[0].e.line, 'if: needs at least one command');
-      return false;
-    }
+    if (!nestedIf || !single(nestedIf, nested[0].e)) return false;
     out.push(...nestedIf);
     return level(nested[0].e, nested[1].e, nested[1].items);
-  };  const ifItems = lines(top[0].items, 'if:');
-  if (!ifItems) return;
-  if (!ifItems.some((x) => !/^cb\s*\(/.test(x.text))) {
-    diag(top[0].e.line, 'if: needs at least one command');
-    return;
-  }
+  };
+  const ifItems = lines(ifPart.items, 'if:');
+  if (!ifItems || !single(ifItems, ifPart.e)) return;
   const start = out.length;
-  out.push({ ...header, gate: true }, ...ifItems);
-  if (!level(top[0].e, top[1].e, top[1].items)) out.length = start;
+  out.push({ ...header, gate: !front.some((f) => !isCb(f.e)) }, ...front.map((f) => f.e), ...ifItems);
+  if (!level(ifPart.e, runPart.e, runPart.items)) out.length = start;
 }

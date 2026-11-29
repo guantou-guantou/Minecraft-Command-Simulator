@@ -30,7 +30,7 @@ const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase C
 - Declarations: \`name = ent(type=..., pos=(x, y, z), name=..., tags=["a"])\`, \`block(type=..., pos=(x, y, z))\`, \`item(target=name, slot=..., type=...)\`.
 - Command block chains: \`chain a at (x, y, z):\` followed by indented lines. Put \`cb(mode=imp|cha|rep, power=always_on|needs_redstone, conditional=true|false, delay=N)\` on its own line before a command to set that block. The first block of a chain is an impulse block unless set; the others are chain blocks. Only the first block may be impulse or repeating.
 - Chains cannot be nested. \`pass\` is an empty command block: it passes the chain on but counts as failed.
-- Break chains: inside a chain write \`if:\` (a detector; its LAST command decides) and \`run:\` (blocks that run once when it succeeds). A \`run:\` may end with another \`if:\`/\`run:\` pair.
+- Break chains: inside a chain write \`if:\` (one detector command block: optional cb(...) line plus exactly ONE command) and \`run:\` (blocks that run once when it succeeds). Commands may come before the \`if:\`; then the detector is a chain block behind them. A \`run:\` may end with another \`if:\`/\`run:\` pair. A chain whose first block is a chain block is never started by a signal.
 - Functions: \`function pack/name:\` with an indented body, one "/command" per line. Tests: \`test name:\` with \`run chain\`, \`expect ...\` lines.
 - The interface language never changes the script: commands and names stay in English.
 

@@ -2,7 +2,7 @@ import { normalizeId, splitTop, unquote } from '../language/parser.ts';
 import { FAMILIES, HITBOX } from './entity-data.ts';
 import { hasItemFilter } from './inventory.ts';
 import { inRange } from './range.ts';
-import { CommandError, type Ctx, type Entity } from './types.ts';
+import { CommandError, label, type Ctx, type Entity } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import type { World } from './world.ts';
 
@@ -40,6 +40,19 @@ function pairs(body: string, what: string): [string, string][] {
     const eq = p.text.indexOf('=');
     if (eq < 0) throw syntax(`Selector argument ${what}: expected name=value, got "${p.text.trim()}"`);
     return [[p.text.slice(0, eq).trim(), p.text.slice(eq + 1).trim()] as [string, string]];
+  });
+}
+
+/** Replaces the selectors in a chat message by the names they match; text that is not a valid selector (an e-mail address, `@home`) stays as written. */
+export function expandSelectors(text: string, ctx: Ctx, world: World): string {
+  return text.replace(/@([a-z]+)(\[[^\]]*\])?/g, (all, kind: string) => {
+    if (!KINDS.has(kind)) return all;
+    try {
+      return resolveTargets(all, ctx, world).map((e) => e.name ?? label(e)).join(', ');
+    } catch (e) {
+      if (e instanceof CommandError && e.status === 'syntax_error') return all;
+      throw e;
+    }
   });
 }
 

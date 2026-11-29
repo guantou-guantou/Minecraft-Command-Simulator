@@ -195,6 +195,10 @@ export class Simulation {
     const st = this.states.get(name)!;
     if (entry.cb.mode === 'rep' && st.powered) return;
     st.powered = true;
+    if (entry.cb.mode === 'cha') {
+      this.note(entry.line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
+      return;
+    }
     this.enqueueOnce({ tick: this.tick + (entry.cb.mode === 'rep' && entry.cb.firstTick ? 0 : entry.cb.delay), chain, idx: 0 });
   }
 
@@ -209,6 +213,10 @@ export class Simulation {
     if (mode === 'rep' && this.rt(pos).powered) return;
     this.rt(pos).powered = true;
     for (const p of alsoPower) this.rt(p).powered = true;
+    if (mode === 'cha') {
+      this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
+      return;
+    }
     this.enqueueOnce({ tick: this.tick + (mode === 'rep' && cbOf(data).firstTick ? 0 : cbOf(data).delay), pos });
   }
 

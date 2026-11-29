@@ -1,4 +1,5 @@
 import { DEFAULT_REGION, DIR_ID, type Chain, type Program, type Vec3 } from '../language/types.ts';
+import { extent3 } from './extent.ts';
 import { captureStructure, type SavedEntity, type StructureTemplate } from './structure.ts';
 import type { BlockData } from './types.ts';
 import { AIR, COMMAND_BLOCK_ID, buildWorld, type World } from './world.ts';
@@ -44,10 +45,8 @@ function contentBox(world: World): Box | null {
     ...world.entities.filter((e) => e.type !== 'minecraft:player').map((e) => cell(e.pos)),
   ];
   if (!cells.length) return null;
-  return {
-    min: [0, 1, 2].map((i) => Math.min(...cells.map((c) => c[i]))) as Vec3,
-    max: [0, 1, 2].map((i) => Math.max(...cells.map((c) => c[i]))) as Vec3,
-  };
+  const [min, max] = extent3(cells, (c) => c);
+  return { min, max };
 }
 
 /** Puts every chain that has no position of its own in a free straight run of blocks, facing east, with free cells all around. */
@@ -100,8 +99,9 @@ function prepare(program: Program, unlimited: boolean): { world: World; placed: 
       ...program.chains.flatMap((c) => c.nodes.flatMap((n) => (n.pos ? [n.pos] : []))),
     ];
     const base = program.region ?? DEFAULT_REGION;
-    const min = [0, 1, 2].map((i) => Math.min(base.min[i], ...spots.map((p) => p[i]))) as Vec3;
-    const max = [0, 1, 2].map((i) => Math.max(base.max[i], ...spots.map((p) => p[i]))) as Vec3;
+    const [lo, hi] = spots.length ? extent3(spots, (p) => p) : [base.min, base.max];
+    const min = lo.map((v, i) => Math.min(base.min[i], v)) as Vec3;
+    const max = hi.map((v, i) => Math.max(base.max[i], v)) as Vec3;
     prog = { ...program, region: { min, max } };
   }
   const world = buildWorld(prog);
@@ -146,8 +146,7 @@ export function exportSceneBlocks(program: Program): SceneBlocks {
   const ents = world.entities.filter((e) => e.type !== 'minecraft:player');
   if (!entries.length && !ents.length) throw new SceneExportError('There is nothing to export');
   const spots = [...entries.map((e) => e.pos), ...ents.map((e) => cell(e.pos))];
-  const min = [0, 1, 2].map((i) => Math.min(...spots.map((p) => p[i]))) as Vec3;
-  const max = [0, 1, 2].map((i) => Math.max(...spots.map((p) => p[i]))) as Vec3;
+  const [min, max] = extent3(spots, (p) => p);
   return {
     cells: entries.map((e) => ({ pos: e.pos.map((v, i) => v - min[i]) as Vec3, block: e.block })),
     entities: ents.map((e) => ({ type: e.type, name: e.name, pos: e.pos.map((v, i) => v - min[i]) as Vec3, rot: [...e.rot], tags: [...e.tags], items: structuredClone(e.items) })),

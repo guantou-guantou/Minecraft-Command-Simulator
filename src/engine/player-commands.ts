@@ -4,7 +4,7 @@ import { ENCHANT_DATA, ENCHANT_NAMES, conflictWith, enchantById } from './enchan
 import { keyFor } from './inventory.ts';
 import { captureStructure, normalizeStructureName, placeStructure, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
 import type { Cmd } from './registry.ts';
-import { resolveTargets } from './selector.ts';
+import { expandSelectors, resolveTargets } from './selector.ts';
 import { CommandError, label, type Entity, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
@@ -201,9 +201,7 @@ export function title(cmd: Cmd): number {
     text = t.join(' ');
   } else if (slot === 'title' || slot === 'subtitle' || slot === 'actionbar') {
     if (!tokens[3]) throw syntax(`title ${slot}: missing text`);
-    text = src.slice(tokens[3].start).replace(/@[a-z](?:\[[^\]]*\])?/g, (sel) =>
-      resolveTargets(sel, ctx, env.world).map((e) => e.name ?? label(e)).join(', '),
-    );
+    text = expandSelectors(src.slice(tokens[3].start), ctx, env.world);
   } else {
     throw syntax(`title: expected clear, reset, times, title, subtitle or actionbar, got "${slot}"`);
   }

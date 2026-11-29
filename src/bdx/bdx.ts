@@ -1,6 +1,7 @@
 import type { BlockStates, Vec3 } from '../language/types.ts';
 import { COMMAND_BLOCK_ID, COMMAND_BLOCK_MODE, AIR, fmtStates } from '../engine/world.ts';
 import { cellIndex, type StructureTemplate } from '../engine/structure.ts';
+import { extent3 } from '../engine/extent.ts';
 import type { BlockData, CommandBlockData } from '../engine/types.ts';
 import { parseStates } from '../language/parser.ts';
 import { applyBlockEntity, blockEntityOf } from '../nbt/mcstructure.ts';
@@ -289,8 +290,7 @@ export function parseBdx(content: Uint8Array): { author: string; blocks: ParsedB
 /** A dense structure holding the cells (for the structure library). Refuses boxes that would take too much memory. */
 export function cellsToTemplate(cells: BdxCell[]): StructureTemplate {
   if (!cells.length) return { size: [1, 1, 1], origin: [0, 0, 0], blocks: [{ id: AIR, states: {} }], entities: [] };
-  const min = [0, 1, 2].map((i) => Math.min(...cells.map((c) => c.pos[i]))) as Vec3;
-  const max = [0, 1, 2].map((i) => Math.max(...cells.map((c) => c.pos[i]))) as Vec3;
+  const [min, max] = extent3(cells, (c) => c.pos);
   const size = max.map((v, i) => v - min[i] + 1) as Vec3;
   if (size[0] * size[1] * size[2] > 4_000_000) throw new Error(`This is ${size.join(' x ')} blocks, too big to keep in the structure library; convert it to a script instead`);
   const blocks: BlockData[] = Array.from({ length: size[0] * size[1] * size[2] }, () => ({ id: AIR, states: {} }));

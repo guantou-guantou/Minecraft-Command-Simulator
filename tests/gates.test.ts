@@ -125,7 +125,7 @@ chain a(pos=(0, 0, 0), facing=south):
 test('bad if:/run: shapes and nested chain headers are reported', () => {
   const messages = (src: string) => parse(src).diagnostics.map((d) => d.message);
   assert.ok(messages('chain a at (0,0,0):\n    run:\n        /say hi\n').some((m) => /exactly one if: followed by one run:/.test(m)));
-  assert.ok(messages('chain a at (0,0,0):\n    if:\n        cb(mode=rep)\n    run:\n        /say hi\n').some((m) => /if: needs at least one command/.test(m)));
+  assert.ok(messages('chain a at (0,0,0):\n    if:\n        cb(mode=rep)\n    run:\n        /say hi\n').some((m) => /if: needs a command/.test(m)));
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        cb(delay=1)\n').some((m) => /run: needs at least one command/.test(m)));
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        /say b\n        if:\n            /say c\n').length > 0);
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        cb(conditional=true)\n        /say b\n').some((m) => /cannot be conditional/.test(m)));
@@ -153,4 +153,62 @@ test('after= and beside= place chains relative to another chain', () => {
   assert.deepEqual(c.position, [0, 1, 0]);
   assert.ok(parse('chain b(after=zz):\n    /say 3\n').diagnostics.some((d) => /unknown chain "zz"/.test(d.message)));
   assert.ok(parse('chain a at (0,0,0):\n    /say 1\nchain b(after=a, position=(1,1,1)):\n    /say 2\n').diagnostics.length > 0);
+});
+
+test('an if: is one command block: a second command is refused, cb lines belong to the block', () => {
+  const messages = (src: string) => parse(src).diagnostics.map((d) => d.message);
+  const two = parse('chain a at (0,0,0):\n    if:\n        /say one\n        /say two\n    run:\n        /say b\n');
+  assert.ok(two.diagnostics.some((d) => d.line === 4 && /takes one command/.test(d.message)));
+  assert.deepEqual(two.chains, []);
+  assert.deepEqual(messages('chain a at (0,0,0):\n    if:\n        cb(mode=rep, power=always_on, delay=2)\n        /execute if entity @a\n    run:\n        /say b\n'), []);
+  assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        /say b\n        if:\n            /say c\n            /say d\n        run:\n            /say e\n').some((m) => /takes one command/.test(m)));
+});
+
+test('an if: may be a chain block: behind commands that come before it, and as the inner level', () => {
+  const p = parse('chain a at (0, 0, 0):\n    /scoreboard objectives add t dummy\n    if:\n        /execute if score @a t matches 5..\n    run:\n        /say five\n');
+  assert.deepEqual(p.diagnostics, []);
+  const a = p.chains[0];
+  assert.deepEqual(a.nodes.map((n) => [n.cb.mode, n.cb.power, n.command.split(' ')[0]]), [
+    ['imp', 'needs_redstone', 'scoreboard'],
+    ['cha', 'always_on', 'execute'],
+    ['cha', 'always_on', 'setblock'],
+    ['imp', 'always_on', 'say'],
+    ['cha', 'always_on', 'setblock'],
+  ]);
+  const lone = parse('chain a at (0, 0, 0):\n    if:\n        /execute if entity @a\n    run:\n        /say b\n').chains[0];
+  assert.deepEqual([lone.nodes[0].cb.mode, lone.nodes[0].cb.power], ['rep', 'always_on']);
+  const chaFirst = parse('chain a at (0, 0, 0):\n    if:\n        cb(mode=cha, power=always_on)\n        /say aaa\n    run:\n        /say bbb\n');
+  assert.deepEqual(chaFirst.diagnostics, []);
+  const inner = parse('chain a at (0,0,0):\n    if:\n        /execute if entity @a\n    run:\n        /say x\n        if:\n            /execute if entity @a\n        run:\n            /say y\n');
+  assert.deepEqual(inner.diagnostics, []);
+  assert.equal(inner.chains[0].nodes[4].cb.mode, 'cha');
+});
+
+test('with commands in front, the break chain still runs only when the detector succeeds', () => {
+  const sim = new Simulation(parse('A = ent(type=player, pos=(0, 0, 0), name=A)\nchain a at (0, 0, 0):\n    cb(mode=rep, power=always_on)\n    /tag @a add seen\n    if:\n        /execute if entity @a[tag=go]\n    run:\n        /say fired\n        /tag @a remove go\n'));
+  sim.activate('a');
+  sim.advance(3);
+  assert.deepEqual(says(sim), []);
+  sim.runCommand('/tag @a add go', null, [0, 0, 0]);
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['fired']);
+  sim.advance(3);
+  assert.deepEqual(says(sim), ['fired']);
+});
+test('a chain whose first block is a chain block is not started by a signal', () => {
+  const src = 'A = ent(type=player, pos=(0, 0, 0), name=A)\nchain a at (0, 0, 0):\n    if:\n        cb(mode=cha, power=always_on)\n        /say aaa\n    run:\n        /say bbb\n';
+  const sim = new Simulation(parse(src));
+  sim.activate('a');
+  sim.advance(3);
+  assert.deepEqual(says(sim), []);
+  assert.ok(sim.events.some((e) => e.type === 'trace' && /not started by a signal/.test(e.message)));
+  const virtual = new Simulation(parse('chain v:\n    cb(mode=cha, power=always_on)\n    /say v1\n    /say v2\n'));
+  virtual.activate('v');
+  virtual.advance(2);
+  assert.deepEqual(says(virtual), []);
+  assert.deepEqual(virtual.runChain('v').map((r) => r.success && !r.skipped), [true, true]);
+  const rep = new Simulation(parse('chain r at (0, 0, 0):\n    cb(mode=rep, power=always_on)\n    /say r\n'));
+  rep.activate('r');
+  rep.advance(2);
+  assert.ok(says(rep).length >= 1);
 });

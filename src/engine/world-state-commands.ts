@@ -1,7 +1,7 @@
 import { box, checkVolume, floorVec, fmt, isCoordToken, readCoords, sameBlock, syntax, trace } from './args.ts';
 import { TIME_NAMES, dayNumber, daytime, setDaytime } from './clock.ts';
 import type { Cmd } from './registry.ts';
-import { resolveTargets } from './selector.ts';
+import { expandSelectors, resolveTargets } from './selector.ts';
 import { CommandError, label, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import { AIR } from './world.ts';
@@ -251,7 +251,7 @@ export function toggledownfall({ tokens, env }: Cmd): number {
 
 export function me({ src, tokens, ctx, env }: Cmd): number {
   if (!tokens[1]) throw syntax('Usage: me <message>');
-  const text = src.slice(tokens[1].start).replace(/@[a-z](?:\[[^\]]*\])?/g, (sel) => resolveTargets(sel, ctx, env.world).map((e) => e.name ?? label(e)).join(', '));
+  const text = expandSelectors(src.slice(tokens[1].start), ctx, env.world);
   env.emit({ type: 'chat', kind: 'plain', tick: env.tick, line: env.line, sender: null, text: `* ${ctx.executor ? (ctx.executor.name ?? label(ctx.executor)) : env.source === 'block' ? '!' : '@'} ${text}` });
   return 1;
 }

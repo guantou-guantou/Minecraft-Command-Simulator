@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { extent } from '../../engine/extent.ts';
 import { bdxToCells, buildBdx, cellsToTemplate, parseBdx, templateCells, type BdxCell } from '../../bdx/bdx.ts';
 import { entityCommandCells } from '../../bdx/entity-commands.ts';
 import { cellsToMcsim } from '../../convert/to-mcsim.ts';
@@ -116,7 +117,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     let all = cells;
     const live = entities.filter((e) => e.type !== 'minecraft:player');
     if (entityCmds && live.length) {
-      const maxZ = Math.max(0, ...cells.map((c) => c.pos[2]), ...live.map((e) => Math.floor(e.pos[2])));
+      const maxZ = Math.max(0, extent(cells.map((c) => c.pos[2]))[1], extent(live.map((e) => Math.floor(e.pos[2])))[1]);
       const h = entityCommandCells(live, { start: [0, 0, maxZ + 2], selfDestruct });
       all = [...cells, ...h.cells];
       parts.push(t('struct.entityChain', { n: h.stats.entities, blocks: h.stats.commandBlocks }), ...h.notes);

@@ -40,8 +40,9 @@ export function giveTo(e: Entity, item: Item): { leftover: number; changes: Slot
   return { leftover: left, changes };
 }
 
-export function clearFrom(e: Entity, id: string | null, data: number, max: number): { found: number; changes: SlotChange[] } {
+export function clearFrom(e: Entity, id: string | null, data: number, max: number): { found: number; removed: number; changes: SlotChange[] } {
   let found = 0;
+  let removed = 0;
   const changes: SlotChange[] = [];
   let budget = max;
   for (const key of CLEAR_ORDER) {
@@ -52,11 +53,12 @@ export function clearFrom(e: Entity, id: string | null, data: number, max: numbe
     const take = max < 0 ? cur.count : Math.min(cur.count, budget);
     if (take <= 0) continue;
     if (max > 0) budget -= take;
+    removed += take;
     changes.push({ key, before: { ...cur }, after: take === cur.count ? null : { ...cur, count: cur.count - take } });
     if (take === cur.count) delete e.items[key];
     else e.items[key] = { ...cur, count: cur.count - take };
   }
-  return { found, changes };
+  return { found, removed, changes };
 }
 
 interface HasItem {

@@ -1,5 +1,6 @@
 import type { BdxCell } from '../bdx/bdx.ts';
 import type { SavedEntity } from '../engine/structure.ts';
+import { extent3 } from '../engine/extent.ts';
 import type { BlockData } from '../engine/types.ts';
 import { AIR, COMMAND_BLOCK_MODE, fmtStates } from '../engine/world.ts';
 import { DEFAULT_REGION, DIR_ID, DIR_VEC, type Dir, type Vec3 } from '../language/types.ts';
@@ -233,14 +234,13 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
 
   // region
   const all: Vec3[] = [...cells.map((c) => c.pos), ...usable.map((e) => e.pos.map((v, k) => Math.floor(v + o.offset[k])) as Vec3)];
+  const [low, high] = all.length ? extent3(all, (p) => p) : [o.offset, o.offset];
   const region = all.length
     ? {
-        min: [0, 1, 2].map((i) => Math.min(DEFAULT_REGION.min[i], ...all.map((p) => p[i]))) as Vec3,
-        max: [0, 1, 2].map((i) => Math.max(DEFAULT_REGION.max[i], ...all.map((p) => p[i]))) as Vec3,
+        min: low.map((v, i) => Math.min(DEFAULT_REGION.min[i], v)) as Vec3,
+        max: high.map((v, i) => Math.max(DEFAULT_REGION.max[i], v)) as Vec3,
       }
     : null;
-  const low = all.length ? ([0, 1, 2].map((i) => Math.min(...all.map((p) => p[i]))) as Vec3) : o.offset;
-  const high = all.length ? ([0, 1, 2].map((i) => Math.max(...all.map((p) => p[i]))) as Vec3) : o.offset;
 
   lines.push(`# Converted from ${o.source}`);
   lines.push(`# Lowest corner (${low.join(', ')}), highest corner (${high.join(', ')}); the file's first block is at ${vec(o.offset)}`);
