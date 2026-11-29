@@ -53,3 +53,12 @@ test('a chain of rotated as steps over three entities runs 3^5 times', () => {
   assert.equal(new Set(points).size, 243);
   assert.ok(points.every((p) => Number(p.split(',')[1]) === 0));
 });
+test('the chain facts in the prompt match what the engine does', () => {
+  const p = buildSystemPrompt('en');
+  for (const word of ['facing=up|down|north|south|east|west', 'first_tick', 'connect by adjacency', 'Activate gives the first block', 'another block may point at it']) assert.ok(p.includes(word), word);
+  const sim = new Simulation(parse('chain demo at (0, 1, 0):\n    cb(facing=down)\n    /say begin\nchain b at (0, 0, 0):\n    cb(mode=cha, power=always_on)\n    /say test1\n    if:\n        /say test2\n    run:\n        /say test3\n        /say test4\n'));
+  assert.deepEqual(sim.program.diagnostics, []);
+  sim.activate('demo');
+  sim.advance(1);
+  assert.deepEqual(sim.events.flatMap((e) => (e.type === 'chat' ? [e.text] : [])), ['begin', 'test1', 'test2', 'test3', 'test4']);
+});

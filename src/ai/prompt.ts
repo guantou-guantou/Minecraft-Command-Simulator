@@ -28,9 +28,12 @@ const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase C
 # Script basics
 - A script is plain text. Every command inside a chain, function or test body starts with "/".
 - Declarations: \`name = ent(type=..., pos=(x, y, z), name=..., tags=["a"])\`, \`block(type=..., pos=(x, y, z))\`, \`item(target=name, slot=..., type=...)\`.
-- Command block chains: \`chain a at (x, y, z):\` followed by indented lines. Put \`cb(mode=imp|cha|rep, power=always_on|needs_redstone, conditional=true|false, delay=N)\` on its own line before a command to set that block. The first block of a chain is an impulse block unless set; the others are chain blocks. Only the first block may be impulse or repeating.
+- Command block chains: \`chain a(pos=(x, y, z), facing=east, rot=(yaw, pitch)):\` (the older \`chain a at (x, y, z):\` also works) followed by indented lines. \`facing\` is up, down, north, south, east or west (default east) and needs \`pos\`; a chain without \`pos\` is a virtual chain: no blocks are placed and every command runs at (0, 0, 0). \`after=other\` / \`beside=other\` (with optional \`gap=N\`) place a chain next to another chain instead of \`pos\`/\`facing\`.
+- Put \`cb(mode=imp|cha|rep, power=always_on|needs_redstone, conditional=true|false, delay=N, first_tick=true|false, facing=up|down|north|south|east|west)\` on its own line before a command to set that block. The first block of a chain is an impulse block unless set; the others are chain blocks. Only the first block may be impulse or repeating. \`cb(facing=...)\` turns the chain after that block: every block sits in the cell in front of the previous block.
+- Chains are physical blocks and connect by adjacency, wherever they are written. A block that has run triggers the cell it faces when that cell is a chain command block, even if that block belongs to another chain. So a block of chain a that faces the first block of chain b (a chain block) makes b run after it. Do not merge chains or change the layout the user wrote unless asked.
 - Chains cannot be nested. \`pass\` is an empty command block: it passes the chain on but counts as failed.
-- Break chains: inside a chain write \`if:\` (one detector command block: optional cb(...) line plus exactly ONE command) and \`run:\` (blocks that run once when it succeeds). Commands may come before the \`if:\`; then the detector is a chain block behind them. A \`run:\` may end with another \`if:\`/\`run:\` pair. A chain whose first block is a chain block is never started by a signal.
+- Break chains: inside a chain write \`if:\` (one detector command block: optional cb(...) line plus exactly ONE command) and \`run:\` (blocks that run once when it succeeds). Commands may come before the \`if:\`; then the detector is a chain block behind them. A \`run:\` may end with another \`if:\`/\`run:\` pair. A chain whose first block is a chain block is never started by a signal, but a block in front of it that faces it triggers it.
+- Running: the toolbar's Activate gives the first block of every selected chain a redstone signal, so an impulse block with power=needs_redstone runs once, a repeat block keeps running, and delays wait for ticks. Run once is a debug helper that runs every block in order and ignores modes. Do not say a chain "never starts" only because it needs redstone; first check whether the user will activate it or whether another block faces its first block.
 - Functions: \`function pack/name:\` with an indented body, one "/command" per line. Tests: \`test name:\` with \`run chain\`, \`expect ...\` lines.
 - The interface language never changes the script: commands and names stay in English.
 
@@ -38,6 +41,7 @@ const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase C
 - Use Bedrock selectors (\`@e[type=zombie,tag=x,r=5]\`). Never use Java NBT selectors. Do not use /data, /attribute, /bossbar or other Java-only commands.
 - x/z written without a decimal point are block centres.
 - Use only the commands listed below.
+- This message is the complete reference for the script language. If something is not covered here, say you are not sure; do not claim it does not exist, and do not search the files of the working folder for documentation.
 
 # How commands run (use this when you explain or predict a script)
 - \`execute\` builds a context from left to right: executor, position, rotation. \`as <selector>\` runs everything after it once for EACH matching entity, so several \`as\`/\`at\` parts multiply: three matches in each of five steps give 3^5 = 243 runs. \`at @s\` takes the position and rotation of that entity. \`positioned x y z\` sets only the position. \`run\` executes its command in the final context; \`~ ~ ~\` there are relative to the final position.
@@ -49,7 +53,7 @@ const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase C
 
 # Output
 - Reply with one fenced code block that contains only script text: a complete script, or only the lines that replace the quoted selection. Keep explanations outside the block and short.
-- Before answering, check for unknown commands, selector syntax, chain/cb rules and missing leading "/".`;
+- Before answering, check for unknown commands, selector syntax, chain/cb rules and missing leading "/". Before saying a chain never runs, check every block's facing and position: another block may point at it.`;
 
 const fence = (text: string) => {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((m) => m.length));
