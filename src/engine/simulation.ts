@@ -214,10 +214,21 @@ export class Simulation {
     this.rt(pos).powered = true;
     for (const p of alsoPower) this.rt(p).powered = true;
     if (mode === 'cha') {
-      this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
+      if (!this.fedBy(pos)) this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
       return;
     }
     this.enqueueOnce({ tick: this.tick + (mode === 'rep' && cbOf(data).firstTick ? 0 : cbOf(data).delay), pos });
+  }
+
+  /** True when a command block next to `pos` points at it (that block triggers it when it runs). */
+  private fedBy(pos: Vec3): boolean {
+    return DIRS.some((d) => {
+      const nb = add(pos, DIR_VEC[d]);
+      const data = this.blockAt(nb);
+      if (!data || !COMMAND_BLOCK_MODE[data.id]) return false;
+      const to = add(nb, DIR_VEC[dirOf(data)]);
+      return to[0] === pos[0] && to[1] === pos[1] && to[2] === pos[2];
+    });
   }
 
   /** A block that is triggered twice in the same tick (for example by initChains and an explicit activate) still runs once. */
@@ -321,7 +332,7 @@ export class Simulation {
       this.note(cb.line, 'condition_false', 'skipped: conditional block, previous block did not succeed');
       rt.last = false;
     } else if (cb.command) {
-      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1], pos[2] + 0.5], cb.line, cb.rotation);
+      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1], pos[2] + 0.5], cb.line, cb.rotation, 'block');
     } else {
       rt.last = false;
     }

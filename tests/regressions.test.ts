@@ -85,5 +85,5 @@ test('--ticks and plain runs exit with 1 when a command reported an error', () =
   assert.equal(run(bad, 'c').status, 1);
   const ok = run(good, 'c', '--ticks', '1');
   assert.equal(ok.status, 0);
-  assert.equal(ok.stdout.split('\n').filter((l) => l.includes('[chat/say] ok')).length, 1);
+  assert.equal(ok.stdout.split('\n').filter((l) => l.includes('[chat/say] <!> ok')).length, 1);
 });

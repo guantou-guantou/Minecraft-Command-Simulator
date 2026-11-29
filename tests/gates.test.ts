@@ -212,3 +212,25 @@ test('a chain whose first block is a chain block is not started by a signal', ()
   rep.advance(2);
   assert.ok(says(rep).length >= 1);
 });
+test('a command block in the world says as [!], and a chain block that another block points at is not reported as unstarted', () => {
+  const src = 'chain demo at (0,1,0):\n    cb(facing=down)\n    /say start\nchain a at (0,0,0):\n    cb(mode=cha)\n    /say aaa\n    if:\n        /say bbb\n    run:\n        /say ccc\n        /say ddd\n';
+  const run = (go: (s: Simulation) => void) => {
+    const sim = new Simulation(parse(src));
+    go(sim);
+    sim.advance(1);
+    const chat = sim.events.flatMap((e) => (e.type === 'chat' ? [`${e.sender}:${e.text}`] : []));
+    const notes = sim.events.flatMap((e) => (e.type === 'trace' && /not started by a signal/.test(e.message) ? [e.line] : []));
+    return { chat, notes };
+  };
+  const all = ['!:start', '!:aaa', '!:bbb', '!:ccc', '!:ddd'];
+  assert.deepEqual(run((s) => { s.activate('demo'); s.activate('a'); }), { chat: all, notes: [] });
+  assert.deepEqual(run((s) => s.activate('demo')), { chat: all, notes: [] });
+  assert.deepEqual(run((s) => s.activate('a')), { chat: [], notes: [] });
+  const alone = new Simulation(parse('chain a at (0,0,0):\n    cb(mode=cha)\n    /say aaa\n'));
+  alone.activate('a');
+  alone.advance(1);
+  assert.deepEqual(alone.events.flatMap((e) => (e.type === 'trace' && /not started by a signal/.test(e.message) ? [e.line] : [])), [3]);
+  const virtual = new Simulation(parse('chain v:\n    /say hello'));
+  virtual.runChain('v');
+  assert.deepEqual(virtual.events.flatMap((e) => (e.type === 'chat' ? [e.sender] : [])), ['!']);
+});
