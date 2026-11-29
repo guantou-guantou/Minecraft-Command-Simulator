@@ -145,14 +145,12 @@ test('pass is an empty command block that passes the chain on but counts as fail
   assert.match(exportAllManifest(p.chains), /\npass\n/);
 });
 
-test('after= and beside= place chains relative to another chain', () => {
-  const p = parse('chain a at (0, 0, 0):\n    /say 1\n    /say 2\nchain b(after=a, gap=2):\n    /say 3\nchain c(beside=a):\n    /say 4\n');
-  assert.deepEqual(p.diagnostics, []);
-  const [, b, c] = p.chains;
-  assert.deepEqual([b.position, b.gapAt, b.nodes[0].cb.mode], [[4, 0, 0], [2, 0, 0], 'cha']);
-  assert.deepEqual(c.position, [0, 1, 0]);
-  assert.ok(parse('chain b(after=zz):\n    /say 3\n').diagnostics.some((d) => /unknown chain "zz"/.test(d.message)));
-  assert.ok(parse('chain a at (0,0,0):\n    /say 1\nchain b(after=a, position=(1,1,1)):\n    /say 2\n').diagnostics.length > 0);
+test('after=, beside= and gap= are not chain parameters any more', () => {
+  const base = 'chain a at (0, 0, 0):\n    /say 1\n';
+  for (const header of ['chain b(after=a):', 'chain b(beside=a):', 'chain b(after=a, gap=2):']) {
+    assert.ok(parse(`${base}${header}\n    /say 2\n`).diagnostics.some((d) => d.line === 3 && /unknown|not a parameter|chain/.test(d.message)), header);
+  }
+  assert.deepEqual(parse('chain b(position=(1, 0, 0), facing=up):\n    /say 2\n').diagnostics, []);
 });
 
 test('an if: is one command block: a second command is refused, cb lines belong to the block', () => {
