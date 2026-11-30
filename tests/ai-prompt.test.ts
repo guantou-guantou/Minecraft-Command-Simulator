@@ -79,3 +79,9 @@ test('the run: count and the which-chains-run steps in the prompt match the engi
   assert.deepEqual(counts('cb(mode=cha,power=always_on)', 3), { begin: 1, aaa: 1, bbb: 1, ccc: 1 });
   assert.deepEqual(counts('cb(mode=rep,power=always_on)', 3), { begin: 1, aaa: 3, bbb: 3, ccc: 3 });
 });
+test('the prompt explains the while: self-closing chain and the engine runs its example', () => {
+  const p = buildSystemPrompt('en');
+  for (const part of ['while <objective> <name> <|<= <number>:', 'The counts start at 1', 'nothing may follow it']) assert.ok(p.includes(part), part);
+  const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    while tmp loop_1 <= 8:\n        /say x\n'));
+  assert.deepEqual(sim.program.diagnostics, []);
+});

@@ -99,6 +99,18 @@ export interface Chain {
   nodes: ChainNode[];
   /** For a break chain: the index of the node that is switched between impulse and chain mode, for each level. */
   toggles?: Record<number, number>;
+  /** The while: loops of the chain (self-closing rings), by loop number. */
+  loops?: Record<number, LoopInfo>;
+}
+
+/** A while: loop: where its ring starts in 
+odes, how many blocks the ring has and which one is the first refresher (C). */
+export interface LoopInfo {
+  name: string;
+  objective: string;
+  first: number;
+  size: number;
+  c: number;
 }
 
 export type Op = '==' | '!=' | '>=' | '<=' | '>' | '<';

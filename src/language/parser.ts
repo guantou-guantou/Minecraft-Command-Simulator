@@ -17,6 +17,7 @@ import { parseSnbt } from '../nbt/snbt.ts';
 import { logicalLines, stripComment } from './lines.ts';
 import { extractFunctions } from './functions.ts';
 import { expandGates, type Entry } from './gates.ts';
+import { loopGeometry, turnDir } from './loops.ts';
 import { extractTests } from './testdsl.ts';
 import { TIME_NAMES } from '../engine/clock.ts';
 import { MAX_ITEM_COUNT, containerProblem, entitySlotKey, maxStack, slotKey, slotProblem, type Item } from './items.ts';
@@ -259,6 +260,15 @@ function resolvePlaceholders(prog: Program, diag: (line: number, message: string
   for (const c of prog.chains) {
     for (const n of c.nodes) {
       if (!n.command.includes('<<')) continue;
+      n.command = n.command.replace(/<<loop:(\w+):(\d+):(min|c)>>/g, (all, chain: string, id: string, what: string) => {
+        const ref = prog.chains.find((x) => x.name === chain);
+        const g = ref && loopGeometry(ref, Number(id));
+        if (!g) {
+          diag(n.line, `cannot place ${all}`);
+          return all;
+        }
+        return (what === 'c' ? g.c : g.min).join(' ');
+      });
       n.command = n.command.replace(/<<set:(\w+):(\d+):(\w+)>>/g, (all, name: string, level: string, block: string) => {
         const ref = prog.chains.find((x) => x.name === name);
         const node = ref?.toggles?.[Number(level)] !== undefined ? ref.nodes[ref.toggles[Number(level)]] : undefined;
@@ -340,6 +350,8 @@ export function parse(input: string): Program {
   const gx = expandGates(entries);
   prog.diagnostics.push(...gx.diagnostics);
   const gateChains = new Set<Chain>();
+  /** The direction the chain goes in where a while: loop starts, by chain and loop number: the ring turns relative to it. */
+  const loopDirs = new Map<string, Dir>();
 
   gx.entries.forEach((entry) => {
     const line = entry.line;
@@ -375,7 +387,8 @@ export function parse(input: string): Program {
           ...pending?.spec,
           ...(toggle !== undefined ? { mode: 'imp' as CbMode, power: 'always_on' as CbPower } : {}),
         };
-        const facing: Dir = pending?.facing ?? prev?.facing ?? current.facing;
+        let facing: Dir = pending?.facing ?? prev?.facing ?? current.facing;
+        if (entry.ring) facing = turnDir(loopDirs.get(`${current.name}:${entry.ring.id}`) ?? facing, entry.ring.turn);
         const pos: Vec3 | null = !current.positioned
           ? null
           : prev?.pos
@@ -387,6 +400,15 @@ export function parse(input: string): Program {
         if (!first && cb.mode !== 'cha' && toggle === undefined) diag(line, 'Only the first block of a chain can use mode=imp or mode=rep');
         current.nodes.push({ line, command, cb, facing, pos });
         if (toggle !== undefined) (current.toggles ??= {})[toggle] = current.nodes.length - 1;
+        if (entry.loopInit !== undefined) loopDirs.set(`${current.name}:${entry.loopInit}`, facing);
+        if (entry.ring) {
+          const info = ((current.loops ??= {})[entry.ring.id] ??= { name: entry.ring.name, objective: entry.ring.objective, first: -1, size: entry.ring.size, c: -1 });
+          if (entry.ring.index === 0) {
+            info.first = current.nodes.length - 1;
+            if (!current.positioned) diag(line, 'while: needs a chain with a position (pos=...): the ring reloads itself with structure load at fixed coordinates');
+          }
+          if (entry.ring.index === entry.ring.cIndex) info.c = current.nodes.length - 1;
+        }
         return;
       }
 

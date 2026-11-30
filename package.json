@@ -1,7 +1,7 @@
 {
     "name": "mc-command-sim",
     "productName": "MC Command Simulator",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "description": "Offline simulator for Minecraft Bedrock commands",
     "author": "MC Command Simulator",
     "private": true,

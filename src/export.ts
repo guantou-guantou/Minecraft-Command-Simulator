@@ -1,7 +1,14 @@
+import { loopSetup } from './language/loops.ts';
 import type { Chain, FunctionDecl, Program } from './language/types.ts';
 
+/** The lines that follow a chain with while: loops: the one-time commands that save the structures the loops reload. */
+function setupLines(chain: Chain): string[] {
+  const cmds = loopSetup(chain);
+  return cmds.length ? ['# setup: run these once after the blocks are built (they save the structures that the while: loops reload)', ...cmds] : [];
+}
+
 export function exportCommands(chain: Chain): string {
-  return chain.nodes.filter((n) => n.command).map((n) => n.command).join('\n') + '\n';
+  return [...chain.nodes.filter((n) => n.command).map((n) => n.command), ...setupLines(chain)].join('\n') + '\n';
 }
 
 /** One chain keeps the plain format; several chains get a # chain name heading each. */
@@ -23,6 +30,7 @@ export function exportManifest(chain: Chain): string {
     lines.push(`[${i + 1}] ${mode} | ${power} | ${conditional ? 'conditional' : 'unconditional'} | delay ${delay} | facing ${n.facing}${at}`);
     lines.push(n.command || 'pass');
   });
+  lines.push(...setupLines(chain));
   return lines.join('\n') + '\n';
 }
 

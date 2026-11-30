@@ -8,6 +8,7 @@ import { tickInstant } from './health-commands.ts';
 import type { Registry } from './registry.ts';
 import { resolveTargets } from './selector.ts';
 import { CommandError, label, type BlockData, type CommandBlockData, type Entity, type SimEvent } from './types.ts';
+import { loopSetup } from '../language/loops.ts';
 import { COMMAND_BLOCK_MODE, buildWorld, type World } from './world.ts';
 
 export interface NodeResult {
@@ -61,6 +62,7 @@ export class Simulation {
     this.program = program;
     this.world = buildWorld(program);
     this.functions = new Map(program.functions.map((f) => [f.name, f]));
+    this.setupLoops();
     this.initChains();
   }
 
@@ -68,7 +70,15 @@ export class Simulation {
     this.world = buildWorld(this.program);
     this.events = [];
     this.tick = 0;
+    this.setupLoops();
     this.initChains();
+  }
+
+  /** Saves the two structures of every while: loop, as the user does once in the game after building the blocks (the events of these commands are not kept). */
+  private setupLoops(): void {
+    const kept = this.events.length;
+    for (const c of this.program.chains) for (const cmd of loopSetup(c)) this.runCommand(`/${cmd}`, null, [0, 0, 0]);
+    this.events.length = kept;
   }
 
   private initChains(): void {
