@@ -13,7 +13,7 @@ export interface Entry {
   /** Set on the first block of a while: loop (the one that sets the counter): the number of the loop. */
   loopInit?: number;
   /** Set on every block of the ring of a while: loop: its place in the ring and the turn it takes (relative to the direction the chain goes in). */
-  ring?: { id: number; index: number; size: number; cIndex: number; turn: Turn; name: string; objective: string };
+  ring?: { id: number; index: number; size: number; turn: Turn; name: string; objective: string };
 }
 
 const HEADER = /^chain\s+\w+.*:$/;
@@ -160,8 +160,9 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
 /**
  * `while <name> <objective> <|<= <number>:` or `while <name> <objective> <|<= <name> <objective>:` with indented commands (the score holder first and the objective second, as in the scoreboard commands): a
  * self-closing ring (the "auto-closing chain"). It becomes ordinary blocks of the chain: a block that sets the counter to 1, then
- * a ring of chain blocks (business commands, counter +1, padding, refresher C, refresher D) that reloads itself with
- * structure load while the condition holds, so the commands run the written number of times in one tick. The ring is 2 blocks
+ * a ring of chain blocks (business commands, counter +1, padding, and a refresher as the last block) that reloads itself with
+ * one structure load of the whole ring, the refresher included (the block that is running may be overwritten without breaking the chain),
+ * while the condition holds, so the commands run the written number of times in one tick. The ring is 2 blocks
  * wide to the right of the direction the chain goes in; every block of it is a chain block without delay, guarded by the score.
  */
 function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], diag: (line: number, message: string) => void, loopNames: Set<string>): void {
@@ -187,15 +188,14 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
   loopNames.add(name);
   const id = loopNames.size;
   const count = commands.length;
-  const length = Math.max(2, Math.ceil((count + 3) / 2));
+  const length = Math.max(2, Math.ceil((count + 2) / 2));
   const size = 2 * length;
-  const cIndex = size - 2;
   const guard = fixed
     ? `execute if score ${name} ${objective} matches ..${Number(parts[3]) - (op === '<' ? 1 : 0)} run `
     : `execute if score ${name} ${objective} ${op} ${parts[3]} ${parts[4]} run `;
   const E = (text: string, line: number, extra: Partial<Entry> = {}): Entry => ({ line, text, indent: 4, ...extra });
   const ring = (index: number): NonNullable<Entry['ring']> => ({
-    id, index, size, cIndex, name, objective,
+    id, index, size, name, objective,
     turn: index < length - 1 ? 'forward' : index === length - 1 ? 'right' : index < size - 1 ? 'back' : 'left',
   });
   const front = top.slice(0, at).map((it) => it.e);
@@ -204,8 +204,7 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
     const text =
       i < count ? `/${guard}${commands[i].text.slice(1)}`
       : i === count ? `/${guard}scoreboard players add ${name} ${objective} 1`
-      : i === cIndex ? `/${guard}structure load ${name}_ring <<loop:${chain}:${id}:min>>`
-      : i === size - 1 ? `/${guard}structure load ${name}_c <<loop:${chain}:${id}:c>>`
+      : i === size - 1 ? `/${guard}structure load ${name}_ring <<loop:${chain}:${id}:min>>`
       : 'pass';
     out.push(E(text, i < count ? commands[i].line : where, { ring: ring(i) }));
   }

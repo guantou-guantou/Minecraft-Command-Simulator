@@ -14,42 +14,32 @@ export function turnDir(d: Dir, turn: Turn): Dir {
 
 export interface LoopGeometry {
   info: LoopInfo;
-  /** Lowest and highest corner of the ring, and the cell of the first refresher (C). */
+  /** Lowest and highest corner of the ring. */
   min: Vec3;
   max: Vec3;
-  c: Vec3;
   ringName: string;
-  cName: string;
 }
 
 export function loopGeometry(chain: Chain, id: number): LoopGeometry | null {
   const info = chain.loops?.[id];
-  if (!info || info.first < 0 || info.c < 0 || !chain.positioned) return null;
+  if (!info || info.first < 0 || !chain.positioned) return null;
   const cells = chain.nodes.slice(info.first, info.first + info.size).map((n) => n.pos);
-  const c = chain.nodes[info.c]?.pos;
-  if (!c || cells.length !== info.size || cells.some((p) => !p)) return null;
+  if (cells.length !== info.size || cells.some((p) => !p)) return null;
   const all = cells as Vec3[];
   const min = [0, 1, 2].map((i) => Math.min(...all.map((p) => p[i]))) as Vec3;
   const max = [0, 1, 2].map((i) => Math.max(...all.map((p) => p[i]))) as Vec3;
-  return { info, min, max, c, ringName: `${info.name}_ring`, cName: `${info.name}_c` };
+  return { info, min, max, ringName: `${info.name}_ring` };
 }
 
 /**
- * The commands to run once after the blocks of a loop are built: they save the two structures that the refresher blocks load
- * (the ring with a structure_void in the cell of C, so that C does not overwrite itself, and C alone).
+ * The command to run once after the blocks of a loop are built: it saves the ring as a structure. The last block of the ring
+ * loads that structure over the whole ring, itself included, to refresh every block so that it can run again in the same tick.
  */
 export function loopSetup(chain: Chain): string[] {
   const out: string[] = [];
   for (const id of Object.keys(chain.loops ?? {}).map(Number).sort((a, b) => a - b)) {
     const g = loopGeometry(chain, id);
-    if (!g) continue;
-    const at = (p: Vec3) => p.join(' ');
-    out.push(
-      `structure save ${g.cName} ${at(g.c)} ${at(g.c)} false disk true`,
-      `setblock ${at(g.c)} structure_void`,
-      `structure save ${g.ringName} ${at(g.min)} ${at(g.max)} false disk true`,
-      `structure load ${g.cName} ${at(g.c)}`,
-    );
+    if (g) out.push(`structure save ${g.ringName} ${g.min.join(' ')} ${g.max.join(' ')} false disk true`);
   }
   return out;
 }

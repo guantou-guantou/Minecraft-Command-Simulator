@@ -91,17 +91,17 @@ test('a delay on the block before the loop delays the whole loop', () => {
   assert.deepEqual(says(sim), ['start', 'loop', 'loop']);
 });
 
-test('the two structures of a loop are saved like the user does once, and exported as setup commands', () => {
+test('the ring is saved as one structure like the user does once, and exported as a setup command', () => {
   const sim = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp <= 2:\n        /say x\n');
   const ring = sim.library.get('mystructure:loop_1_ring') ?? sim.library.get('loop_1_ring');
   assert.deepEqual(ring?.size, [2, 1, 2]);
+  assert.deepEqual([...sim.library.keys()], ['mystructure:loop_1_ring']);
   const text = exportCommands(sim.program.chains[0]);
   assert.ok(text.includes('# setup:'));
-  assert.ok(text.includes('structure save loop_1_c 2 0 1 2 0 1 false disk true'));
-  assert.ok(text.includes('setblock 2 0 1 structure_void'));
   assert.ok(text.includes('structure save loop_1_ring 1 0 0 2 0 1 false disk true'));
   assert.ok(text.includes('structure load loop_1_ring 1 0 0'));
-  assert.ok(exportManifest(sim.program.chains[0]).includes('structure load loop_1_c 2 0 1'));
+  assert.ok(!text.includes('structure_void') && !text.includes('loop_1_c'));
+  assert.ok(exportManifest(sim.program.chains[0]).includes('structure load loop_1_ring 1 0 0'));
   assert.ok(!/<<|>>/.test(text));
 });
 
@@ -120,25 +120,29 @@ test('while mistakes are reported on the right line', () => {
 });
 
 test('a ring that has a spare cell is filled with a pass block', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while n tmp <= 2:\n        /say one\n        /say two\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp n <= 2:\n        /say one\n        /say two\n        /say three\n'.replace('tmp n', 'n tmp'));
   const nodes = sim.program.chains[0].nodes;
   assert.equal(nodes.length, 1 + 6);
   assert.equal(nodes.filter((n) => n.command === '').length, 1);
   sim.activate('a');
   sim.advance(1);
-  assert.deepEqual(says(sim), ['one', 'two', 'one', 'two']);
+  assert.deepEqual(says(sim), ['one', 'two', 'three', 'one', 'two', 'three']);
+  const small = make('chain a(pos=(0, 0, 0)):\n    while n tmp <= 2:\n        /say one\n        /say two\n');
+  assert.equal(small.program.chains[0].nodes.length, 1 + 4);
+  assert.equal(small.program.chains[0].nodes.filter((n) => n.command === '').length, 0);
 });
-test('structures the loops save survive a shared library, as the interface uses it, and a reset', () => {
+
+test('the structure the loop saves survives a shared library, as the interface uses it, and a reset', () => {
   const shared = new Map<string, import('../src/engine/structure.ts').StructureTemplate>();
   const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    while temp a <= 8:\n        /say aaa\n'), shared);
-  assert.deepEqual([...shared.keys()].sort(), ['mystructure:temp_c', 'mystructure:temp_ring']);
+  assert.deepEqual([...shared.keys()], ['mystructure:temp_ring']);
   sim.runCommand('/scoreboard objectives add a dummy', null, [0, 0, 0]);
   sim.activate('a');
   sim.advance(1);
   assert.equal(says(sim).length, 8);
   shared.clear();
   sim.reset();
-  assert.equal(shared.size, 2);
+  assert.equal(shared.size, 1);
   sim.runCommand('/scoreboard objectives add a dummy', null, [0, 0, 0]);
   sim.activate('a');
   sim.advance(1);

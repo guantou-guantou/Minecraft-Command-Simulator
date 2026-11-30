@@ -260,14 +260,14 @@ function resolvePlaceholders(prog: Program, diag: (line: number, message: string
   for (const c of prog.chains) {
     for (const n of c.nodes) {
       if (!n.command.includes('<<')) continue;
-      n.command = n.command.replace(/<<loop:(\w+):(\d+):(min|c)>>/g, (all, chain: string, id: string, what: string) => {
+      n.command = n.command.replace(/<<loop:(\w+):(\d+):(min)>>/g, (all, chain: string, id: string) => {
         const ref = prog.chains.find((x) => x.name === chain);
         const g = ref && loopGeometry(ref, Number(id));
         if (!g) {
           diag(n.line, `cannot place ${all}`);
           return all;
         }
-        return (what === 'c' ? g.c : g.min).join(' ');
+        return g.min.join(' ');
       });
       n.command = n.command.replace(/<<set:(\w+):(\d+):(\w+)>>/g, (all, name: string, level: string, block: string) => {
         const ref = prog.chains.find((x) => x.name === name);
@@ -402,12 +402,11 @@ export function parse(input: string): Program {
         if (toggle !== undefined) (current.toggles ??= {})[toggle] = current.nodes.length - 1;
         if (entry.loopInit !== undefined) loopDirs.set(`${current.name}:${entry.loopInit}`, facing);
         if (entry.ring) {
-          const info = ((current.loops ??= {})[entry.ring.id] ??= { name: entry.ring.name, objective: entry.ring.objective, first: -1, size: entry.ring.size, c: -1 });
+          const info = ((current.loops ??= {})[entry.ring.id] ??= { name: entry.ring.name, objective: entry.ring.objective, first: -1, size: entry.ring.size });
           if (entry.ring.index === 0) {
             info.first = current.nodes.length - 1;
             if (!current.positioned) diag(line, 'while: needs a chain with a position (pos=...): the ring reloads itself with structure load at fixed coordinates');
           }
-          if (entry.ring.index === entry.ring.cIndex) info.c = current.nodes.length - 1;
         }
         return;
       }

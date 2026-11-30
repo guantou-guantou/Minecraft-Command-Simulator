@@ -103,14 +103,12 @@ export interface Chain {
   loops?: Record<number, LoopInfo>;
 }
 
-/** A while: loop: where its ring starts in 
-odes, how many blocks the ring has and which one is the first refresher (C). */
+/** A while: loop: where its ring starts in `nodes` and how many blocks the ring has. */
 export interface LoopInfo {
   name: string;
   objective: string;
   first: number;
   size: number;
-  c: number;
 }
 
 export type Op = '==' | '!=' | '>=' | '<=' | '>' | '<';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/language/parser.ts';
 import { Simulation } from '../src/engine/simulation.ts';
 
-const ring = (guard: (n: string) => string) => `chain p(pos=(-1, 0, 0), facing=east):
+const ring = (guard: (n: string) => string, last = 'structure load spin_c 1 0 1') => `chain p(pos=(-1, 0, 0), facing=east):
     /scoreboard players set n c 0
 chain a(pos=(0, 0, 0), facing=east):
     cb(mode=cha, power=always_on)
@@ -16,7 +16,7 @@ chain c(pos=(1, 0, 1), facing=west):
     /${guard('structure load spin_ring 0 0 0')}
 chain d(pos=(0, 0, 1), facing=north):
     cb(mode=cha, power=always_on)
-    /${guard('structure load spin_c 1 0 1')}
+    ${last === 'pass' ? 'pass' : '/' + guard(last)}
 `;
 const says = (s: Simulation) => s.events.flatMap((e) => (e.type === 'chat' && e.kind === 'say' ? [e.text] : []));
 const errors = (s: Simulation) => s.events.flatMap((e) => (e.type === 'chat' && e.kind === 'error' ? [e.text] : []));
@@ -43,15 +43,12 @@ test('a block that is signalled from two sides in the same tick runs once', () =
   assert.deepEqual(says(sim).sort(), ['m', 'x', 'y']);
 });
 
-test('a self-closing ring reloads itself and stops when the counter says so', () => {
-  const sim = new Simulation(parse(ring((c) => `execute if score n c matches ..2 run ${c}`)));
+test('a self-closing ring reloads itself with one structure, itself included, and stops when the counter says so', () => {
+  const sim = new Simulation(parse(ring((c) => `execute if score n c matches ..2 run ${c}`, 'pass')));
   assert.deepEqual(sim.program.diagnostics, []);
   const run = (c: string) => assert.equal(sim.runCommand(c, null, [0, 0, 0]), true, c);
   run('/scoreboard objectives add c dummy');
-  run('/structure save spin_c 1 0 1 1 0 1 false memory true');
-  run('/setblock 1 0 1 structure_void');
   run('/structure save spin_ring 0 0 0 1 0 1 false memory true');
-  run('/structure load spin_c 1 0 1');
   sim.activate('p');
   sim.advance(1);
   assert.deepEqual(says(sim), ['A', 'A', 'A']);
@@ -63,7 +60,6 @@ test('a self-closing ring reloads itself and stops when the counter says so', ()
   sim.advance(1);
   assert.deepEqual(says(sim), ['A', 'A', 'A', 'A', 'A', 'A']);
 });
-
 test('structure load leaves a cell alone when the template holds structure_void there', () => {
   const sim = new Simulation(parse(''));
   const run = (c: string) => assert.equal(sim.runCommand(c, null, [0, 0, 0]), true, c);
