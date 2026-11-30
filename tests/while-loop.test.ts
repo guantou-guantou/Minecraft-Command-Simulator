@@ -15,7 +15,7 @@ const make = (src: string, objectives = ['tmp']) => {
 const score = (s: Simulation, obj: string, name: string) => s.world.scores.get(obj)?.get(`n:${name}`);
 
 test('while <= N runs the commands N times in one tick and stops by itself', () => {
-  const sim = make('chain a(pos=(0, 0, 0), facing=east):\n    while tmp loop_1 <= 8:\n        /say aaa\n');
+  const sim = make('chain a(pos=(0, 0, 0), facing=east):\n    while loop_1 tmp <= 8:\n        /say aaa\n');
   sim.activate('a');
   sim.advance(1);
   assert.equal(says(sim).length, 8);
@@ -25,18 +25,18 @@ test('while <= N runs the commands N times in one tick and stops by itself', () 
 });
 
 test('while < N runs N-1 times; the count starts at 1', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp loop_1 < 8:\n        /say aaa\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp < 8:\n        /say aaa\n');
   sim.activate('a');
   sim.advance(1);
   assert.equal(says(sim).length, 7);
-  const none = make('chain a(pos=(0, 0, 0)):\n    while tmp loop_1 < 1:\n        /say aaa\n');
+  const none = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp < 1:\n        /say aaa\n');
   none.activate('a');
   none.advance(1);
   assert.equal(says(none).length, 0);
 });
 
 test('while compares with another score', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp loop_2 <= tmp limit:\n        /say aaa\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while loop_2 tmp <= limit tmp:\n        /say aaa\n');
   sim.runCommand('/scoreboard players set limit tmp 5', null, [0, 0, 0]);
   sim.activate('a');
   sim.advance(1);
@@ -48,7 +48,7 @@ test('while compares with another score', () => {
 });
 
 test('several commands run in order every round, the ring grows by length', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp n <= 3:\n        /say one\n        /say two\n        /say three\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while n tmp <= 3:\n        /say one\n        /say two\n        /say three\n');
   assert.equal(sim.program.chains[0].nodes.length, 1 + 6);
   sim.activate('a');
   sim.advance(1);
@@ -56,7 +56,7 @@ test('several commands run in order every round, the ring grows by length', () =
 });
 
 test('the ring is 2 wide to the right of the direction of the chain, behind the blocks written before the loop', () => {
-  const p = parse('chain a(pos=(0, 0, 0), facing=east):\n    /say first\n    while tmp n <= 2:\n        /say x\n');
+  const p = parse('chain a(pos=(0, 0, 0), facing=east):\n    /say first\n    while n tmp <= 2:\n        /say x\n');
   assert.deepEqual(p.diagnostics, []);
   const nodes = p.chains[0].nodes;
   assert.deepEqual(nodes.map((n) => [n.pos, n.facing]), [
@@ -69,21 +69,21 @@ test('the ring is 2 wide to the right of the direction of the chain, behind the 
   ]);
   assert.deepEqual(nodes.map((n) => n.cb.mode), ['imp', 'cha', 'cha', 'cha', 'cha', 'cha']);
   assert.ok(nodes.slice(2).every((n) => !n.cb.conditional && n.cb.delay === 0 && n.cb.power === 'always_on'));
-  const north = parse('chain a(pos=(0, 0, 0), facing=north):\n    while tmp n <= 2:\n        /say x\n').chains[0].nodes;
+  const north = parse('chain a(pos=(0, 0, 0), facing=north):\n    while n tmp <= 2:\n        /say x\n').chains[0].nodes;
   assert.deepEqual(north.map((n) => n.pos), [[0, 0, 0], [0, 0, -1], [0, 0, -2], [1, 0, -2], [1, 0, -1]]);
-  const up = parse('chain a(pos=(0, 0, 0), facing=up):\n    while tmp n <= 2:\n        /say x\n').chains[0].nodes;
+  const up = parse('chain a(pos=(0, 0, 0), facing=up):\n    while n tmp <= 2:\n        /say x\n').chains[0].nodes;
   assert.deepEqual(up.map((n) => n.pos), [[0, 0, 0], [0, 1, 0], [0, 2, 0], [1, 2, 0], [1, 1, 0]]);
 });
 
 test('the loop can be started by a block of another chain, and its first block takes cb(...) like any block', () => {
-  const sim = make('chain h(pos=(-1, 0, 0), facing=east):\n    /say head\nchain a(pos=(0, 0, 0), facing=east):\n    cb(mode=cha, power=always_on)\n    while tmp n <= 3:\n        /say loop\n');
+  const sim = make('chain h(pos=(-1, 0, 0), facing=east):\n    /say head\nchain a(pos=(0, 0, 0), facing=east):\n    cb(mode=cha, power=always_on)\n    while n tmp <= 3:\n        /say loop\n');
   sim.activate('h');
   sim.advance(1);
   assert.deepEqual(says(sim), ['head', 'loop', 'loop', 'loop']);
 });
 
 test('a delay on the block before the loop delays the whole loop', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    cb(mode=imp, delay=3)\n    /say start\n    while tmp n <= 2:\n        /say loop\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    cb(mode=imp, delay=3)\n    /say start\n    while n tmp <= 2:\n        /say loop\n');
   sim.activate('a');
   sim.advance(3);
   assert.deepEqual(says(sim), []);
@@ -92,7 +92,7 @@ test('a delay on the block before the loop delays the whole loop', () => {
 });
 
 test('the two structures of a loop are saved like the user does once, and exported as setup commands', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp loop_1 <= 2:\n        /say x\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp <= 2:\n        /say x\n');
   const ring = sim.library.get('mystructure:loop_1_ring') ?? sim.library.get('loop_1_ring');
   assert.deepEqual(ring?.size, [2, 1, 2]);
   const text = exportCommands(sim.program.chains[0]);
@@ -108,19 +108,19 @@ test('the two structures of a loop are saved like the user does once, and export
 test('while mistakes are reported on the right line', () => {
   const messages = (src: string) => parse(src).diagnostics.map((d) => `${d.line}: ${d.message}`);
   const has = (src: string, re: RegExp) => assert.ok(messages(src).some((m) => re.test(m)), `${src} -> ${messages(src).join(' | ')}`);
-  has('chain a(pos=(0,0,0)):\n    while tmp 1bad <= 3:\n        /say x\n', /not a valid loop name/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l <= x:\n        /say x\n', /not a whole number/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l = 3:\n        /say x\n', /write `while/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l <= 3:\n        cb(delay=2)\n        /say x\n', /cb\(\.\.\.\) is not allowed inside the loop/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l <= 3:\n', /needs at least one command/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l <= 3:\n        /say x\n    /say after\n', /must be the last part|after/);
-  has('chain a(pos=(0,0,0)):\n    while tmp l <= 3:\n        /say x\nchain b(pos=(0,5,0)):\n    while tmp l <= 3:\n        /say y\n', /already used/);
-  has('chain a:\n    while tmp l <= 3:\n        /say x\n', /needs a chain with a position/);
-  has('chain a(pos=(0,0,0)):\n    if:\n        /say a\n    run:\n        /say b\n    while tmp l <= 3:\n        /say x\n', /cannot be combined|must contain exactly/);
+  has('chain a(pos=(0,0,0)):\n    while 1bad tmp <= 3:\n        /say x\n', /not a valid loop name/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp <= x:\n        /say x\n', /not a whole number/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp = 3:\n        /say x\n', /write `while/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp <= 3:\n        cb(delay=2)\n        /say x\n', /cb\(\.\.\.\) is not allowed inside the loop/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp <= 3:\n', /needs at least one command/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp <= 3:\n        /say x\n    /say after\n', /must be the last part|after/);
+  has('chain a(pos=(0,0,0)):\n    while l tmp <= 3:\n        /say x\nchain b(pos=(0,5,0)):\n    while l tmp <= 3:\n        /say y\n', /already used/);
+  has('chain a:\n    while l tmp <= 3:\n        /say x\n', /needs a chain with a position/);
+  has('chain a(pos=(0,0,0)):\n    if:\n        /say a\n    run:\n        /say b\n    while l tmp <= 3:\n        /say x\n', /cannot be combined|must contain exactly/);
 });
 
 test('a ring that has a spare cell is filled with a pass block', () => {
-  const sim = make('chain a(pos=(0, 0, 0)):\n    while tmp n <= 2:\n        /say one\n        /say two\n');
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while n tmp <= 2:\n        /say one\n        /say two\n');
   const nodes = sim.program.chains[0].nodes;
   assert.equal(nodes.length, 1 + 6);
   assert.equal(nodes.filter((n) => n.command === '').length, 1);

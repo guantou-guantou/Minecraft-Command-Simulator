@@ -1,6 +1,6 @@
 /**
  * Draws the command block textures of the chain view (our own pixel art, 16 x 16) and a preview sheet.
- * Each of the three kinds has a FRONT face (where the signal leaves), a BACK face (where it enters) and a SIDE face with an
+ * Each of the three kinds has a FRONT face (where the signal leaves: a small round dot), a BACK face (where it enters: a big square) and a SIDE face with an
  * arrow that points to the front; the four faces around the front all use the side texture turned so that the arrow points forward.
  * Run: node scripts/gen-block-textures.ts   (writes design/textures/*.png)
  */
@@ -48,28 +48,30 @@ function side(k: (typeof KINDS)[string]): Tex {
   return t;
 }
 
-/** The face the signal leaves: a bright face with a framed, glowing opening. */
+/** The face the signal leaves (the front, as in the game): the plain face with one small round pixel dot in the middle. */
 function front(k: (typeof KINDS)[string]): Tex {
-  const t = blank(k.light);
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (hash(x, y) % 9 === 0) t[y][x] = k.base;
-  for (let y = 2; y <= 13; y++) for (let x = 2; x <= 13; x++) t[y][x] = WHITE;
-  for (let y = 3; y <= 12; y++) for (let x = 3; x <= 12; x++) t[y][x] = k.dark;
-  for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) t[y][x] = k.light;
-  for (let y = 6; y <= 9; y++) for (let x = 6; x <= 9; x++) t[y][x] = WHITE;
+  const t = blank(k.base);
+  speckle(t, k.base, k.light, k.dark);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d <= 3.1) t[y][x] = WHITE;
+      else if (d <= 4.3) t[y][x] = k.dark;
+    }
+  }
   border(t, k.dark);
   return t;
 }
 
-/** The face the signal enters: dark and plain, with a small inlet. */
+/** The face the signal enters (the back): one big square frame. */
 function back(k: (typeof KINDS)[string]): Tex {
-  const t = blank(k.dark);
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (hash(x, y) % 7 === 0) t[y][x] = k.base;
-  for (let y = 6; y <= 9; y++) for (let x = 6; x <= 9; x++) t[y][x] = k.light;
-  for (let y = 7; y <= 8; y++) for (let x = 7; x <= 8; x++) t[y][x] = k.dark;
-  border(t, [20, 20, 24]);
+  const t = blank(k.base);
+  speckle(t, k.base, k.light, k.dark);
+  for (let y = 2; y <= 13; y++) for (let x = 2; x <= 13; x++) t[y][x] = WHITE;
+  for (let y = 4; y <= 11; y++) for (let x = 4; x <= 11; x++) t[y][x] = k.dark;
+  border(t, k.dark);
   return t;
 }
-
 // ---- PNG output
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };

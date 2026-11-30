@@ -81,7 +81,7 @@ test('the run: count and the which-chains-run steps in the prompt match the engi
 });
 test('the prompt explains the while: self-closing chain and the engine runs its example', () => {
   const p = buildSystemPrompt('en');
-  for (const part of ['while <objective> <name> <|<= <number>:', 'The counts start at 1', 'nothing may follow it']) assert.ok(p.includes(part), part);
-  const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    while tmp loop_1 <= 8:\n        /say x\n'));
+  for (const part of ['while <name> <objective> <|<= <number>:', 'The counts start at 1', 'nothing may follow it']) assert.ok(p.includes(part), part);
+  const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp <= 8:\n        /say x\n'));
   assert.deepEqual(sim.program.diagnostics, []);
 });

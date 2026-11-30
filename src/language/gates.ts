@@ -158,7 +158,7 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
 }
 
 /**
- * `while <objective> <name> <|<= <number>:` or `while <objective> <name> <|<= <objective> <holder>:` with indented commands: a
+ * `while <name> <objective> <|<= <number>:` or `while <name> <objective> <|<= <name> <objective>:` with indented commands (the score holder first and the objective second, as in the scoreboard commands): a
  * self-closing ring (the "auto-closing chain"). It becomes ordinary blocks of the chain: a block that sets the counter to 1, then
  * a ring of chain blocks (business commands, counter +1, padding, refresher C, refresher D) that reloads itself with
  * structure load while the condition holds, so the commands run the written number of times in one tick. The ring is 2 blocks
@@ -173,13 +173,13 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
   const parts = w.e.text.replace(/\s*:$/, '').split(/\s+/).slice(1);
   const op = parts[2];
   const fixed = parts.length === 4;
-  if (!(parts.length === 4 || parts.length === 5) || (op !== '<' && op !== '<=')) return void diag(where, 'while: write `while <objective> <name> <|<= <number>:` or `while <objective> <name> <|<= <objective> <name or selector>:`');
-  const [objective, name] = parts;
+  if (!(parts.length === 4 || parts.length === 5) || (op !== '<' && op !== '<=')) return void diag(where, 'while: write `while <name> <objective> <|<= <number>:` or `while <name> <objective> <|<= <name or selector> <objective>:` (the score holder first, then the objective, as in the scoreboard commands)');
+  const [name, objective] = parts;
   if (!OBJECTIVE.test(objective)) return void diag(where, `while: "${objective}" is not a valid scoreboard objective name`);
   if (!NAME.test(name)) return void diag(where, `while: "${name}" is not a valid loop name (letters, digits and _, not starting with a digit): it is the score holder and the name of the saved structures`);
   if (loopNames.has(name)) return void diag(where, `while: the loop name "${name}" is already used by another loop`);
   if (fixed && !/^-?\d+$/.test(parts[3])) return void diag(where, `while: "${parts[3]}" is not a whole number`);
-  if (!fixed && (!OBJECTIVE.test(parts[3]) || !HOLDER.test(parts[4]))) return void diag(where, `while: "${parts[3]} ${parts[4]}" is not a scoreboard objective followed by a name or selector`);
+  if (!fixed && (!HOLDER.test(parts[3]) || !OBJECTIVE.test(parts[4]))) return void diag(where, `while: "${parts[3]} ${parts[4]}" is not a name or selector followed by a scoreboard objective`);
   const bad = w.items.find((it) => it.kind !== 'line' || !it.e.text.startsWith('/'));
   if (bad) return void diag(bad.e.line, /^cb\s*\(/.test(bad.e.text) ? 'while: cb(...) is not allowed inside the loop: the ring blocks are chain blocks without delay (put cb(...) before the while: to set the block that starts it)' : 'while: the body holds commands only (every line starts with /)');
   const commands = w.items.map((it) => it.e);
@@ -192,7 +192,7 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
   const cIndex = size - 2;
   const guard = fixed
     ? `execute if score ${name} ${objective} matches ..${Number(parts[3]) - (op === '<' ? 1 : 0)} run `
-    : `execute if score ${name} ${objective} ${op} ${parts[4]} ${parts[3]} run `;
+    : `execute if score ${name} ${objective} ${op} ${parts[3]} ${parts[4]} run `;
   const E = (text: string, line: number, extra: Partial<Entry> = {}): Entry => ({ line, text, indent: 4, ...extra });
   const ring = (index: number): NonNullable<Entry['ring']> => ({
     id, index, size, cIndex, name, objective,
