@@ -62,3 +62,20 @@ test('the chain facts in the prompt match what the engine does', () => {
   sim.advance(1);
   assert.deepEqual(sim.events.flatMap((e) => (e.type === 'chat' ? [e.text] : [])), ['begin', 'test1', 'test2', 'test3', 'test4']);
 });
+test('the run: count and the which-chains-run steps in the prompt match the engine', async () => {
+  const p = buildSystemPrompt('en');
+  for (const part of ['blocks run once EACH TIME the detector succeeds', '# Which chains run', 'a DOES run', 'If you find no problem, say so']) assert.ok(p.includes(part), part);
+  const { DIR_VEC } = await import('../src/language/types.ts');
+  assert.deepEqual([DIR_VEC.east, DIR_VEC.west, DIR_VEC.up, DIR_VEC.down, DIR_VEC.south, DIR_VEC.north], [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]);
+  const counts = (head: string, ticks: number) => {
+    const sim = new Simulation(parse(`chain demo at (0,1,0):\n    cb(facing=down)\n    /say begin\nchain a at (0,0,0):\n    ${head}\n    /say aaa\n    if:\n        /say bbb\n    run:\n        /say ccc\n`));
+    assert.deepEqual(sim.program.diagnostics, []);
+    sim.activate('demo');
+    sim.advance(ticks);
+    const n: Record<string, number> = {};
+    for (const e of sim.events) if (e.type === 'chat') n[e.text] = (n[e.text] ?? 0) + 1;
+    return n;
+  };
+  assert.deepEqual(counts('cb(mode=cha,power=always_on)', 3), { begin: 1, aaa: 1, bbb: 1, ccc: 1 });
+  assert.deepEqual(counts('cb(mode=rep,power=always_on)', 3), { begin: 1, aaa: 3, bbb: 3, ccc: 3 });
+});
