@@ -128,3 +128,19 @@ test('a ring that has a spare cell is filled with a pass block', () => {
   sim.advance(1);
   assert.deepEqual(says(sim), ['one', 'two', 'one', 'two']);
 });
+test('structures the loops save survive a shared library, as the interface uses it, and a reset', () => {
+  const shared = new Map<string, import('../src/engine/structure.ts').StructureTemplate>();
+  const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    while temp a <= 8:\n        /say aaa\n'), shared);
+  assert.deepEqual([...shared.keys()].sort(), ['mystructure:temp_c', 'mystructure:temp_ring']);
+  sim.runCommand('/scoreboard objectives add a dummy', null, [0, 0, 0]);
+  sim.activate('a');
+  sim.advance(1);
+  assert.equal(says(sim).length, 8);
+  shared.clear();
+  sim.reset();
+  assert.equal(shared.size, 2);
+  sim.runCommand('/scoreboard objectives add a dummy', null, [0, 0, 0]);
+  sim.activate('a');
+  sim.advance(1);
+  assert.equal(says(sim).length, 8);
+});

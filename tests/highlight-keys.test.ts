@@ -28,3 +28,8 @@ test('an unimplemented command after run is reported as not implemented, and oth
   assert.ok(s.events.some((e) => e.type === 'trace' && e.status === 'unimplemented' && /loot/.test(e.message)));
   assert.equal(s.runCommand('/execute as @e run say still works', null, [0, 0, 0]), true);
 });
+test('the while keyword and the loop name are coloured like if:/run: and chain names', () => {
+  const a = classes('    while loop_1 tmp <= 8:');
+  assert.equal(a.while, 'hl-kw');
+  assert.equal(a.loop_1, 'hl-fn');
+});

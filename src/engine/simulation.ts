@@ -58,8 +58,10 @@ export class Simulation {
   private queue: Job[] = [];
   private functions: Map<string, FunctionDecl>;
 
-  constructor(program: Program) {
+  /** library is the structure library to use (the interface shares one between runs); it must be given here, because the loops save their structures into it while the simulation is built. */
+  constructor(program: Program, library?: Map<string, StructureTemplate>) {
     this.program = program;
+    if (library) this.library = library;
     this.world = buildWorld(program);
     this.functions = new Map(program.functions.map((f) => [f.name, f]));
     this.setupLoops();

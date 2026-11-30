@@ -110,8 +110,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const library = useRef(new Map<string, StructureTemplate>());
   const panelState = useRef(new Map<string, unknown>());
   const sim = useMemo(() => {
-    const s = new Simulation(program);
-    s.library = library.current;
+    const s = new Simulation(program, library.current);
     host.apply(s);
     return s;
   }, [program, host]);
