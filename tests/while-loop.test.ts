@@ -29,10 +29,10 @@ test('while < N runs N-1 times; the count starts at 1', () => {
   sim.activate('a');
   sim.advance(1);
   assert.equal(says(sim).length, 7);
-  const none = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp < 1:\n        /say aaa\n');
-  none.activate('a');
-  none.advance(1);
-  assert.equal(says(none).length, 0);
+  const once = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp < 1:\n        /say aaa\n');
+  once.activate('a');
+  once.advance(1);
+  assert.equal(says(once).length, 1);
 });
 
 test('while compares with another score', () => {
@@ -147,4 +147,13 @@ test('the structure the loop saves survives a shared library, as the interface u
   sim.activate('a');
   sim.advance(1);
   assert.equal(says(sim).length, 8);
+});
+test('only the refresher checks the score: the business and counter blocks hold the commands as written', () => {
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while loop_1 tmp <= 3:\n        /say aaa\n');
+  const commands = sim.program.chains[0].nodes.map((n) => n.command);
+  assert.deepEqual(commands.slice(0, 3), ['scoreboard players set loop_1 tmp 1', 'say aaa', 'scoreboard players add loop_1 tmp 1']);
+  assert.equal(commands.filter((c) => c.startsWith('execute if score')).length, 1);
+  assert.ok(commands.at(-1)!.startsWith('execute if score loop_1 tmp matches ..3 run structure load loop_1_ring '));
+  const limit = make('chain a(pos=(0, 0, 0)):\n    while loop_2 tmp <= limit tmp:\n        /say aaa\n');
+  assert.ok(limit.program.chains[0].nodes.at(-1)!.command.startsWith('execute if score loop_2 tmp <= limit tmp run structure load '));
 });

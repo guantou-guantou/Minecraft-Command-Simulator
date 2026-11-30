@@ -163,7 +163,7 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
  * a ring of chain blocks (business commands, counter +1, padding, and a refresher as the last block) that reloads itself with
  * one structure load of the whole ring, the refresher included (the block that is running may be overwritten without breaking the chain),
  * while the condition holds, so the commands run the written number of times in one tick. The ring is 2 blocks
- * wide to the right of the direction the chain goes in; every block of it is a chain block without delay, guarded by the score.
+ * wide to the right of the direction the chain goes in; every block of it is a chain block without delay. Only the refresher is guarded by the score (checked after every round, so a loop always runs at least one round).
  */
 function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], diag: (line: number, message: string) => void, loopNames: Set<string>): void {
   const at = top.findIndex((it) => it.kind === 'while');
@@ -202,8 +202,8 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
   out.push(header, ...front, E(`/scoreboard players set ${name} ${objective} 1`, where, { loopInit: id }));
   for (let i = 0; i < size; i++) {
     const text =
-      i < count ? `/${guard}${commands[i].text.slice(1)}`
-      : i === count ? `/${guard}scoreboard players add ${name} ${objective} 1`
+      i < count ? commands[i].text
+      : i === count ? `/scoreboard players add ${name} ${objective} 1`
       : i === size - 1 ? `/${guard}structure load ${name}_ring <<loop:${chain}:${id}:min>>`
       : 'pass';
     out.push(E(text, i < count ? commands[i].line : where, { ring: ring(i) }));
