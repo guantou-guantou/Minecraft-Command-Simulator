@@ -27,6 +27,8 @@ export const fmtBlock = (b: BlockData) => `${b.id}${fmtStates(b.states)}`;
 export class World {
   entities: Entity[] = [];
   blocks = new Map<string, BlockData>();
+  /** How many times each cell was written: a command block that was written again is a new block (it has not run yet). */
+  private writes = new Map<string, number>();
   scores = new Map<string, Map<string, number>>();
   gamerules: Record<string, GameRuleValue> = { ...GAMERULE_DEFAULTS };
   region: Region;
@@ -109,8 +111,14 @@ export class World {
     this.setBlockData(p, { id, states });
   }
 
+  /** Counts the writes to a cell (setblock, fill, clone, structure load, ...). */
+  generation(p: Vec3): number {
+    return this.writes.get(key(p)) ?? 0;
+  }
+
   setBlockData(p: Vec3, data: BlockData): void {
     this.check(p);
+    this.writes.set(key(p), this.generation(p) + 1);
     if (data.id === AIR) this.blocks.delete(key(p));
     else this.blocks.set(key(p), structuredClone(data));
   }

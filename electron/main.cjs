@@ -1,8 +1,9 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { pathToFileURL } = require('node:url');
-const { addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
+const { diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
 const acpProc = require('./acp-process.cjs');
@@ -40,6 +41,41 @@ function remember(file) {
     /* the recent list is a convenience; ignore write failures */
   }
   buildMenu();
+}
+
+/** The latest problems of this run (renderer console errors, crashed processes); only these end up in the diagnostics. */
+const problems = [];
+const noteProblem = (kind, text) => {
+  problems.push({ time: new Date().toISOString(), kind, text: String(text) });
+  if (problems.length > 40) problems.shift();
+};
+app.on('child-process-gone', (_e, d) => noteProblem('process-gone', `${d.type} ${d.reason} (exit code ${d.exitCode})`));
+
+async function exportDiagnostics() {
+  let gpuDevices = [];
+  try {
+    const info = await app.getGPUInfo('basic');
+    gpuDevices = (info.gpuDevice || []).map((d) => ({ vendorId: d.vendorId, deviceId: d.deviceId, driverVersion: d.driverVersion, active: d.active }));
+  } catch {
+    /* the graphics information is optional */
+  }
+  const text = diagnosticsText({
+    created: new Date().toISOString(), appVersion: app.getVersion(), packaged: app.isPackaged,
+    electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, v8: process.versions.v8,
+    platform: process.platform, arch: process.arch, osRelease: os.release(), locale: app.getLocale(),
+    totalMem: os.totalmem(), freeMem: os.freemem(), rss: process.memoryUsage().rss,
+    execPath: process.execPath, appPath: app.getAppPath(), portable: !!process.env.PORTABLE_EXECUTABLE_FILE, portableDir: process.env.PORTABLE_EXECUTABLE_DIR || '',
+    tmpDir: os.tmpdir(), userData: app.getPath('userData'), runAsNode: process.env.ELECTRON_RUN_AS_NODE !== undefined,
+    gpuStatus: app.getGPUFeatureStatus(), gpuDevices, problems,
+  });
+  const r = await dialog.showSaveDialog(win, { defaultPath: 'mcsim-diagnostics.txt', filters: [{ name: 'Text', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePath) return;
+  try {
+    atomicWrite(fs, r.filePath, text);
+    dialog.showMessageBox(win, { type: 'info', title: T('diagnostics').replace(/\(&\w\)/g, '').replace(/&/g, ''), message: T('diagSaved', { file: r.filePath }) });
+  } catch (e) {
+    dialog.showErrorBox(T('diagFailed'), String(e && e.message ? e.message : e));
+  }
 }
 
 const send = (channel, payload) => win && !win.isDestroyed() && win.webContents.send(channel, payload);
@@ -108,6 +144,7 @@ function buildMenu() {
               detail: T('aboutDetail', { v: app.getVersion() }),
             }),
         },
+        { label: T('diagnostics'), click: exportDiagnostics },
       ],
     },
   ];
@@ -460,6 +497,10 @@ function createWindow() {
   });
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  win.webContents.on('console-message', (event) => {
+    if (event.level === 'warning' || event.level === 'error') noteProblem(event.level, event.message);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => noteProblem('render-process-gone', d.reason + ' (exit code ' + d.exitCode + ')'));
   if (SMOKE) runSmoke();
 }
 

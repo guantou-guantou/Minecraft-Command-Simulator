@@ -169,8 +169,9 @@ export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o
             [w, d] = [d, w];
           }
           const cell = structuredClone(tpl.blocks[cellIndex(tpl.size, x, y, z)]);
+          if (cell.id === 'minecraft:structure_void') continue;
           cell.states = turnStates(cell.states, o.rotation, o.mirror);
-          if (cell.cb) cell.cb.line = line;
+          if (cell.cb && !cell.cb.line) cell.cb.line = line;
           world.setBlockData([at[0] + nx, at[1] + y, at[2] + nz], cell);
           blocks++;
         }

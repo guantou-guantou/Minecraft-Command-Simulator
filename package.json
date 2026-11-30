@@ -58,7 +58,8 @@
         "win": {
             "target": [
                 "nsis",
-                "portable"
+                "portable",
+                "zip"
             ],
             "signAndEditExecutable": true,
             "signExecutable": false,
@@ -69,7 +70,11 @@
             "allowToChangeInstallationDirectory": true
         },
         "asar": false,
-        "compression": "normal"
+        "compression": "normal",
+        "electronLanguages": [
+            "zh-CN",
+            "en-US"
+        ]
     },
     "dependencies": {
         "@codemirror/autocomplete": "^6.20.4",

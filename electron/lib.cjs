@@ -92,4 +92,40 @@ function decodeStructureFile(buf) {
   return { kind: 'mcstructure', content: Buffer.from(buf) };
 }
 
-module.exports = { decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };
+const mb = (n) => (typeof n === 'number' && Number.isFinite(n) ? `${Math.round(n / 1048576)} MB` : 'unknown');
+
+/**
+ * The text of "Export diagnostics": versions, system, memory, where the program runs from, the graphics status and the latest
+ * problems. It holds no script text, no API keys, no environment variable values and no settings.
+ */
+function diagnosticsText(i) {
+  const gpu = i.gpuStatus && typeof i.gpuStatus === 'object' ? Object.entries(i.gpuStatus).map(([k, v]) => `  ${k}: ${v}`) : ['  unknown'];
+  const devices = (i.gpuDevices || []).map((d) => `  vendor ${d.vendorId} device ${d.deviceId} driver ${d.driverVersion || 'unknown'}${d.active ? ' (active)' : ''}`);
+  const problems = (i.problems || []).map((p) => `  ${p.time} [${p.kind}] ${String(p.text).slice(0, 300)}`);
+  return [
+    'MC Command Simulator diagnostics',
+    `Created: ${i.created}`,
+    '',
+    `Program: ${i.appVersion} (${i.packaged ? 'packaged' : 'development'})`,
+    `Electron ${i.electron}, Chromium ${i.chrome}, Node ${i.node}, V8 ${i.v8}`,
+    `System: ${i.platform} ${i.arch}, release ${i.osRelease}, language ${i.locale}`,
+    `Memory: total ${mb(i.totalMem)}, free ${mb(i.freeMem)}, this program ${mb(i.rss)}`,
+    '',
+    `Program file: ${i.execPath}`,
+    `App folder: ${i.appPath}`,
+    `Started from a portable launcher: ${i.portable ? 'yes' : 'no'}${i.portableDir ? ` (folder ${i.portableDir})` : ''}`,
+    `Temp folder: ${i.tmpDir}`,
+    `User data folder: ${i.userData}`,
+    `ELECTRON_RUN_AS_NODE is set in this process: ${i.runAsNode ? 'yes' : 'no'}`,
+    '',
+    'Graphics status:',
+    ...gpu,
+    ...(devices.length ? ['Graphics devices:', ...devices] : []),
+    '',
+    `Latest problems (${problems.length}):`,
+    ...(problems.length ? problems : ['  none']),
+    '',
+  ].join('\n');
+}
+
+module.exports = { diagnosticsText, decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };

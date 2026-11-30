@@ -51,6 +51,8 @@ export class Simulation {
   /** Maximum trace and change events recorded per command; the rest are counted and dropped. */
   traceBudget = 5000;
   private states = new Map<string, ChainState>();
+  /** Command blocks that already ran in this tick (cell -> number of writes when it ran); cleared at every tick. */
+  private ran = new Map<string, number>();
   private blockRt = new Map<string, BlockRuntime>();
   private queue: Job[] = [];
   private functions: Map<string, FunctionDecl>;
@@ -282,6 +284,7 @@ export class Simulation {
   }
 
   private processTick(): void {
+    this.ran.clear();
     let jobs = 0;
     const cap = Number(this.world.gamerules.maxcommandchainlength);
     for (;;) {
@@ -326,6 +329,13 @@ export class Simulation {
       rt.last = false;
       return;
     }
+    const cell = key(pos);
+    const gen = this.world.generation(pos);
+    if (this.ran.get(cell) === gen) {
+      this.note(cb.line, 'condition_false', 'skipped: this command block already ran in this tick; writing it again (structure load, clone, setblock) makes it run again');
+      return;
+    }
+    this.ran.set(cell, gen);
     const facing = dirOf(data);
     const behind = add(pos, DIR_VEC[facing].map((v) => -v) as Vec3);
     if (data.states.conditional_bit === true && !this.blockRt.get(key(behind))?.last) {

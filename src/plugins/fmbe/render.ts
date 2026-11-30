@@ -5,13 +5,13 @@ export type Mat = number[];
 
 const DEG = Math.PI / 180;
 
-/** Row-major 4x4 product `l * r`, the same convention as the Basic Edition FMBE simulator. */
+/** Row-major 4x4 matrix product `l * r`. */
 export function mulMat(l: Mat, r: Mat): Mat {
-  const out: number[] = [];
-  for (let i = 0; i < 16; i++) {
-    const row = i - (i % 4);
-    const col = i % 4;
-    out[i] = l[row] * r[col] + l[row + 1] * r[col + 4] + l[row + 2] * r[col + 8] + l[row + 3] * r[col + 12];
+  const out: number[] = new Array(16).fill(0);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      for (let k = 0; k < 4; k++) out[i * 4 + j] += l[i * 4 + k] * r[k * 4 + j];
+    }
   }
   return out;
 }
@@ -44,9 +44,9 @@ export const FMBE_DEFAULTS: Record<string, number> = {
 };
 
 /**
- * Model matrix of the Basic Edition FMBE, ported from the reference simulator
- * (https://allah-ethan.github.io/Basic-Edition-FMBE-simulator/): base position, then scale, then X, Z and Y rotation,
- * then position. Positions are in 1/16 block; the unit cube is centred on the entity when everything is zero.
+ * Model matrix of the Basic Edition FMBE, in the order the prerequisite applies its variables: base position, then scale,
+ * then X, Z and Y rotation, then position. Positions are in 1/16 block; the unit cube is centred on the entity when
+ * everything is zero.
  */
 export function modelMatrix(vars: Record<string, number | string | null>): Mat {
   const v = (k: string) => (typeof vars[k] === 'number' ? (vars[k] as number) : FMBE_DEFAULTS[k]);
