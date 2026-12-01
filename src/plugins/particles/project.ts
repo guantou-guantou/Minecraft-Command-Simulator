@@ -18,7 +18,8 @@ export interface Projected {
 }
 
 /** Perspective projection of a world point; world +y is up on screen. */
-export function project(p: Vec3, center: Vec3, view: View, w: number, h: number, radius: number): Projected {
+/** `camFactor` is how far the camera is, in radii of the view (4 = strong perspective; the default is what the particle window uses). */
+export function project(p: Vec3, center: Vec3, view: View, w: number, h: number, radius: number, camFactor = 4): Projected {
   const dx = p[0] - center[0];
   const dy = p[1] - center[1];
   const dz = p[2] - center[2];
@@ -30,7 +31,7 @@ export function project(p: Vec3, center: Vec3, view: View, w: number, h: number,
   const sp = Math.sin(view.pitch);
   const y2 = dy * cp - z1 * sp;
   const z2 = dy * sp + z1 * cp;
-  const cam = Math.max(radius, 1) * 4;
+  const cam = Math.max(radius, 1) * camFactor;
   const base = (0.42 * Math.min(w, h)) / Math.max(radius, 1);
   const s = (base * view.zoom * cam) / (cam + z2);
   return { x: w / 2 + x1 * s, y: h / 2 - y2 * s, depth: z2, scale: s / base };

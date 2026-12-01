@@ -48,7 +48,8 @@ function build(list: Entry[], from: number, base: number): [Item[], number] {
  * command succeeds, switches the first block of the `run:` part from an impulse block (which a chain cannot trigger) to a
  * chain block, so the run blocks run once. The run part ends with a command that switches that block back. The switched
  * block keeps its own command (it is the first command of `run:`); it is an always-active impulse block, which is what
- * keeps it running once it is a chain block. A `run:` may end with another `if:`/`run:` pair (several levels).
+ * keeps it running once it is a chain block. A `run:` may end with another `if:`/`run:` pair (several levels) or with a `while:` loop
+ * (its ring is closed, so the block that switches the first run block back comes before the loop).
  *
  * The `if:` is one command block (its cb lines and one command); commands may come before it, and then the `if:` block is an
  * ordinary chain block behind them instead of the repeating, always-on first block.
@@ -134,7 +135,8 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
     const last = runItems[runItems.length - 1];
     const prev = runItems[runItems.length - 2];
     const nested = last?.kind === 'run' && prev?.kind === 'if' ? ([prev, last] as const) : null;
-    const commands = lines(nested ? runItems.slice(0, -2) : runItems, 'run:');
+    const loop = last?.kind === 'while' ? last : null;
+    const commands = lines(nested ? runItems.slice(0, -2) : loop ? runItems.slice(0, -1) : runItems, 'run:');
     if (!commands) return false;
     const first = commands.findIndex((x) => !/^cb\s*\(/.test(x.text));
     if (first < 0) {
@@ -144,6 +146,12 @@ function expand(header: Entry, body: Entry[], out: Entry[], diag: (line: number,
     out.push(E('cb(conditional=true)', ifLabel.line), E(`/setblock <<set:${name}:${k}:chain_command_block>>`, ifLabel.line));
     commands.forEach((c, i) => out.push(i === first ? { ...c, toggle: k } : c));
     out.push(E(`/setblock <<set:${name}:${k}:command_block>>`, runLabel.line));
+    if (loop) {
+      const made = whileEntries(name, loop, diag, loopNames);
+      if (!made) return false;
+      out.push(...made);
+      return true;
+    }
     if (!nested) return true;
     const nestedIf = lines(nested[0].items, 'if:');
     if (!nestedIf || !single(nestedIf, nested[0].e)) return false;
@@ -171,20 +179,32 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
   const where = w.e.line;
   if (top.slice(0, at).some((it) => it.kind !== 'line')) return void diag(top.slice(0, at).find((it) => it.kind !== 'line')!.e.line, `chain ${chain}: while: cannot be combined with if:/run: or another while: in one chain`);
   if (at !== top.length - 1) return void diag(top[at + 1].e.line, `chain ${chain}: while: must be the last part of the chain: the ring closes on itself, nothing can follow it`);
+  const made = whileEntries(chain, w, diag, loopNames);
+  if (!made) return;
+  out.push(header, ...top.slice(0, at).map((it) => it.e), ...made);
+}
+
+/** The blocks of one while: loop (the block that sets the counter, then the ring), or null after reporting what is wrong with it. */
+function whileEntries(chain: string, w: Exclude<Item, { kind: 'line' }>, diag: (line: number, message: string) => void, loopNames: Set<string>): Entry[] | null {
+  const where = w.e.line;
+  const bail = (line: number, message: string): null => {
+    diag(line, message);
+    return null;
+  };
   const parts = w.e.text.replace(/\s*:$/, '').split(/\s+/).slice(1);
   const op = parts[2];
   const fixed = parts.length === 4;
-  if (!(parts.length === 4 || parts.length === 5) || (op !== '<' && op !== '<=')) return void diag(where, 'while: write `while <name> <objective> <|<= <number>:` or `while <name> <objective> <|<= <name or selector> <objective>:` (the score holder first, then the objective, as in the scoreboard commands)');
+  if (!(parts.length === 4 || parts.length === 5) || (op !== '<' && op !== '<=')) return bail(where, 'while: write `while <name> <objective> <|<= <number>:` or `while <name> <objective> <|<= <name or selector> <objective>:` (the score holder first, then the objective, as in the scoreboard commands)');
   const [name, objective] = parts;
-  if (!OBJECTIVE.test(objective)) return void diag(where, `while: "${objective}" is not a valid scoreboard objective name`);
-  if (!NAME.test(name)) return void diag(where, `while: "${name}" is not a valid loop name (letters, digits and _, not starting with a digit): it is the score holder and the name of the saved structures`);
-  if (loopNames.has(name)) return void diag(where, `while: the loop name "${name}" is already used by another loop`);
-  if (fixed && !/^-?\d+$/.test(parts[3])) return void diag(where, `while: "${parts[3]}" is not a whole number`);
-  if (!fixed && (!HOLDER.test(parts[3]) || !OBJECTIVE.test(parts[4]))) return void diag(where, `while: "${parts[3]} ${parts[4]}" is not a name or selector followed by a scoreboard objective`);
+  if (!OBJECTIVE.test(objective)) return bail(where, `while: "${objective}" is not a valid scoreboard objective name`);
+  if (!NAME.test(name)) return bail(where, `while: "${name}" is not a valid loop name (letters, digits and _, not starting with a digit): it is the score holder and the name of the saved structures`);
+  if (loopNames.has(name)) return bail(where, `while: the loop name "${name}" is already used by another loop`);
+  if (fixed && !/^-?\d+$/.test(parts[3])) return bail(where, `while: "${parts[3]}" is not a whole number`);
+  if (!fixed && (!HOLDER.test(parts[3]) || !OBJECTIVE.test(parts[4]))) return bail(where, `while: "${parts[3]} ${parts[4]}" is not a name or selector followed by a scoreboard objective`);
   const bad = w.items.find((it) => it.kind !== 'line' || !it.e.text.startsWith('/'));
-  if (bad) return void diag(bad.e.line, /^cb\s*\(/.test(bad.e.text) ? 'while: cb(...) is not allowed inside the loop: the ring blocks are chain blocks without delay (put cb(...) before the while: to set the block that starts it)' : 'while: the body holds commands only (every line starts with /)');
+  if (bad) return bail(bad.e.line, /^cb\s*\(/.test(bad.e.text) ? 'while: cb(...) is not allowed inside the loop: the ring blocks are chain blocks without delay (put cb(...) before the while: to set the block that starts it)' : 'while: the body holds commands only (every line starts with /)');
   const commands = w.items.map((it) => it.e);
-  if (!commands.length) return void diag(where, 'while: needs at least one command');
+  if (!commands.length) return bail(where, 'while: needs at least one command');
   loopNames.add(name);
   const id = loopNames.size;
   const count = commands.length;
@@ -198,14 +218,14 @@ function expandWhile(header: Entry, chain: string, top: Item[], out: Entry[], di
     id, index, size, name, objective,
     turn: index < length - 1 ? 'forward' : index === length - 1 ? 'right' : index < size - 1 ? 'back' : 'left',
   });
-  const front = top.slice(0, at).map((it) => it.e);
-  out.push(header, ...front, E(`/scoreboard players set ${name} ${objective} 1`, where, { loopInit: id }));
+  const made: Entry[] = [E(`/scoreboard players set ${name} ${objective} 1`, where, { loopInit: id })];
   for (let i = 0; i < size; i++) {
     const text =
       i < count ? commands[i].text
       : i === count ? `/scoreboard players add ${name} ${objective} 1`
       : i === size - 1 ? `/${guard}structure load ${name}_ring <<loop:${chain}:${id}:min>>`
       : 'pass';
-    out.push(E(text, i < count ? commands[i].line : where, { ring: ring(i) }));
+    made.push(E(text, i < count ? commands[i].line : where, { ring: ring(i) }));
   }
+  return made;
 }

@@ -157,3 +157,33 @@ test('only the refresher checks the score: the business and counter blocks hold 
   const limit = make('chain a(pos=(0, 0, 0)):\n    while loop_2 tmp <= limit tmp:\n        /say aaa\n');
   assert.ok(limit.program.chains[0].nodes.at(-1)!.command.startsWith('execute if score loop_2 tmp <= limit tmp run structure load '));
 });
+test('a while loop can be the last part of a run:, behind the block that switches the head back', () => {
+  const src = 'A = ent(type=player, pos=(0, 0, 0), name=A, tags=["go"])\nchain a at (0, 0, 0):\n    if:\n        /execute if entity @a[tag=go]\n    run:\n        /say start\n        while loop_1 tmp <= 3:\n            /say x\n';
+  const sim = make(src);
+  const nodes = sim.program.chains[0].nodes.map((n) => n.command);
+  assert.equal(nodes[nodes.length - 1].startsWith('execute if score loop_1 tmp matches ..3 run structure load loop_1_ring '), true);
+  const restore = nodes.findIndex((c) => c.startsWith('setblock') && c.includes('command_block') && !c.includes('chain_command_block'));
+  const init = nodes.indexOf('scoreboard players set loop_1 tmp 1');
+  assert.ok(restore > 0 && init === restore + 1, `restore ${restore}, init ${init}`);
+  sim.activate('a');
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['start', 'x', 'x', 'x']);
+  assert.deepEqual([...sim.library.keys()], ['mystructure:loop_1_ring']);
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['start', 'x', 'x', 'x', 'start', 'x', 'x', 'x']);
+  const none = make(src.replace('tags=["go"]', 'tags=["no"]'));
+  none.activate('a');
+  none.advance(2);
+  assert.deepEqual(says(none), []);
+});
+
+test('while in a nested run:, and the mistakes around a while in run:', () => {
+  const ok = parse('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        /say b\n        if:\n            /say c\n        run:\n            /say d\n            while n tmp <= 2:\n                /say e\n');
+  assert.deepEqual(ok.diagnostics, []);
+  const messages = (src: string) => parse(src).diagnostics.map((d) => `${d.line}: ${d.message}`);
+  const has = (src: string, re: RegExp) => assert.ok(messages(src).some((m) => re.test(m)), `${src} -> ${messages(src).join(' | ')}`);
+  has('chain a at (0, 0, 0):\n    if:\n        /say a\n        while n tmp <= 2:\n            /say e\n    run:\n        /say b\n', /cannot contain while|if: is one|one command/);
+  has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        /say b\n        while n tmp <= 2:\n            /say e\n        /say after\n', /./);
+  has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        while n tmp <= 2:\n            /say e\n', /needs at least one command/);
+  has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        /say b\n        while n tmp <= 2:\n            /say e\nchain b at (0, 5, 0):\n    while n tmp <= 2:\n        /say f\n', /already used/);
+});

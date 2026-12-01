@@ -60,7 +60,7 @@ button.on { background: #264f78; }
 .drawer { flex: none; background: #1f1f1f; display: flex; flex-direction: column; min-width: 0; }
 .drawer h3 { display: flex; justify-content: space-between; align-items: center; }
 .drawer .close { padding: 0 6px; }
-.drawerbody { overflow: auto; padding: 8px; flex: 1; }
+.drawerbody { overflow: auto; scrollbar-gutter: stable; padding: 8px; flex: 1; }
 .nx .nxrow { display: flex; gap: 4px; align-items: center; margin: 3px 0; flex-wrap: wrap; }
 .nx .nxlabel { width: 120px; color: #aaa; }
 .nx .nxhead { margin-top: 10px; color: #aaa; font-size: 12px; }

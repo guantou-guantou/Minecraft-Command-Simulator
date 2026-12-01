@@ -3,7 +3,7 @@ import type { Vec3 } from '../../language/types.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 import { AXIS_VIEWS, MAX_PITCH, fitAround, type AxisView, type View } from '../particles/project.ts';
-import { HOME_VIEW, collectBlocks, linksOf, pickBlock, type DrawnFace } from './model.ts';
+import { HOME_VIEW, PERSPECTIVE, canvasSize, collectBlocks, linksOf, pickBlock, type DrawnFace, type Perspective } from './model.ts';
 import { drawScene } from './render.ts';
 
 const VIEWS: { key: AxisView; label: 'part.v.front' | 'part.v.back' | 'part.v.left' | 'part.v.right' | 'part.v.top' | 'part.v.bottom' }[] = [
@@ -18,13 +18,14 @@ interface Saved {
   arrows: boolean;
   ran: boolean;
   numbers: boolean;
+  persp: Perspective;
   selected: string | null;
 }
 
 /** The command blocks of the world as textured cubes you can turn: arrows, kinds, chains and what ran in the last tick. */
 export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
-  const [s, setS] = useState<Saved>(() => (ctx.panelState.get('chains') as Saved | undefined) ?? { view: HOME_VIEW, chain: '', layer: null, arrows: true, ran: true, numbers: true, selected: null });
+  const [s, setS] = useState<Saved>(() => (ctx.panelState.get('chains') as Saved | undefined) ?? { view: HOME_VIEW, chain: '', layer: null, arrows: true, ran: true, numbers: true, persp: 'mid', selected: null });
   useEffect(() => void ctx.panelState.set('chains', s), [s, ctx.panelState]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -56,15 +57,14 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
     if (!g) return;
     drawn.current = drawScene(g, W, H, blocks, fit.center, s.view, fit.radius, {
       links: s.arrows ? linksOf(all) : null, ran: s.ran ? ctx.sim.ranLastTick() : null, selected: selected?.key ?? null,
-      order: s.numbers ? new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])) : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null,
+      order: s.numbers ? new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])) : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null, cam: PERSPECTIVE[s.persp ?? 'mid'],
     });
   });
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      const w = Math.max(300, Math.floor(el.clientWidth) - 4);
-      setDims((d) => (d.w === w ? d : { w, h: Math.round(w * 0.75) }));
+      setDims((d) => canvasSize(d, el.clientWidth - 4));
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -105,6 +105,9 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
         <label><input type="checkbox" checked={s.arrows} onChange={(e) => patch({ arrows: e.target.checked })} /> {t('ch.links')}</label>
         <label><input type="checkbox" checked={s.ran} onChange={(e) => patch({ ran: e.target.checked })} /> {t('ch.ran')}</label>
         <label><input type="checkbox" checked={s.numbers} onChange={(e) => patch({ numbers: e.target.checked })} /> {t('ch.order')}</label>
+        <select value={s.persp ?? 'mid'} title={t('ch.persp')} onChange={(e) => patch({ persp: e.target.value as Perspective })}>
+          {(['weak', 'mid', 'strong'] as const).map((k) => <option key={k} value={k}>{t('ch.persp')}: {t(`ch.persp.${k}` as 'ch.persp.mid')}</option>)}
+        </select>
         <button onClick={() => patch({ view: HOME_VIEW })}>{t('ch.reset')}</button>
       </div>
       <div className="nxrow">

@@ -74,3 +74,28 @@ test('from each of the six straight views a single block shows only its face tow
   assert.deepEqual(normals('top'), ['0,1,0']);
   assert.deepEqual(normals('bottom'), ['0,-1,0']);
 });
+test('the drawing size follows the panel in steps and ignores a scroll bar that comes and goes', async () => {
+  const { canvasSize, PERSPECTIVE } = await import('../src/plugins/chains/model.ts');
+  let size = { w: 480, h: 360 };
+  for (const avail of [420, 405, 420, 405, 418, 407, 421, 403]) {
+    const next = canvasSize(size, avail);
+    assert.equal(next, size === next ? size : next);
+    size = next;
+  }
+  const settled = canvasSize({ w: 480, h: 360 }, 420);
+  assert.deepEqual(settled, { w: 416, h: 312 });
+  for (const avail of [420, 405, 420, 405]) assert.equal(canvasSize(settled, avail), settled);
+  assert.deepEqual(canvasSize(settled, 800), { w: 800, h: 600 });
+  assert.equal(canvasSize(settled, 100).w, 304);
+  assert.deepEqual(PERSPECTIVE, { strong: 4, mid: 8, weak: 16 });
+});
+
+test('a weaker perspective makes the near and far faces of a cube more alike', () => {
+  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n'));
+  const spread = (cam: number) => {
+    const q = visibleFaces(blocks, [0.5, 0.5, 0.5], HOME_VIEW, 400, 300, 2, cam).map((d) => d.pts);
+    const widths = q.map((p) => Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) + 0.001);
+    return Math.max(...widths) / Math.min(...widths);
+  };
+  assert.ok(spread(16) <= spread(4) + 1e-9);
+});

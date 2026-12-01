@@ -116,12 +116,12 @@ export interface DrawnFace {
 const area = (p: { x: number; y: number }[]) => p.reduce((s, a, i) => s + (a.x * p[(i + 1) % p.length].y - p.at(i + 1 - p.length)!.x * a.y), 0) / 2;
 
 /** The faces that can be seen from the camera, far to near (painter's order). */
-export function visibleFaces(blocks: BlockInfo[], center: Vec3, view: View, w: number, h: number, radius: number): DrawnFace[] {
+export function visibleFaces(blocks: BlockInfo[], center: Vec3, view: View, w: number, h: number, radius: number, cam = 4): DrawnFace[] {
   const out: (DrawnFace & { order: number })[] = [];
   blocks.forEach((b, i) => {
-    const mid = project([b.pos[0] + 0.5, b.pos[1] + 0.5, b.pos[2] + 0.5], center, view, w, h, radius);
+    const mid = project([b.pos[0] + 0.5, b.pos[1] + 0.5, b.pos[2] + 0.5], center, view, w, h, radius, cam);
     for (const face of blockFaces(b, i)) {
-      const q = face.corners.map((c) => project(c, center, view, w, h, radius));
+      const q = face.corners.map((c) => project(c, center, view, w, h, radius, cam));
       const pts = q.map((p) => ({ x: p.x, y: p.y }));
       if (area(pts) <= 0) continue;
       out.push({ face, pts, depth: mid.depth, order: i });
@@ -144,4 +144,17 @@ const inside = (p: { x: number; y: number }, poly: { x: number; y: number }[]) =
 export function pickBlock(drawn: DrawnFace[], x: number, y: number): number | null {
   for (let i = drawn.length - 1; i >= 0; i--) if (inside({ x, y }, drawn[i].pts)) return drawn[i].face.block;
   return null;
+}
+
+/** How far the camera is, in radii of the view, for the three perspective strengths (the default is the middle one). */
+export const PERSPECTIVE = { strong: 4, mid: 8, weak: 16 } as const;
+export type Perspective = keyof typeof PERSPECTIVE;
+
+/**
+ * The size of the drawing for the width the panel has. It follows the panel in steps of 16 pixels and only changes when the new
+ * width differs by 24 or more, so a scroll bar that comes and goes cannot make it flip between two sizes.
+ */
+export function canvasSize(prev: { w: number; h: number }, avail: number): { w: number; h: number } {
+  const w = Math.max(304, Math.floor(avail / 16) * 16);
+  return Math.abs(w - prev.w) < 24 ? prev : { w, h: Math.round(w * 0.75) };
 }
