@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+
+
 import { emptyHistory, loadHistory, newer, older, remember, saveHistory } from './termHistory.ts';
 import { loadHintMode, saveHintMode, type HintMode } from './hints.ts';
 import { MAX_TPS, MIN_TPS, loadTps, sanitizeTps, saveTps, ticksDue } from './tps.ts';
@@ -246,6 +249,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
         <span className="sep" />
         <button onClick={act(() => sim.advance(1))}>{t('tb.tick1')}</button>
         <button onClick={act(() => sim.advance(20))}>{t('tb.tick20')}</button>
+        <button title={t('tb.stepTip')} onClick={act(() => { const s = sim.step(); if (s.kind === 'block' && s.line > 0) jump(s.line); })}>{t('tb.step')}</button>
         <button onClick={() => setPlaying(!playing)}>{playing ? t('tb.pause') : t('tb.play')}</button>
           <label className="tpsbox" title={t('tb.tpsTip')}>
             <input
@@ -255,6 +259,13 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           </label>
         <button onClick={act(() => { setPlaying(false); setLogFrom(0); sim.reset(); })}>{t('tb.reset')}</button>
         <span>{t('tb.tick', { n: sim.tick })}</span>
+        {sim.lastStep && (
+          <span className="muted" title={sim.lastStep.command ? `/${sim.lastStep.command}` : ''}>
+            {sim.lastStep.kind === 'tick'
+              ? t('tb.stepEnd', { n: sim.lastStep.tick })
+              : t('tb.stepInfo', { chain: sim.lastStep.chain ?? '-', n: sim.lastStep.index + 1, line: sim.lastStep.line, result: t(sim.lastStep.skipped ? 'tb.stepSkipped' : sim.lastStep.ok ? 'tb.stepOk' : 'tb.stepFailed') })}
+          </span>
+        )}
         <span className="sep" />
         <button disabled={!checked.length} onClick={async () => { if (await guardFunctions(program, checked.flatMap((c) => c.nodes.map((n) => n.command)), t)) files.exportText(checked.length === 1 ? `${checked[0].name}.txt` : 'chains.txt', exportAllCommands(checked)); }}>{t('tb.exportCommands')}</button>
         <button disabled={!checked.length} onClick={async () => { if (await guardFunctions(program, checked.flatMap((c) => c.nodes.map((n) => n.command)), t)) files.exportText(checked.length === 1 ? `${checked[0].name}.manifest.txt` : 'chains.manifest.txt', exportAllManifest(checked)); }}>{t('tb.exportManifest')}</button>

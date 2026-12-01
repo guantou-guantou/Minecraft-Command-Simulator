@@ -1,5 +1,6 @@
 import { PluginHost } from './host.ts';
 import { chainsPlugin } from './chains/index.tsx';
+import { profilePlugin } from './profile/index.tsx';
 import { fmbePlugin } from './fmbe/index.tsx';
 import { nxTreePlugin } from './nxtree/index.tsx';
 import { particlePlugin } from './particles/index.tsx';
@@ -12,6 +13,7 @@ export function createHost(): PluginHost {
   host.install(nxTreePlugin);
   host.install(particlePlugin);
   host.install(chainsPlugin);
+  host.install(profilePlugin);
   host.install(fmbePlugin);
   host.install(scoreboardPlugin);
   host.install(structuresPlugin);

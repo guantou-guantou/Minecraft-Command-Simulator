@@ -60,6 +60,10 @@ export interface SceneOptions {
   links: Link[] | null;
   ran: Set<string> | null;
   selected: string | null;
+  /** The order the blocks ran in the last tick (cell -> 1, 2, 3, ...); drawn as numbers on the blocks. */
+  order: Map<string, number> | null;
+  /** The block the last step ran (outlined in blue). */
+  step: string | null;
 }
 
 /** Draws the command blocks with their textures; returns the faces that were drawn (far to near) for picking. */
@@ -100,7 +104,30 @@ export function drawScene(g: CanvasRenderingContext2D, w: number, h: number, blo
     const kind = d.face.role === 'front' ? linkOf.get(b.key) : undefined;
     if (kind) stroke(d, kind === 'trigger' ? '#59e07a' : '#ff9a3c', 3);
     if (o.ran?.has(b.key)) stroke(d, '#ffd34a', 2);
+    if (o.step === b.key) stroke(d, '#4aa3ff', 3);
     if (o.selected === b.key) stroke(d, '#ffffff', 2.5);
+  }
+  if (o.order) {
+    const nearest = new Map<number, DrawnFace>();
+    for (const d of drawn) nearest.set(d.face.block, d);
+    g.font = 'bold 12px Consolas, monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const [i, d] of nearest) {
+      const n = o.order.get(blocks[i].key);
+      const xs = d.pts.map((p) => p.x);
+      if (n === undefined || Math.max(...xs) - Math.min(...xs) < 16) continue;
+      const cx = d.pts.reduce((s, p) => s + p.x / 4, 0);
+      const cy = d.pts.reduce((s, p) => s + p.y / 4, 0);
+      const text = String(n);
+      const tw = g.measureText(text).width + 6;
+      g.fillStyle = 'rgba(0,0,0,0.7)';
+      g.fillRect(cx - tw / 2, cy - 8, tw, 16);
+      g.fillStyle = '#ffd34a';
+      g.fillText(text, cx, cy);
+    }
+    g.textAlign = 'start';
+    g.textBaseline = 'alphabetic';
   }
   return drawn;
 }

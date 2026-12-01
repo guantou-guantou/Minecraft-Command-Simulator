@@ -17,13 +17,14 @@ interface Saved {
   layer: number | null;
   arrows: boolean;
   ran: boolean;
+  numbers: boolean;
   selected: string | null;
 }
 
 /** The command blocks of the world as textured cubes you can turn: arrows, kinds, chains and what ran in the last tick. */
 export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
-  const [s, setS] = useState<Saved>(() => (ctx.panelState.get('chains') as Saved | undefined) ?? { view: HOME_VIEW, chain: '', layer: null, arrows: true, ran: true, selected: null });
+  const [s, setS] = useState<Saved>(() => (ctx.panelState.get('chains') as Saved | undefined) ?? { view: HOME_VIEW, chain: '', layer: null, arrows: true, ran: true, numbers: true, selected: null });
   useEffect(() => void ctx.panelState.set('chains', s), [s, ctx.panelState]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -55,6 +56,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
     if (!g) return;
     drawn.current = drawScene(g, W, H, blocks, fit.center, s.view, fit.radius, {
       links: s.arrows ? linksOf(all) : null, ran: s.ran ? ctx.sim.ranLastTick() : null, selected: selected?.key ?? null,
+      order: s.numbers ? new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])) : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null,
     });
   });
   useEffect(() => {
@@ -85,6 +87,10 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
     power: t(`ch.power.${selected.power}` as 'ch.power.always_on'), cond: t(selected.conditional ? 'ch.cond.yes' : 'ch.cond.no'), delay: selected.delay, facing: selected.facing,
   });
 
+  const stat = selected && ctx.sim.profile.lines.get(selected.line);
+  const place = selected ? ctx.sim.ranOrderLastTick().indexOf(selected.key) : -1;
+  const statText = selected && t('ch.stat', { runs: stat?.runs ?? 0, fail: stat?.fail ?? 0, order: place >= 0 ? t('ch.orderN', { n: place + 1 }) : t('ch.orderNone') });
+
   return (
     <div className="nx" ref={box}>
       <div className="nxrow">
@@ -98,6 +104,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
         </select>
         <label><input type="checkbox" checked={s.arrows} onChange={(e) => patch({ arrows: e.target.checked })} /> {t('ch.links')}</label>
         <label><input type="checkbox" checked={s.ran} onChange={(e) => patch({ ran: e.target.checked })} /> {t('ch.ran')}</label>
+        <label><input type="checkbox" checked={s.numbers} onChange={(e) => patch({ numbers: e.target.checked })} /> {t('ch.order')}</label>
         <button onClick={() => patch({ view: HOME_VIEW })}>{t('ch.reset')}</button>
       </div>
       <div className="nxrow">
@@ -139,6 +146,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
         <div className="nxstatus ok">
           {info}
           <div>{selected!.command ? `/${selected!.command}` : 'pass'}</div>
+          {selected!.line > 0 && <div>{statText}</div>}
           {selected!.line > 0 && <button onClick={() => ctx.jump(selected!.line)}>{t('ch.jump', { line: selected!.line })}</button>}
         </div>
       )}

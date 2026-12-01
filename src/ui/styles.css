@@ -179,3 +179,9 @@ tr { vertical-align: top; }
 .aislash { display: flex; flex-direction: column; border: 1px solid rgba(127, 127, 127, 0.5); border-radius: 4px; margin-bottom: 3px; }
 .aislash button { text-align: left; border: none; background: transparent; padding: 3px 6px; }
 .aislash button:hover { background: rgba(127, 127, 127, 0.2); }
+.pftable { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.pftable th, .pftable td { padding: 2px 6px; border-bottom: 1px solid #333; text-align: right; }
+.pftable th:nth-child(2), .pftable td:nth-child(2) { text-align: left; }
+.pftable tbody tr:hover { background: #2a2d2e; }
+.pfcmd { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, monospace; }
+.pfbar { display: inline-block; height: 8px; background: #4a8; vertical-align: middle; }

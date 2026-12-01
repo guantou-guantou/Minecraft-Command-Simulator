@@ -106,6 +106,8 @@ export interface Env {
   /** How deep function calls are nested, and how many commands the running function calls may still run. */
   fnDepth?: number;
   fnBudget?: { left: number };
+  /** Called every time an execute ... run reaches its command (the profile counts these branches). */
+  leaf?: () => void;
   emit: (e: SimEvent) => void;
   line: number;
   tick: number;

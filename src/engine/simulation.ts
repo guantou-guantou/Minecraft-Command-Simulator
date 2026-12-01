@@ -27,6 +27,30 @@ interface BlockRuntime {
   last: boolean;
 }
 
+/** What one step of the simulation ran: a command block (or the end of the tick). */
+export interface StepInfo {
+  tick: number;
+  kind: 'block' | 'tick';
+  line: number;
+  chain: string | null;
+  index: number;
+  pos: Vec3 | null;
+  command: string;
+  /** The result of the block: true succeeded, false failed, null for the end of a tick. */
+  ok: boolean | null;
+  /** The block was reached but did not run its command (needs redstone, conditional, already ran in this tick, ...). */
+  skipped: boolean;
+}
+
+/** What the commands of one script line cost, over every time they ran since the last reset. */
+export interface LineStat {
+  runs: number;
+  fail: number;
+  ms: number;
+  /** How many times an execute ... run reached its command (selectors and as/at multiply it); 0 for commands without execute. */
+  leaves: number;
+}
+
 type Job = { tick: number; chain: Chain; idx: number } | { tick: number; pos: Vec3 };
 
 const CHAIN_BLOCK = 'minecraft:chain_command_block';
@@ -54,6 +78,18 @@ export class Simulation {
   private states = new Map<string, ChainState>();
   /** Command blocks that already ran in this tick (cell -> number of writes when it ran); cleared at every tick. */
   private ran = new Map<string, number>();
+  private ranOrder: string[] = [];
+  private inTick = false;
+  private jobsDone = 0;
+  private executed = 0;
+  private leafCount = 0;
+  private tickStart = 0;
+  private tickMs = 0;
+  private declared = new Map<string, { chain: string; index: number }>();
+  /** The result of the last call of step(). */
+  lastStep: StepInfo | null = null;
+  /** Statistics for the profile panel: per script line and per tick; cleared by reset() and resetProfile(). */
+  profile: { lines: Map<number, LineStat>; ticks: { tick: number; jobs: number; ms: number }[] } = { lines: new Map(), ticks: [] };
   private blockRt = new Map<string, BlockRuntime>();
   private queue: Job[] = [];
   private functions: Map<string, FunctionDecl>;
@@ -72,6 +108,7 @@ export class Simulation {
     this.world = buildWorld(this.program);
     this.events = [];
     this.tick = 0;
+    this.resetProfile();
     this.setupLoops();
     this.initChains();
   }
@@ -83,8 +120,17 @@ export class Simulation {
     this.events.length = kept;
   }
 
+  resetProfile(): void {
+    this.profile = { lines: new Map(), ticks: [] };
+  }
+
   private initChains(): void {
     this.queue = [];
+    this.inTick = false;
+    this.lastStep = null;
+    this.ranOrder = [];
+    this.declared.clear();
+    for (const c of this.program.chains) c.nodes.forEach((n, index) => n.pos && this.declared.set(key(n.pos), { chain: c.name, index }));
     this.states.clear();
     this.blockRt.clear();
     for (const c of this.program.chains) this.states.set(c.name, { powered: false, last: c.nodes.map(() => false) });
@@ -118,6 +164,21 @@ export class Simulation {
   }
 
   runCommand(text: string, executor: Entity | null, pos: Vec3, line = 0, rotation?: [number, number], source: 'block' | 'console' = 'console'): boolean {
+    const t0 = performance.now();
+    const leaves = this.leafCount;
+    const ok = this.runCommandCore(text, executor, pos, line, rotation, source);
+    if (line > 0) {
+      const s = this.profile.lines.get(line) ?? { runs: 0, fail: 0, ms: 0, leaves: 0 };
+      s.runs++;
+      if (!ok) s.fail++;
+      s.ms += performance.now() - t0;
+      s.leaves += this.leafCount - leaves;
+      this.profile.lines.set(line, s);
+    }
+    return ok;
+  }
+
+  private runCommandCore(text: string, executor: Entity | null, pos: Vec3, line: number, rotation: [number, number] | undefined, source: 'block' | 'console'): boolean {
     const rot: [number, number] = rotation ? [...rotation] : executor ? [...executor.rot] : [0, 0];
     const src = text.trim().replace(/^\//, '');
     if (!src) return false;
@@ -145,7 +206,7 @@ export class Simulation {
       }
       this.emit(e);
     };
-    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit };
+    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++ };
     try {
       const ok = executeCommand(src, { executor, pos, rot, anchor: 'feet' as const }, env) > 0;
       if (dropped) {
@@ -181,6 +242,7 @@ export class Simulation {
       last[idx] = false;
       return { line: node.line, success: false, skipped: true };
     }
+    this.executed++;
     last[idx] = this.runCommand(node.command, null, this.origin(node), node.line, chain.rotation, 'block');
     return { line: node.line, success: last[idx], skipped: false };
   }
@@ -264,13 +326,98 @@ export class Simulation {
 
   advance(ticks = 1): void {
     for (let n = 0; n < ticks; n++) {
-      tickWorld(this.world);
-      this.tickEffects();
-      tickAnimations(this.world.entities, this.tick + 1, this.emit, this.quiet);
-      this.processTick();
-      this.runScheduled();
-      this.tick++;
+      if (!this.inTick) this.beginTick();
+      for (let job = this.nextJob(); job; job = this.nextJob()) this.runJob(job);
+      this.finishTick();
     }
+  }
+
+  /**
+   * Runs the next command block of the current tick (or ends the tick when none is left) and says what happened. The ticks that
+   * advance() and step() make are the same: step() just stops between the blocks.
+   */
+  step(): StepInfo {
+    if (!this.inTick) this.beginTick();
+    const job = this.nextJob();
+    if (!job) {
+      const info: StepInfo = { tick: this.tick, kind: 'tick', line: 0, chain: null, index: -1, pos: null, command: '', ok: null, skipped: false };
+      this.finishTick();
+      return (this.lastStep = info);
+    }
+    return (this.lastStep = this.runJob(job));
+  }
+
+  /** True while a tick is half done (after step() ran some of its blocks). */
+  get midTick(): boolean {
+    return this.inTick;
+  }
+
+  private beginTick(): void {
+    tickWorld(this.world);
+    this.tickEffects();
+    tickAnimations(this.world.entities, this.tick + 1, this.emit, this.quiet);
+    this.ran.clear();
+    this.ranOrder = [];
+    this.jobsDone = 0;
+    this.tickMs = 0;
+    this.tickStart = performance.now();
+    this.inTick = true;
+  }
+
+  /** The next job due in this tick, or null when the tick is done (or the chain limit cut it off). */
+  private nextJob(): Job | null {
+    const cap = Number(this.world.gamerules.maxcommandchainlength);
+    const i = this.queue.findIndex((j) => j.tick <= this.tick);
+    if (i < 0) return null;
+    if (++this.jobsDone > cap) {
+      this.queue = this.queue.filter((j) => j.tick > this.tick);
+      const text = `Command chain limit (maxcommandchainlength = ${cap}) exceeded in one tick; remaining blocks dropped`;
+      this.emit({ type: 'chat', kind: 'error', tick: this.tick, line: 0, sender: null, text });
+      return null;
+    }
+    return this.queue.splice(i, 1)[0];
+  }
+
+  private finishTick(): void {
+    this.tickMs += 0;
+    this.profile.ticks.push({ tick: this.tick, jobs: this.jobsDone, ms: this.tickMs });
+    if (this.profile.ticks.length > 300) this.profile.ticks.shift();
+    this.runScheduled();
+    this.tick++;
+    this.inTick = false;
+  }
+
+  private runJob(job: Job): StepInfo {
+    const before = this.executed;
+    const t0 = performance.now();
+    let line = 0;
+    let chain: string | null = null;
+    let index = -1;
+    let pos: Vec3 | null = null;
+    let command = '';
+    let ok: boolean | null = null;
+    if ('pos' in job) {
+      this.runBlock(job.pos);
+      const data = this.blockAt(job.pos);
+      const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
+      const d = this.declared.get(key(job.pos));
+      pos = job.pos;
+      line = cb?.line ?? 0;
+      command = cb?.command ?? '';
+      chain = d?.chain ?? null;
+      index = d?.index ?? -1;
+      ok = this.rt(job.pos).last;
+    } else {
+      this.runVirtual(job.chain, job.idx);
+      const n = job.chain.nodes[job.idx];
+      line = n.line;
+      command = n.command;
+      chain = job.chain.name;
+      index = job.idx;
+      ok = this.states.get(job.chain.name)!.last[job.idx];
+    }
+    this.tickMs += performance.now() - t0;
+    return { tick: this.tick, kind: 'block', line, chain, index, pos, command, ok, skipped: this.executed === before };
   }
 
   private runScheduled(): void {
@@ -295,28 +442,14 @@ export class Simulation {
     }
   }
 
-  private processTick(): void {
-    this.ran.clear();
-    let jobs = 0;
-    const cap = Number(this.world.gamerules.maxcommandchainlength);
-    for (;;) {
-      const i = this.queue.findIndex((j) => j.tick <= this.tick);
-      if (i < 0) return;
-      if (++jobs > cap) {
-        this.queue = this.queue.filter((j) => j.tick > this.tick);
-        const text = `Command chain limit (maxcommandchainlength = ${cap}) exceeded in one tick; remaining blocks dropped`;
-        this.emit({ type: 'chat', kind: 'error', tick: this.tick, line: 0, sender: null, text });
-        return;
-      }
-      const [job] = this.queue.splice(i, 1);
-      if ('pos' in job) this.runBlock(job.pos);
-      else this.runVirtual(job.chain, job.idx);
-    }
-  }
-
   /** The cells of the command blocks that ran in the tick that was processed last (the set is cleared when the next tick starts). */
   ranLastTick(): Set<string> {
     return new Set(this.ran.keys());
+  }
+
+  /** The same cells in the order the blocks ran. */
+  ranOrderLastTick(): string[] {
+    return [...this.ranOrder];
   }
 
   private enabled(line: number): boolean {
@@ -353,12 +486,14 @@ export class Simulation {
       return;
     }
     this.ran.set(cell, gen);
+    this.ranOrder.push(cell);
     const facing = dirOf(data);
     const behind = add(pos, DIR_VEC[facing].map((v) => -v) as Vec3);
     if (data.states.conditional_bit === true && !this.blockRt.get(key(behind))?.last) {
       this.note(cb.line, 'condition_false', 'skipped: conditional block, previous block did not succeed');
       rt.last = false;
     } else if (cb.command) {
+      this.executed++;
       rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1], pos[2] + 0.5], cb.line, cb.rotation, 'block');
     } else {
       rt.last = false;
