@@ -314,6 +314,11 @@ export class Simulation {
     }
   }
 
+  /** The cells of the command blocks that ran in the tick that was processed last (the set is cleared when the next tick starts). */
+  ranLastTick(): Set<string> {
+    return new Set(this.ran.keys());
+  }
+
   private enabled(line: number): boolean {
     if (this.world.gamerules.commandblocksenabled !== false) return true;
     this.note(line, 'condition_false', 'not run: the commandblocksenabled game rule is false');
