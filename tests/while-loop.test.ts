@@ -184,6 +184,23 @@ test('while in a nested run:, and the mistakes around a while in run:', () => {
   const has = (src: string, re: RegExp) => assert.ok(messages(src).some((m) => re.test(m)), `${src} -> ${messages(src).join(' | ')}`);
   has('chain a at (0, 0, 0):\n    if:\n        /say a\n        while n tmp <= 2:\n            /say e\n    run:\n        /say b\n', /cannot contain while|if: is one|one command/);
   has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        /say b\n        while n tmp <= 2:\n            /say e\n        /say after\n', /./);
-  has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        while n tmp <= 2:\n            /say e\n', /needs at least one command/);
+  assert.deepEqual(messages('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        while n tmp <= 2:\n            /say e\n'), []);
   has('chain a at (0, 0, 0):\n    if:\n        /say a\n    run:\n        /say b\n        while n tmp <= 2:\n            /say e\nchain b at (0, 5, 0):\n    while n tmp <= 2:\n        /say f\n', /already used/);
+});
+test('run: can hold only a while loop, and the first block of a chain or of run: may be conditional', () => {
+  const src = 'A = ent(type=player, pos=(0, 0, 0), name=A, tags=["go"])\nchain a at (0, 0, 0):\n    if:\n        /execute if entity @a[tag=go]\n    run:\n        while loop_1 tmp <= 3:\n            /say x\n';
+  const sim = make(src);
+  const nodes = sim.program.chains[0].nodes;
+  assert.equal(nodes.findIndex((n) => n.command === 'scoreboard players set loop_1 tmp 1') > 0, true);
+  sim.activate('a');
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['x', 'x', 'x']);
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['x', 'x', 'x', 'x', 'x', 'x']);
+  const head = parse('chain a at (0, 0, 0):\n    if:\n        cb(mode=rep, power=needs_redstone, conditional=true)\n        /list\n    run:\n        /say aaa\n        while loop test <= 8:\n            /say bbb\nchain b at (20, 0, 0):\n    /say bbb\n');
+  assert.deepEqual(head.diagnostics, []);
+  const cond = new Simulation(parse('chain c(pos=(0, 0, 0)):\n    cb(conditional=true)\n    /say never\nchain d(pos=(0, 5, 0), facing=down):\n    /say d\n'));
+  cond.activate('c');
+  cond.advance(1);
+  assert.deepEqual(says(cond), []);
 });

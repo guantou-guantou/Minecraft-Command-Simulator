@@ -128,7 +128,7 @@ test('bad if:/run: shapes and nested chain headers are reported', () => {
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        cb(mode=rep)\n    run:\n        /say hi\n').some((m) => /if: needs a command/.test(m)));
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        cb(delay=1)\n').some((m) => /run: needs at least one command/.test(m)));
   assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        /say b\n        if:\n            /say c\n').length > 0);
-  assert.ok(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        cb(conditional=true)\n        /say b\n').some((m) => /cannot be conditional/.test(m)));
+  assert.deepEqual(messages('chain a at (0,0,0):\n    if:\n        /say a\n    run:\n        cb(conditional=true)\n        /say b\n'), []);
   const nested = parse('chain a at (0,0,0):\n    /say a1\n    chain b at (0,2,0):\n        /say b1\n    /say a2\n');
   assert.ok(nested.diagnostics.some((d) => d.line === 3 && /cannot be nested/.test(d.message)));
   assert.deepEqual(nested.chains.map((c) => [c.name, c.nodes.map((n) => n.command)]), [['a', ['say a1', 'say b1', 'say a2']]]);

@@ -83,8 +83,20 @@ export function drawScene(g: CanvasRenderingContext2D, w: number, h: number, blo
   const drawn = visibleFaces(blocks, center, view, w, h, radius, o.cam);
   const linkOf = new Map<string, Link['kind']>();
   for (const l of o.links ?? []) linkOf.set(l.from.join(','), l.kind);
+  /** Outlines a face a little inside its edge, so a face seen almost edge-on cannot grow spikes; faces that are too thin get a dot instead. */
   const stroke = (pts: P[], color: string, width: number) => {
-    poly(g, pts);
+    const cx = pts.reduce((s, p) => s + p.x / pts.length, 0);
+    const cy = pts.reduce((s, p) => s + p.y / pts.length, 0);
+    if (polyArea(pts) < 60) {
+      if (polyArea(pts) >= 6) {
+        g.beginPath();
+        g.arc(cx, cy, 2.5, 0, Math.PI * 2);
+        g.fillStyle = color;
+        g.fill();
+      }
+      return;
+    }
+    poly(g, pts.map((p) => ({ x: cx + (p.x - cx) * 0.86, y: cy + (p.y - cy) * 0.86 })));
     g.strokeStyle = color;
     g.lineWidth = width;
     g.stroke();

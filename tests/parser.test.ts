@@ -54,10 +54,10 @@ cb(mode=cha)
   assert.match(p.diagnostics[1].message, /nope/);
 });
 
-test('first block cannot be conditional', () => {
+test('the first block of a chain may be conditional: another chain can point at it', () => {
   const p = parse('chain x:\n cb(conditional=true)\n /say a');
-  assert.equal(p.diagnostics.length, 1);
-  assert.equal(p.diagnostics[0].line, 3);
+  assert.deepEqual(p.diagnostics, []);
+  assert.equal(p.chains[0].nodes[0].cb.conditional, true);
 });
 
 test('cb(first_tick=...) is parsed, validated and makes a repeating block run at once', () => {

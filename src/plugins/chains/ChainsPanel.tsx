@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
-import { AXIS_VIEWS, MAX_PITCH, fitAround, type AxisView, type View } from '../particles/project.ts';
+import { AXIS_VIEWS, MAX_PITCH, fitAround, pxPerUnit, type AxisView, type View } from '../particles/project.ts';
 import { HOME_VIEW, PERSPECTIVE, canvasSize, collectBlocks, linksOf, pickBlock, type DrawnFace, type Perspective } from './model.ts';
 import { drawScene } from './render.ts';
 
@@ -20,6 +20,8 @@ interface Saved {
   numbers: boolean;
   persp: Perspective;
   selected: string | null;
+  /** Where the camera looks (panned); null means the middle of the shown blocks. */
+  focus?: Vec3 | null;
 }
 
 /** The command blocks of the world as textured cubes you can turn: arrows, kinds, chains and what ran in the last tick. */
@@ -32,7 +34,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
   const [dims, setDims] = useState({ w: 480, h: 360 });
   const { w: W, h: H } = dims;
   const drawn = useRef<DrawnFace[]>([]);
-  const drag = useRef<{ x: number; y: number; moved: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; moved: number; pan: boolean } | null>(null);
   const viewRef = useRef(s.view);
   viewRef.current = s.view;
   const patch = (p: Partial<Saved>) => setS((x) => ({ ...x, ...p }));
@@ -55,7 +57,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
   useEffect(() => {
     const g = canvas.current?.getContext('2d');
     if (!g) return;
-    drawn.current = drawScene(g, W, H, blocks, fit.center, s.view, fit.radius, {
+    drawn.current = drawScene(g, W, H, blocks, s.focus ?? fit.center, s.view, fit.radius, {
       links: s.arrows ? linksOf(all) : null, ran: s.ran ? ctx.sim.ranLastTick() : null, selected: selected?.key ?? null,
       order: s.numbers ? new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])) : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null, cam: PERSPECTIVE[s.persp ?? 'mid'],
     });
@@ -71,16 +73,39 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  /** The world directions of the screen's right and up, and how many pixels a world unit is on screen. */
+  const axes = (v: View) => {
+    const [cy, sy, cp, sp] = [Math.cos(v.yaw), Math.sin(v.yaw), Math.cos(v.pitch), Math.sin(v.pitch)];
+    return { right: [cy, 0, -sy] as Vec3, up: [-sp * sy, cp, -sp * cy] as Vec3, ppu: pxPerUnit(v, W, H, fit.radius) };
+  };
+  const moved = (c: Vec3, v: View, dx: number, dy: number): Vec3 => {
+    const a = axes(v);
+    return [0, 1, 2].map((i) => c[i] - (a.right[i] * dx - a.up[i] * dy) / a.ppu) as Vec3;
+  };
+  const focusRef = useRef<Vec3>(fit.center);
+  focusRef.current = s.focus ?? fit.center;
+  const hasCanvas = blocks.length > 0;
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      setView((v) => ({ ...v, zoom: Math.min(200, Math.max(0.05, v.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }));
+      const r = c.getBoundingClientRect();
+      const cx = ((e.clientX - r.left) * W) / r.width - W / 2;
+      const cy = ((e.clientY - r.top) * H) / r.height - H / 2;
+      const old = viewRef.current;
+      const zoom = Math.min(200, Math.max(0.05, old.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+      const next = { ...old, zoom };
+      const a = axes(old);
+      const b = axes(next);
+      const k = 1 / a.ppu - 1 / b.ppu;
+      const f = focusRef.current;
+      viewRef.current = next;
+      setS((x) => ({ ...x, view: next, focus: [0, 1, 2].map((i) => f[i] + (a.right[i] * cx - a.up[i] * cy) * k) as Vec3 }));
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [hasCanvas, W, H, fit.radius]);
 
   const info = selected && t('ch.block', {
     n: selected.index >= 0 ? selected.index + 1 : '?', chain: selected.chain ?? t('ch.noChain'), pos: selected.pos.join(', '), kind: t(`ch.kind.${selected.kind}` as 'ch.kind.chain'),
@@ -108,7 +133,10 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
         <select value={s.persp ?? 'mid'} title={t('ch.persp')} onChange={(e) => patch({ persp: e.target.value as Perspective })}>
           {(['weak', 'mid', 'strong'] as const).map((k) => <option key={k} value={k}>{t('ch.persp')}: {t(`ch.persp.${k}` as 'ch.persp.mid')}</option>)}
         </select>
-        <button onClick={() => patch({ view: HOME_VIEW })}>{t('ch.reset')}</button>
+        <button onClick={() => patch({ view: HOME_VIEW, focus: null })}>{t('ch.reset')}</button>
+        <button disabled={!selected} onClick={() => selected && patch({ focus: selected.pos.map((v) => v + 0.5) as Vec3 })}>{t('ch.focusSel')}</button>
+        <button onClick={() => patch({ focus: null, view: { ...s.view, zoom: 1 } })}>{t('ch.fitChain')}</button>
+        <button onClick={() => patch({ chain: '', layer: null, focus: null, view: { ...s.view, zoom: 1 } })}>{t('ch.fitAll')}</button>
       </div>
       <div className="nxrow">
         {VIEWS.map((v) => (
@@ -118,8 +146,14 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
       {blocks.length ? (
         <canvas
           ref={canvas} width={W} height={H} className="pcanvas"
+          onContextMenu={(e) => e.preventDefault()}
+          onDoubleClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const hit = pickBlock(drawn.current, ((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height);
+            if (hit !== null) patch({ selected: blocks[hit].key, focus: blocks[hit].pos.map((v) => v + 0.5) as Vec3 });
+          }}
           onPointerDown={(e) => {
-            drag.current = { x: e.clientX, y: e.clientY, moved: 0 };
+            drag.current = { x: e.clientX, y: e.clientY, moved: 0, pan: e.button === 1 || e.button === 2 || e.shiftKey };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
@@ -130,7 +164,8 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
             d.moved += Math.abs(dx) + Math.abs(dy);
             d.x = e.clientX;
             d.y = e.clientY;
-            setView((v) => ({ ...v, yaw: v.yaw + dx * 0.01, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, v.pitch - dy * 0.01)) }));
+            if (d.pan) setS((x) => ({ ...x, focus: moved(x.focus ?? fit.center, x.view, dx * (W / e.currentTarget.getBoundingClientRect().width), dy * (H / e.currentTarget.getBoundingClientRect().height)) }));
+            else setView((v) => ({ ...v, yaw: v.yaw + dx * 0.01, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, v.pitch - dy * 0.01)) }));
           }}
           onPointerUp={(e) => {
             const d = drag.current;

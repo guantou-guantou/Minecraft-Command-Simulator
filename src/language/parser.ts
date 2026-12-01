@@ -395,8 +395,6 @@ export function parse(input: string): Program {
             ? (prev.pos.map((v, i) => v + DIR_VEC[prev.facing][i]) as Vec3)
             : [...current.position];
         pending = null;
-        if (first && cb.conditional) diag(line, 'The first command block of a chain cannot be conditional');
-        if (toggle !== undefined && cb.conditional) diag(line, 'The first command block of run: cannot be conditional');
         if (!first && cb.mode !== 'cha' && toggle === undefined) diag(line, 'Only the first block of a chain can use mode=imp or mode=rep');
         current.nodes.push({ line, command, cb, facing, pos });
         if (toggle !== undefined) (current.toggles ??= {})[toggle] = current.nodes.length - 1;
