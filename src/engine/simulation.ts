@@ -129,6 +129,7 @@ export class Simulation {
     this.inTick = false;
     this.lastStep = null;
     this.ranOrder = [];
+    this.ran.clear();
     this.declared.clear();
     for (const c of this.program.chains) c.nodes.forEach((n, index) => n.pos && this.declared.set(key(n.pos), { chain: c.name, index }));
     this.states.clear();

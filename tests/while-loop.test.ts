@@ -215,3 +215,12 @@ test('a conditional chain head runs only when a block of another chain points at
   bad.advance(1);
   assert.deepEqual(says(bad), []);
 });
+test('reset clears the cells that ran in the last tick', () => {
+  const sim = new Simulation(parse('chain a(pos=(0, 0, 0)):\n    /say hi\n'));
+  sim.activate('a');
+  sim.advance(1);
+  assert.equal(sim.ranLastTick().size > 0, true);
+  sim.reset();
+  assert.equal(sim.ranLastTick().size, 0);
+  assert.deepEqual(sim.ranOrderLastTick(), []);
+});
