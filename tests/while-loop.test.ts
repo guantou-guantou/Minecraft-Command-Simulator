@@ -204,3 +204,14 @@ test('run: can hold only a while loop, and the first block of a chain or of run:
   cond.advance(1);
   assert.deepEqual(says(cond), []);
 });
+test('a conditional chain head runs only when a block of another chain points at it and succeeded', () => {
+  const src = (up: string) => `chain u(pos=(0, 0, 0), facing=east):\n    ${up}\nchain d(pos=(1, 0, 0), facing=east):\n    cb(mode=cha, conditional=true)\n    /say down\n`;
+  const ok = new Simulation(parse(src('/say up')));
+  ok.activate('u');
+  ok.advance(1);
+  assert.deepEqual(says(ok), ['up', 'down']);
+  const bad = new Simulation(parse(src('/execute if entity @e[type=zombie]')));
+  bad.activate('u');
+  bad.advance(1);
+  assert.deepEqual(says(bad), []);
+});

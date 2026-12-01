@@ -153,6 +153,7 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
             if (hit !== null) patch({ selected: blocks[hit].key, focus: blocks[hit].pos.map((v) => v + 0.5) as Vec3 });
           }}
           onPointerDown={(e) => {
+            if (e.button === 1) e.preventDefault();
             drag.current = { x: e.clientX, y: e.clientY, moved: 0, pan: e.button === 1 || e.button === 2 || e.shiftKey };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
@@ -164,7 +165,8 @@ export function ChainsPanel({ ctx }: { ctx: PluginContext }) {
             d.moved += Math.abs(dx) + Math.abs(dy);
             d.x = e.clientX;
             d.y = e.clientY;
-            if (d.pan) setS((x) => ({ ...x, focus: moved(x.focus ?? fit.center, x.view, dx * (W / e.currentTarget.getBoundingClientRect().width), dy * (H / e.currentTarget.getBoundingClientRect().height)) }));
+            const r = e.currentTarget.getBoundingClientRect();
+            if (d.pan) setS((x) => ({ ...x, focus: moved(x.focus ?? fit.center, x.view, dx * (W / r.width), dy * (H / r.height)) }));
             else setView((v) => ({ ...v, yaw: v.yaw + dx * 0.01, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, v.pitch - dy * 0.01)) }));
           }}
           onPointerUp={(e) => {
