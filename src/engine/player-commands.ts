@@ -152,7 +152,7 @@ export function list({ tokens, env }: Cmd): number {
   if (tokens[1]) throw syntax(`list: unexpected argument "${tokens[1].text}"`);
   const names = env.world.entities.filter(isPlayer).map((p) => p.name ?? label(p));
   chat(env, `There are ${names.length} players online: ${names.join(', ')}`);
-  return names.length;
+  return Math.max(1, names.length);
 }
 
 const xpNeeded = (level: number) => (level <= 15 ? 2 * level + 7 : level <= 30 ? 5 * level - 38 : 9 * level - 158);
