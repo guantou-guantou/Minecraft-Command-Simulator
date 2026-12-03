@@ -208,6 +208,18 @@ COMMANDS.camera = () => S(
   );
 COMMANDS.fog = () => S(L('fog'), target('victim'), A(S(L('push'), V('word', 'fog id'), V('word', 'user id')), S(KW('action', ['pop', 'remove']), V('word', 'user id'))));
 
+COMMANDS.ride = () => S(
+  L('ride'), target(),
+  A(
+    S(L('start_riding'), target('ride'), O(S(KW('teleport rules', ['teleport_ride', 'teleport_rider']), O(KW('fill type', ['until_full', 'if_group_fits']))))),
+    L('stop_riding'),
+    L('evict_riders'),
+    S(L('summon_rider'), V('entity', 'entity type'), O(S(V('word', 'event'), O(V('word', 'name tag'))))),
+    S(L('summon_ride'), V('entity', 'entity type'), O(S(KW('ride rules', ['no_ride_change', 'reassign_rides', 'skip_riders']), O(S(V('word', 'event'), O(V('word', 'name tag'))))))),
+  ),
+);
+COMMANDS.event = () => S(L('event'), L('entity'), target(), V('word', 'event'));
+
 /** Recorded commands without a detailed grammar accept any arguments; being in COMMANDS marks them as supported. */
 for (const n of [...PRESENTATION_COMMANDS, ...ADMIN_COMMANDS]) if (!(n in COMMANDS)) COMMANDS[n] = () => S(L(n), O(R('arguments')));
 
@@ -216,17 +228,6 @@ const DAMAGE_CAUSES = ['anvil', 'block_explosion', 'charging', 'contact', 'drown
 const lootSource = (): G => R('loot source');
 
 export const SYNTAX_ONLY: Record<string, () => G> = {
-  ride: () => S(
-    L('ride'), target(),
-    A(
-      S(L('start_riding'), target('ride'), O(S(KW('teleport rules', ['teleport_ride', 'teleport_rider']), O(KW('fill type', ['until_full', 'if_group_fits']))))),
-      L('stop_riding'),
-      L('evict_riders'),
-      S(L('summon_rider'), V('entity', 'entity type'), O(S(V('word', 'event'), O(V('word', 'name tag'))))),
-      S(L('summon_ride'), V('entity', 'entity type'), O(S(KW('ride rules', ['reassign_rides', 'skip_riders']), O(S(V('word', 'event'), O(V('word', 'name tag'))))))),
-    ),
-  ),
-  event: () => S(L('event'), L('entity'), target(), V('word', 'event')),
   loot: () => S(
     L('loot'),
     A(

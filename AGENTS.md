@@ -36,7 +36,7 @@ Offline simulator for Minecraft Bedrock (NetEase) commands. TypeScript engine, R
 ## Verified assumptions to keep
 - The Bedrock Wiki 8-command FMBE prerequisite and @n work on the target NetEase version (confirmed by the user).
 - `rotated as` copies pitch on the target NetEase version (confirmed by the user).
-- Unverified (from general Bedrock knowledge): `/give` slot fill order, `/setblock` on an identical block fails, game rule defaults and feedback texts, command block execution rotation, `summon` default rotation.
+- Unverified (from general Bedrock knowledge): `/ride` seat counts (`SEATS` in `src/engine/ride-commands.ts`; other types get one seat), that riders do not follow their ride, the failure cases and the default `teleport_rider`/`until_full`/`reassign_rides` (the last three are from zh.minecraft.wiki), `/give` slot fill order, `/setblock` on an identical block fails, game rule defaults and feedback texts, command block execution rotation, `summon` default rotation.
 - The smoke test window is shown without focus; a hidden window defers React effects, so editor checks run after the first tab click.
 - Structure support: src/nbt/nbt.ts (little-endian NBT), src/nbt/mcstructure.ts (import/export), src/engine/structure.ts (capture/place). `tests/fixtures/test_structure.mcstructure` is the real NetEase sample. Never open large user .mcstructure files with editor tools; dump them through the NBT reader with limited output instead.
 - `node src/cli.ts file.mcsim --test --only a,b` runs only the named tests.

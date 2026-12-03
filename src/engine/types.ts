@@ -78,6 +78,8 @@ export interface Entity {
   inputs: Record<string, 'enabled' | 'disabled'>;
   molang: Record<string, MolangValue>;
   anims: Record<string, AnimState>;
+  /** Id of the entity this one is riding; a vehicle that no longer exists means it is not riding. */
+  vehicle?: number;
 }
 
 export type SimEvent =

@@ -9,6 +9,7 @@ import { damage } from './health-commands.ts';
 import { admin, presentation } from './record-commands.ts';
 import { ADMIN_COMMANDS, PRESENTATION_COMMANDS } from './known-commands.ts';
 import { Registry } from './registry.ts';
+import { event, ride } from './ride-commands.ts';
 import { scoreboard } from './scoreboard.ts';
 import { clone, fill, kill, particle, summon, tellraw, testfor, testforblock } from './world-commands.ts';
 
@@ -44,6 +45,8 @@ export function createBuiltinRegistry(): Registry {
   r.register({ name: 'damage', support: 'full', run: damage });
   r.register({ name: 'function', support: 'full', run: functionCmd });
   r.register({ name: 'schedule', support: 'full', run: schedule });
+  r.register({ name: 'ride', support: 'full', run: ride });
+  r.register({ name: 'event', support: 'record', run: event });
   for (const name of PRESENTATION_COMMANDS) r.register({ name, support: 'record', run: presentation });
   for (const name of ADMIN_COMMANDS) r.register({ name, support: 'record', run: admin });
   return r;

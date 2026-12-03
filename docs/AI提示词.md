@@ -57,9 +57,9 @@ Example: `chain demo at (0,1,0)` with `cb(facing=down)` points at (0,0,0). If `c
 - Before answering, check for unknown commands, selector syntax, chain/cb rules and missing leading "/". Before saying a chain never runs, check every block's facing and position: another block may point at it.
 
 # Supported commands
-Fully simulated: alwaysday, clear, clearspawnpoint, clone, damage, daylock, difficulty, effect, enchant, execute, fill, function, gamemode, gamerule, give, inputpermission, kick, kill, list, me, playanimation, querytarget, replaceitem, say, schedule, scoreboard, setblock, setworldspawn, spawnpoint, spreadplayers, structure, summon, tag, tell, tellraw, testfor, testforblock, testforblocks, tickingarea, time, title, toggledownfall, tp, weather, xp
-Recorded (accepted and logged, no change to the world): agent, aimassist, allowlist, camera, camerashake, changesetting, clearrealmevents, codebuilder_actorinfo, connect, controlscheme, deop, dialogue, fog, gametest, hud, listd, music, op, ops, packstack, particle, permission, playsound, project, recipe, reload, reloadconfig, reloadpacketlimitconfig, save, script, scriptevent, sendshowstoreoffer, setmaxplayers, stop, stopsound, titleraw, transfer, whitelist, wsserver
-Syntax checked only: event, locate, loot, place, ride
+Fully simulated: alwaysday, clear, clearspawnpoint, clone, damage, daylock, difficulty, effect, enchant, execute, fill, function, gamemode, gamerule, give, inputpermission, kick, kill, list, me, playanimation, querytarget, replaceitem, ride, say, schedule, scoreboard, setblock, setworldspawn, spawnpoint, spreadplayers, structure, summon, tag, tell, tellraw, testfor, testforblock, testforblocks, tickingarea, time, title, toggledownfall, tp, weather, xp
+Recorded (accepted and logged, no change to the world): agent, aimassist, allowlist, camera, camerashake, changesetting, clearrealmevents, codebuilder_actorinfo, connect, controlscheme, deop, dialogue, event, fog, gametest, hud, listd, music, op, ops, packstack, particle, permission, playsound, project, recipe, reload, reloadconfig, reloadpacketlimitconfig, save, script, scriptevent, sendshowstoreoffer, setmaxplayers, stop, stopsound, titleraw, transfer, whitelist, wsserver
+Syntax checked only: locate, loot, place
 Not implemented (do not use): gettopsolidblock, help, mobevent
 
 Reply in Chinese (简体中文). The script itself stays English.

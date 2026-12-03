@@ -4,6 +4,11 @@
 
 ## 未发布
 
+### 新增
+
+- **`/ride`**:`start_riding`(`teleport_rider`/`teleport_ride`,`until_full`/`if_group_fits`)、`stop_riding`、`evict_riders`、`summon_rider`、`summon_ride`(`no_ride_change`/`reassign_rides`/`skip_riders`)。座位数:船 2、骑乘的骆驼 2、快乐恶魂 4、其余按 1 个(行为包的 `minecraft:rideable` 才是准的);玩家、拴绳结、闪电束和浮漂不能被骑。骑乘者不会跟着坐骑移动,生成事件不模拟。
+- **`/event entity`**:检查语法并匹配目标后记录下来(实体事件在行为包里,不模拟)。
+
 ### 修复
 
 - **`/list` 永远执行成功**:没有声明任何玩家时,`/list` 以前被当成执行失败,导致 `if:` 检测块写 `/list` 时 `run:` 不执行,有条件的方块跟在 `/list` 后面也不执行。现在和游戏一致(用户报告),输出文字不变。
