@@ -5,12 +5,17 @@
 ## 功能
 
 - 自带脚本语言（`.mcsim`）：声明实体、方块、命令方块链，用 `fill(...)`、`block(..., nbt=...)`、`cb(first_tick=...)` 等语法搭建场景
-- 基于 CodeMirror 6 的编辑器：语法高亮、补全、悬停提示、签名提示
-- 指令引擎：选择器、`execute`、记分板、FMBE / Molang 等
+- 基于 CodeMirror 6 的编辑器：语法高亮、补全、悬停提示、签名提示、`\` 续行
+- 指令引擎：选择器、`execute`、记分板、骑乘（`ride`）、FMBE / Molang 等；每条指令标明支持程度（完整模拟、检查并记录、仅检查语法）
+- `while` 循环、`if:` / `run:` 断链、`function` 块
 - `test` 测试块：为脚本编写断言并批量运行
+- 链结构图：把命令方块画成可转动、缩放的立体图，标出链的走向和上一刻执行过的方块
+- 单步执行和性能剖析：逐个命令方块执行，按行统计执行次数、失败次数和耗时
 - 结构与 BDX 转换：导入/导出 `.mcstructure` 和 BDX，结构转脚本，实体转命令方块链
 - 粒子面板：多视图同时显示，各视图独立控制，支持最大化网格模式
-- 命令行模式：不开界面也能运行脚本和测试
+- AI 助手：通过 OpenAI 格式接口或 ACP 协议的 agent 帮你写脚本
+- 命令行模式：不开界面也能检查、运行、测试和导出脚本
+- VS Code 扩展：语法高亮、诊断、补全、悬停、运行脚本和测试，见下文
 
 ## 文档
 
@@ -25,8 +30,28 @@
 
 - `MC Command Simulator Setup x.y.z.exe`：安装版
 - `MC Command Simulator x.y.z.exe`：便携版，无需安装
+- zip：解压后直接运行，不用每次启动都解压到临时文件夹
 
 目前只提供 Windows 版本。
+
+## VS Code 扩展
+
+`vscode/` 目录是 `.mcsim` 的 VS Code 扩展，直接复用模拟器自己的解析器和检查，所以不会和应用的结论不一致：
+
+- 语法高亮（扩展自带深色和浅色两套配色）
+- 诊断、补全、悬停、签名提示、格式化、大纲、跳转到 `function` 和链的定义
+- `Cmd/Ctrl+Alt+R` 运行脚本，日志写到输出面板，每行是 `文件:行号` 的链接
+- `Shift+Enter` 续行，`Cmd/Ctrl+/` 整条多行命令一起注释
+- `test` 块出现在测试视图里，可以直接运行
+
+还没有的：单步、链结构图、粒子、FMBE 面板、导出。目前没有发布到扩展市场，从源码构建：
+
+```bash
+cd vscode
+npm ci --ignore-scripts
+npm run package        # 生成 mcsim-vscode-x.y.z.vsix
+code --install-extension mcsim-vscode-x.y.z.vsix
+```
 
 ## 系统要求
 
@@ -65,6 +90,8 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 
 PowerShell 中如果 `npm` 被执行策略拦截，请改用 `npm.cmd`。
 
+在 macOS 或 Linux 上开发和测试没有问题（`npm test`、`npm run desktop`），但不能直接构建 Windows 安装包：用 GitHub Actions 的 **Build Windows installer** 工作流（手动运行，或推送 `v*` 标签），产物在运行页面的 `windows-release` 里。每次推送和 PR 还会自动运行 **CI**（类型检查、测试、VS Code 扩展的冒烟测试）。两项只在 Windows 上成立的测试（路径查找）在其他系统上会失败，这是已知的。
+
 ## 常用命令
 
 | 命令 | 说明 |
@@ -95,10 +122,14 @@ npm run cli:build                             # 生成单文件 dist-cli/mcsim.m
 | --- | --- |
 | `src/language` | 解析器、语法表、补全、提示、测试块解析 |
 | `src/engine` | 世界模型、指令实现、调度器 |
-| `src/plugins` | 插件宿主、nx 树生成与校验、粒子面板 |
+| `src/plugins` | 插件宿主、链结构图、粒子、FMBE、性能剖析、计分板、nx 树等面板 |
 | `src/nbt`、`src/bdx`、`src/convert` | NBT、BDX、结构转换 |
+| `src/ai`、`src/acp` | AI 助手：提示词、消息、ACP 客户端 |
 | `src/ui` | React 界面与编辑器 |
+| `src/cli.ts`、`src/diagnose.ts`、`src/eventlog.ts` | 命令行工具，以及和 VS Code 扩展共用的诊断与日志格式 |
+| `vscode` | VS Code 扩展 |
 | `electron` | Electron 主进程与预加载脚本 |
+| `.github/workflows` | CI 和 Windows 安装包构建 |
 | `tests` | 测试用例与夹具 |
 | `docs`、`examples`、`design` | 文档、示例、图标源文件 |
 
