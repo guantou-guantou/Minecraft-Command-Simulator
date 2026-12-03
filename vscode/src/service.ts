@@ -329,3 +329,19 @@ export function exportScript(text: string, o: ExportOptions): ExportResult {
   const warning = warn.defined.length ? `The script defines ${warn.defined.length} function(s) (${warn.defined.join(', ')}); the exported commands do not contain them. Export them with "Export Functions".` : undefined;
   return { ok: true, text: o.format === 'commands' ? exportAllCommands(picked) : exportAllManifest(picked), warning };
 }
+
+export interface ChainPick {
+  /** Every chain of the script (the saved list was empty or none of it exists any more). */
+  all: boolean;
+  /** The chains to start when `all` is false. */
+  chains: string[];
+  /** Saved names the script no longer has. */
+  dropped: string[];
+}
+
+/** The saved chain choice of a document against the chains the script has now: names that vanished are dropped, nothing left means all. */
+export function normalizePick(saved: string[] | undefined, names: string[]): ChainPick {
+  const kept = (saved ?? []).filter((n) => names.includes(n));
+  const dropped = (saved ?? []).filter((n) => !names.includes(n));
+  return !kept.length || kept.length === names.length ? { all: true, chains: [], dropped } : { all: false, chains: kept, dropped };
+}

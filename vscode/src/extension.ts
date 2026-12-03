@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
-import { commandAt, continueLine, toggleComment, type ExportResult, type RunReport } from './service.ts';
+import { commandAt, continueLine, normalizePick, toggleComment, type ExportResult, type RunReport } from './service.ts';
 import type { SessionAction, SessionReport } from './session.ts';
 
 let client: LanguageClient | undefined;
@@ -10,6 +10,71 @@ let client: LanguageClient | undefined;
 interface TestItemInfo {
   name: string;
   line: number;
+}
+
+/** Which chains Run, Step, Advance and Debug start. Saved per document in the workspace state; nothing saved means all chains. */
+class Chains {
+  private state: vscode.Memento;
+  private changes = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.changes.event;
+
+  constructor(state: vscode.Memento) {
+    this.state = state;
+  }
+
+  private saved(): Record<string, string[]> {
+    return this.state.get<Record<string, string[]>>('mcsim.chains', {});
+  }
+
+  private async names(editor: vscode.TextEditor): Promise<string[]> {
+    return (await client!.sendRequest('mcsim/chains', { text: editor.document.getText() })) as string[];
+  }
+
+  private async store(uri: vscode.Uri, chains: string[] | undefined): Promise<void> {
+    const all = { ...this.saved() };
+    if (chains?.length) all[uri.toString()] = chains;
+    else delete all[uri.toString()];
+    await this.state.update('mcsim.chains', all);
+    this.changes.fire();
+  }
+
+  label(uri: vscode.Uri | undefined): string {
+    const chains = uri ? this.saved()[uri.toString()] : undefined;
+    if (!chains?.length) return 'All chains';
+    const text = chains.join(', ');
+    return text.length > 30 ? `${chains.length} chains` : text;
+  }
+
+  /** What to start now. Chains that no longer exist are dropped (and said so), so Run never asks and never fails on an old choice. */
+  async effective(editor: vscode.TextEditor): Promise<{ all?: boolean; chains?: string[] }> {
+    const uri = editor.document.uri;
+    const saved = this.saved()[uri.toString()];
+    if (!saved?.length) return { all: true };
+    const pick = normalizePick(saved, await this.names(editor));
+    if (pick.dropped.length) {
+      void vscode.window.showWarningMessage(`Chain(s) ${pick.dropped.join(', ')} no longer exist${pick.all ? '; starting all chains' : ''}.`);
+      await this.store(uri, pick.all ? undefined : pick.chains);
+    }
+    return pick.all ? { all: true } : { chains: pick.chains };
+  }
+
+  /** The one place where the chains are chosen. Returns true when the choice changed. */
+  async choose(editor: vscode.TextEditor): Promise<boolean> {
+    const uri = editor.document.uri;
+    const names = await this.names(editor);
+    if (names.length <= 1) {
+      void vscode.window.showInformationMessage('The script has only one chain, so there is nothing to choose.');
+      return false;
+    }
+    const current = normalizePick(this.saved()[uri.toString()], names);
+    const items = names.map((n) => ({ label: n, description: n === 'main' ? 'top-level commands' : undefined, picked: current.all || current.chains.includes(n) }));
+    const picked = await vscode.window.showQuickPick(items, { canPickMany: true, placeHolder: 'Chains that Run, Step, Advance and Debug start (all ticked = every chain)' });
+    if (!picked) return false;
+    const chosen = picked.map((p) => p.label);
+    const next = normalizePick(chosen, names);
+    await this.store(uri, next.all ? undefined : next.chains);
+    return true;
+  }
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -23,9 +88,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await client.start();
   context.subscriptions.push({ dispose: () => void client?.stop() });
   registerEditing(context);
-  registerRun(context);
+  const chains = new Chains(context.workspaceState);
+  registerRun(context, chains);
   registerExport(context);
-  registerDebug(context);
+  registerDebug(context, chains);
   registerTests(context);
 }
 
@@ -54,7 +120,7 @@ function registerEditing(context: vscode.ExtensionContext): void {
   );
 }
 
-function registerRun(context: vscode.ExtensionContext): void {
+function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
   const log = vscode.window.createOutputChannel('MC Command Simulator Log');
   context.subscriptions.push(log);
 
@@ -81,15 +147,7 @@ function registerRun(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('mcsim.run', async () => {
       const editor = active();
-      if (!editor) return;
-      const names = (await client!.sendRequest('mcsim/chains', { text: editor.document.getText() })) as string[];
-      if (names.length <= 1) return run(editor, { all: true });
-      const picked = await vscode.window.showQuickPick(
-        [{ label: 'All chains', all: true, picked: false }, ...names.map((n) => ({ label: n, all: false, picked: false }))],
-        { canPickMany: true, placeHolder: 'Chains to run (none picked: all chains)' },
-      );
-      if (!picked) return;
-      return run(editor, !picked.length || picked.some((p) => p.all) ? { all: true } : { chains: picked.map((p) => p.label) });
+      return editor && run(editor, await chains.effective(editor));
     }),
     vscode.commands.registerCommand('mcsim.runAllChains', () => {
       const editor = active();
@@ -107,50 +165,39 @@ function registerRun(context: vscode.ExtensionContext): void {
       return run(editor, { commands: list, noChains: true });
     }),
   );
-  registerSession(context, log, active);
+  registerSession(context, log, active, chains);
 }
 
-function registerSession(context: vscode.ExtensionContext, log: vscode.OutputChannel, active: () => vscode.TextEditor | undefined): void {
+function registerSession(context: vscode.ExtensionContext, log: vscode.OutputChannel, active: () => vscode.TextEditor | undefined, chains: Chains): void {
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   bar.command = 'mcsim.sessionMenu';
   bar.tooltip = 'MC Command Simulator: step, advance or reset the simulation';
   const mark = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') });
-  const chosen = new Map<string, { all?: boolean; chains?: string[] }>();
   const ticks = new Map<string, string>();
-  context.subscriptions.push(bar, mark);
+  const chainBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
+  chainBar.command = 'mcsim.chooseChains';
+  chainBar.tooltip = 'MC Command Simulator: choose the chains Run, Step, Advance and Debug start';
+  context.subscriptions.push(bar, chainBar, mark, chains.onDidChange(() => show()));
 
   const show = () => {
     const e = vscode.window.activeTextEditor;
-    if (e?.document.languageId !== 'mcsim') return bar.hide();
+    if (e?.document.languageId !== 'mcsim') {
+      bar.hide();
+      return chainBar.hide();
+    }
     bar.text = `$(debug-step-over) MCSim ${ticks.get(e.document.uri.toString()) ?? 't0'}`;
+    chainBar.text = `$(list-selection) ${chains.label(e.document.uri)}`;
     bar.show();
+    chainBar.show();
   };
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(show));
   show();
-
-  const chains = async (editor: vscode.TextEditor) => {
-    const key = editor.document.uri.toString();
-    if (chosen.has(key)) return chosen.get(key)!;
-    const names = (await client!.sendRequest('mcsim/chains', { text: editor.document.getText() })) as string[];
-    let pick: { all?: boolean; chains?: string[] } = { all: true };
-    if (names.length > 1) {
-      const picked = await vscode.window.showQuickPick(
-        [{ label: 'All chains', all: true }, ...names.map((n) => ({ label: n, all: false }))],
-        { canPickMany: true, placeHolder: 'Chains the simulation starts (none picked: all chains)' },
-      );
-      if (!picked) return undefined;
-      if (picked.length && !picked.some((p) => p.all)) pick = { chains: picked.map((p) => p.label) };
-    }
-    chosen.set(key, pick);
-    return pick;
-  };
 
   const act = async (action: SessionAction, n = 1) => {
     const editor = active();
     if (!editor) return;
     const doc = editor.document;
-    const pick = action === 'reset' ? {} : await chains(editor);
-    if (!pick) return;
+    const pick = action === 'reset' ? {} : await chains.effective(editor);
     const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.fileName;
     const report = (await client!.sendRequest('mcsim/session', { uri: doc.uri.toString(), text: doc.getText(), action, n, options: { file, ...pick } })) as SessionReport;
     if (report.reset && action !== 'reset') ticks.delete(doc.uri.toString());
@@ -172,10 +219,9 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
       vscode.window.activeTextEditor?.setDecorations(mark, []);
       return act('reset');
     }),
-    vscode.commands.registerCommand('mcsim.chooseChains', () => {
-      const key = active()?.document.uri.toString();
-      if (key) chosen.delete(key);
-      return act('reset');
+    vscode.commands.registerCommand('mcsim.chooseChains', async () => {
+      const editor = active();
+      if (editor && (await chains.choose(editor))) await act('reset');
     }),
     vscode.commands.registerCommand('mcsim.sessionMenu', async () => {
       const items = [
@@ -183,7 +229,7 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
         { label: '$(play) Advance 1 Tick', command: 'mcsim.advance' },
         { label: '$(fold-down) Advance 20 Ticks', command: 'mcsim.advance20' },
         { label: '$(debug-restart) Reset Simulation', command: 'mcsim.reset' },
-        { label: '$(list-selection) Choose Chains...', command: 'mcsim.chooseChains' },
+        { label: '$(list-selection) Choose Chains to Run...', command: 'mcsim.chooseChains' },
         { label: '$(debug-alt) Debug Script (breakpoints)', command: 'mcsim.debug' },
       ];
       const pick = await vscode.window.showQuickPick(items, { placeHolder: 'MC Command Simulator' });
@@ -196,7 +242,7 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
   );
 }
 
-function registerDebug(context: vscode.ExtensionContext): void {
+function registerDebug(context: vscode.ExtensionContext, chains: Chains): void {
   context.subscriptions.push(
     vscode.debug.registerDebugAdapterDescriptorFactory('mcsim', {
       createDebugAdapterDescriptor: () => new vscode.DebugAdapterExecutable(process.execPath, [context.asAbsolutePath(path.join('dist', 'debug.cjs'))], { env: { ELECTRON_RUN_AS_NODE: '1' } }),
@@ -220,7 +266,8 @@ function registerDebug(context: vscode.ExtensionContext): void {
         return void vscode.window.showInformationMessage('Open a saved .mcsim file first.');
       }
       if (editor.document.isDirty) await editor.document.save();
-      await vscode.debug.startDebugging(undefined, { type: 'mcsim', request: 'launch', name: 'Debug MC Command Simulator script', program: editor.document.uri.fsPath });
+      const pick = await chains.effective(editor);
+      await vscode.debug.startDebugging(undefined, { type: 'mcsim', request: 'launch', name: 'Debug MC Command Simulator script', program: editor.document.uri.fsPath, ...(pick.chains ? { chains: pick.chains } : {}) });
     }),
   );
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainNames, commandAt, completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, exportScript, runScript, symbols, tests, toggleComment } from '../vscode/src/service.ts';
+import { chainNames, commandAt, completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, exportScript, normalizePick, runScript, symbols, tests, toggleComment } from '../vscode/src/service.ts';
 
 const at = (text: string, marker = '|') => ({ text: text.replace(marker, ''), offset: text.indexOf(marker) });
 
@@ -190,4 +190,15 @@ test('exportScript writes function files, and refuses broken scripts, unknown ch
   assert.equal(exportScript('chain a at (0, 0, 0):\n    /say x\n', { format: 'functions' }).ok, false);
   assert.match(exportScript(EXP, { format: 'commands', chains: ['zzz'] }).error!, /No such chain: zzz/);
   assert.equal(exportScript('chain a at (0, 0, 0):\n    ???\n', { format: 'commands' }).ok, false);
+});
+
+test('normalizePick keeps the saved chains that exist and falls back to all', () => {
+  const names = ['main', 'a', 'b'];
+  assert.deepEqual(normalizePick(undefined, names), { all: true, chains: [], dropped: [] });
+  assert.deepEqual(normalizePick([], names), { all: true, chains: [], dropped: [] });
+  assert.deepEqual(normalizePick(['a'], names), { all: false, chains: ['a'], dropped: [] });
+  assert.deepEqual(normalizePick(['b', 'a'], names), { all: false, chains: ['b', 'a'], dropped: [] });
+  assert.deepEqual(normalizePick(['a', 'gone'], names), { all: false, chains: ['a'], dropped: ['gone'] });
+  assert.deepEqual(normalizePick(['gone'], names), { all: true, chains: [], dropped: ['gone'] });
+  assert.deepEqual(normalizePick(['main', 'a', 'b'], names), { all: true, chains: [], dropped: [] });
 });

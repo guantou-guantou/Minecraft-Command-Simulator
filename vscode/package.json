@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -296,7 +296,8 @@
             },
             {
                 "command": "mcsim.chooseChains",
-                "title": "MC Command Simulator: Choose Chains for Step and Advance"
+                "title": "MC Command Simulator: Choose Chains to Run",
+                "icon": "$(list-selection)"
             },
             {
                 "command": "mcsim.sessionMenu",
@@ -444,6 +445,11 @@
                     "command": "mcsim.reset",
                     "when": "editorLangId == mcsim",
                     "group": "1_mcsim@3"
+                },
+                {
+                    "command": "mcsim.chooseChains",
+                    "when": "editorLangId == mcsim",
+                    "group": "1_mcsim@0"
                 }
             ],
             "commandPalette": [
