@@ -135,5 +135,5 @@ test('log lines carry no path: a source and line on the event make them links', 
   assert.ok(traced.every((m) => m.body.source.path === '/p/s.mcsim'));
   const exec = traced.find((m) => /as @a/.test(m.body.output))!;
   assert.equal(exec.body.line, 5);
-  assert.match(exec.body.output, /^t0 {3}line 5: /);
+  assert.match(exec.body.output, /^t0 line 5: /);
 });

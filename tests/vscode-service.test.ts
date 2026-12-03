@@ -137,7 +137,7 @@ test('runScript names every line by its physical line, and runs the first chain 
   assert.equal(r.ok, true);
   assert.ok(r.lines.some((l) => l.includes('[chat/say] <A> hi')));
   assert.ok(r.lines.every((l) => !/\btwo\b/.test(l.replace('/p/s.mcsim', ''))));
-  assert.ok(r.lines.some((l) => /^t0 {3}line 4: /.test(l)), r.lines.join('\n'));
+  assert.ok(r.lines.some((l) => /^t0 line 4: /.test(l)), r.lines.join('\n'));
   assert.ok(r.lines.every((l) => !l.includes('/p/s.mcsim')));
 });
 
