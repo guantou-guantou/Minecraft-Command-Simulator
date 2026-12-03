@@ -1,0 +1,193 @@
+{
+    "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+    "name": "MC Command Simulator",
+    "scopeName": "source.mcsim",
+    "patterns": [
+        {
+            "include": "#comment"
+        },
+        {
+            "include": "#command"
+        },
+        {
+            "include": "#block-head"
+        },
+        {
+            "include": "#chain-head"
+        },
+        {
+            "include": "#gate"
+        },
+        {
+            "include": "#declaration"
+        },
+        {
+            "include": "#assignment"
+        },
+        {
+            "include": "#test-step"
+        },
+        {
+            "include": "#string"
+        },
+        {
+            "include": "#interpolation"
+        },
+        {
+            "include": "#number"
+        },
+        {
+            "include": "#constant"
+        }
+    ],
+    "repository": {
+        "comment": {
+            "match": "(?:^|(?<=\\s))#.*$",
+            "name": "comment.line.number-sign.mcsim"
+        },
+        "command": {
+            "begin": "^\\s*(/)([A-Za-z_][\\w]*)?",
+            "beginCaptures": {
+                "1": {
+                    "name": "punctuation.definition.command.mcsim"
+                },
+                "2": {
+                    "name": "keyword.control.command.mcsim"
+                }
+            },
+            "end": "(?<!\\\\|\\\\ |\\\\\\t)\\n",
+            "patterns": [
+                {
+                    "include": "#comment"
+                },
+                {
+                    "include": "#line-continuation"
+                },
+                {
+                    "include": "#string"
+                },
+                {
+                    "include": "#interpolation"
+                },
+                {
+                    "include": "#selector"
+                },
+                {
+                    "include": "#execute-word"
+                },
+                {
+                    "include": "#number"
+                },
+                {
+                    "include": "#constant"
+                },
+                {
+                    "include": "#resource-id"
+                }
+            ]
+        },
+        "line-continuation": {
+            "match": "\\\\[ \\t]*(?=\\r?\\n)",
+            "name": "punctuation.separator.continuation.mcsim"
+        },
+        "block-head": {
+            "match": "^(test|function)\\s+([\\w:.-]+)\\s*(:)",
+            "captures": {
+                "1": {
+                    "name": "keyword.control.block.mcsim"
+                },
+                "2": {
+                    "name": "entity.name.function.mcsim"
+                },
+                "3": {
+                    "name": "punctuation.separator.colon.mcsim"
+                }
+            }
+        },
+        "chain-head": {
+            "match": "^\\s*(chain)\\s+([A-Za-z_]\\w*)",
+            "captures": {
+                "1": {
+                    "name": "keyword.control.chain.mcsim"
+                },
+                "2": {
+                    "name": "entity.name.type.chain.mcsim"
+                }
+            }
+        },
+        "gate": {
+            "match": "^\\s*(if|run|while|pass)\\b",
+            "captures": {
+                "1": {
+                    "name": "keyword.control.gate.mcsim"
+                }
+            }
+        },
+        "declaration": {
+            "match": "\\b(ent|block|fill|item|region|cb|world|rot)\\s*(?=\\()",
+            "name": "support.function.declaration.mcsim",
+            "patterns": [
+                {
+                    "include": "#number"
+                }
+            ]
+        },
+        "assignment": {
+            "match": "^\\s*([A-Za-z_]\\w*)\\s*(=)",
+            "captures": {
+                "1": {
+                    "name": "variable.other.mcsim"
+                },
+                "2": {
+                    "name": "keyword.operator.assignment.mcsim"
+                }
+            }
+        },
+        "test-step": {
+            "match": "^\\s+(expect|activate|deactivate|tick|run)\\b",
+            "captures": {
+                "1": {
+                    "name": "keyword.control.test.mcsim"
+                }
+            }
+        },
+        "string": {
+            "begin": "\"",
+            "end": "\"|(?=$)",
+            "name": "string.quoted.double.mcsim",
+            "patterns": [
+                {
+                    "match": "\\\\.",
+                    "name": "constant.character.escape.mcsim"
+                },
+                {
+                    "include": "#interpolation"
+                }
+            ]
+        },
+        "interpolation": {
+            "match": "\\$\\{[^}]*\\}",
+            "name": "variable.other.interpolation.mcsim"
+        },
+        "selector": {
+            "match": "@[aeprsn]\\b(?:\\[[^\\]]*\\])?",
+            "name": "variable.language.selector.mcsim"
+        },
+        "execute-word": {
+            "match": "\\b(as|at|positioned|rotated|facing|align|anchored|if|unless|run|block|blocks|entity|score|matches|in)\\b",
+            "name": "keyword.other.execute.mcsim"
+        },
+        "number": {
+            "match": "(?<![\\w.])[~^]?-?(?:\\d+\\.?\\d*|\\.\\d+)(?![\\w.])|[~^](?![\\w])",
+            "name": "constant.numeric.mcsim"
+        },
+        "constant": {
+            "match": "\\b(true|false)\\b",
+            "name": "constant.language.mcsim"
+        },
+        "resource-id": {
+            "match": "\\b[a-z_][a-z0-9_]*:[a-z0-9_./]+",
+            "name": "entity.name.tag.resource.mcsim"
+        }
+    }
+}

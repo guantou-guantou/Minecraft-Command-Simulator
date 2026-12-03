@@ -4,10 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { parse } from './language/parser.ts';
-import { lintCommands } from './language/cmdlint.ts';
-import type { Diagnostic } from './language/types.ts';
+import { diagnose, type FullDiagnostic } from './diagnose.ts';
 import { Simulation } from './engine/simulation.ts';
-import { lintProgram } from './engine/lint.ts';
 import { snapshot } from './engine/snapshot.ts';
 import type { SimEvent } from './engine/types.ts';
 import { exportAllCommands, exportAllManifest, exportCommands, exportFunctionFiles, exportManifest, functionWarning } from './export.ts';
@@ -87,16 +85,7 @@ function printEvent(e: SimEvent): void {
   else console.log(`${t}   line ${e.line}: particle ${e.id} at (${e.pos.join(', ')})`);
 }
 
-/** Every problem the editor would underline: parse errors, declaration checks and command syntax. */
-function diagnose(text: string): { program: ReturnType<typeof parse>; all: (Diagnostic & { column?: number })[] } {
-  const program = parse(text);
-  const all = [...program.diagnostics, ...lintProgram(program), ...lintCommands(text)]
-    .sort((a, b) => a.line - b.line)
-    .map((d) => ({ ...d, ...(d.span ? { column: d.span.from - (text.lastIndexOf('\n', d.span.from - 1) + 1) + 1 } : {}) }));
-  return { program, all };
-}
-
-const printDiagnostics = (label: string, ds: (Diagnostic & { column?: number })[]) =>
+const printDiagnostics = (label: string, ds: FullDiagnostic[]) =>
   ds.forEach((d) => console.error(`${label}:${d.line}${d.column ? `:${d.column}` : ''}: ${d.message}`));
 
 const json = (value: unknown) => console.log(JSON.stringify(value, null, 2));

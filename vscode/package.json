@@ -1,0 +1,62 @@
+{
+    "name": "mcsim-vscode",
+    "displayName": "MC Command Simulator",
+    "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
+    "version": "0.1.0",
+    "publisher": "mc-command-sim",
+    "private": true,
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.100.0"
+    },
+    "categories": [
+        "Programming Languages",
+        "Testing"
+    ],
+    "main": "./dist/extension.cjs",
+    "activationEvents": [],
+    "contributes": {
+        "languages": [
+            {
+                "id": "mcsim",
+                "aliases": [
+                    "MC Command Simulator",
+                    "mcsim"
+                ],
+                "extensions": [
+                    ".mcsim"
+                ],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "mcsim",
+                "scopeName": "source.mcsim",
+                "path": "./syntaxes/mcsim.tmLanguage.json"
+            }
+        ]
+    },
+    "scripts": {
+        "build": "node esbuild.mjs",
+        "package": "npm run build && vsce package --no-dependencies",
+        "typecheck": "tsc --noEmit",
+        "smoke": "npm run build && node smoke.mjs"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.6",
+        "@types/vscode": "1.100.0",
+        "@vscode/vsce": "4.1.1",
+        "esbuild": "0.28.2",
+        "typescript": "^7.0.2",
+        "vscode-languageclient": "11.0.1",
+        "vscode-languageserver": "11.0.1",
+        "vscode-languageserver-textdocument": "1.0.16"
+    },
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/guantou-guantou/Minecraft-Command-Simulator.git",
+        "directory": "vscode"
+    }
+}
