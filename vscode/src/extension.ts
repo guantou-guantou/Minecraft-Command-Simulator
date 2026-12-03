@@ -7,6 +7,14 @@ import type { SessionAction, SessionReport } from './session.ts';
 
 let client: LanguageClient | undefined;
 
+/** The files the log mentions by name (`test01.mcsim:9`): the file name alone keeps the log short, and this tells the link provider where it is. */
+const logFiles = new Map<string, vscode.Uri>();
+function logName(doc: vscode.TextDocument): string {
+  const name = path.basename(doc.fileName);
+  logFiles.set(name, doc.uri);
+  return name;
+}
+
 interface TestItemInfo {
   name: string;
   line: number;
@@ -121,18 +129,35 @@ function registerEditing(context: vscode.ExtensionContext): void {
 }
 
 function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
-  const log = vscode.window.createOutputChannel('MC Command Simulator Log');
+  const log = vscode.window.createOutputChannel('MC Command Simulator Log', 'mcsim-log');
   context.subscriptions.push(log);
+  context.subscriptions.push(
+    vscode.languages.registerDocumentLinkProvider({ language: 'mcsim-log' }, {
+      provideDocumentLinks(doc) {
+        const links: vscode.DocumentLink[] = [];
+        if (!logFiles.size) return links;
+        const names = [...logFiles.keys()].sort((x, y) => y.length - x.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const re = new RegExp(`(${names.join('|')}):(\\d+)`, 'g');
+        for (let line = 0; line < doc.lineCount; line++) {
+          for (const m of doc.lineAt(line).text.matchAll(re)) {
+            const from = m.index ?? 0;
+            links.push(new vscode.DocumentLink(new vscode.Range(line, from, line, from + m[0].length), logFiles.get(m[1])!.with({ fragment: `L${m[2]}` })));
+          }
+        }
+        return links;
+      },
+    }),
+  );
 
   const run = async (editor: vscode.TextEditor, extra: { commands?: string[]; chains?: string[]; all?: boolean; noChains?: boolean }) => {
     const config = vscode.workspace.getConfiguration('mcsim.run');
     const doc = editor.document;
     const text = doc.getText();
-    const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.fileName;
+    const file = logName(doc);
     const options = { file, ticks: config.get<number>('ticks', 0), state: config.get<boolean>('showState', false), ...extra };
     const report = (await client!.sendRequest('mcsim/run', { text, options })) as RunReport;
     if (config.get<boolean>('clearLog', true)) log.clear();
-    log.appendLine(`> ${path.basename(file)}${options.ticks ? `, ${options.ticks} tick(s)` : ''}${extra.commands ? `, ${extra.commands.join(' ; ')}` : ''}`);
+    log.appendLine(`> ${file}${options.ticks ? `, ${options.ticks} tick(s)` : ''}${extra.commands ? `, ${extra.commands.join(' ; ')}` : ''}`);
     report.lines.forEach((l) => log.appendLine(l));
     log.appendLine(report.ok ? '[done]' : `[${report.errors} error(s)]`);
     log.show(true);
@@ -198,7 +223,7 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
     if (!editor) return;
     const doc = editor.document;
     const pick = action === 'reset' ? {} : await chains.effective(editor);
-    const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.fileName;
+    const file = logName(doc);
     const report = (await client!.sendRequest('mcsim/session', { uri: doc.uri.toString(), text: doc.getText(), action, n, options: { file, ...pick } })) as SessionReport;
     if (report.reset && action !== 'reset') ticks.delete(doc.uri.toString());
     ticks.set(doc.uri.toString(), `t${report.tick}${report.midTick ? '+' : ''}`);

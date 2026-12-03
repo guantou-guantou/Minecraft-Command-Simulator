@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -31,6 +31,12 @@
                     "light": "./images/file.svg",
                     "dark": "./images/file.svg"
                 }
+            },
+            {
+                "id": "mcsim-log",
+                "aliases": [
+                    "MC Command Simulator Log"
+                ]
             }
         ],
         "grammars": [

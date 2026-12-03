@@ -113,7 +113,7 @@ test('the console runs commands in the paused world, and watches only read score
 test('launch refuses a broken script, an unknown chain and a bad tick count', () => {
   const broken = start('chain a at (0, 0, 0):\n    ???\n');
   assert.equal(broken.response(broken.launch).success, false);
-  assert.ok(broken.log().some((l) => /^\/p\/s\.mcsim:\d+: /.test(l)));
+  assert.ok(broken.log().some((l) => /^line \d+: /.test(l)));
   const chain = start(SRC, { chains: ['zzz'] });
   assert.match(chain.response(chain.launch).message, /No such chain: zzz/);
   assert.equal(start(SRC, { ticks: 0 }).response(start(SRC, { ticks: 0 }).launch).success, false);
@@ -124,4 +124,16 @@ test('a repeat chain runs for the given number of ticks', () => {
   const d = start(src, { ticks: 3, stopOnEntry: false });
   assert.equal(d.events(d.req('configurationDone'), 'terminated').length, 1);
   assert.equal(d.log().filter((l) => l.includes('[chat/say]')).length, 3);
+});
+
+test('log lines carry no path: a source and line on the event make them links', () => {
+  const d = start(SRC, { stopOnEntry: false });
+  d.req('configurationDone');
+  assert.ok(d.log().every((l) => !l.includes('/p/s.mcsim')));
+  const traced = d.msgs.filter((m) => m.event === 'output' && m.body.line);
+  assert.ok(traced.length > 0);
+  assert.ok(traced.every((m) => m.body.source.path === '/p/s.mcsim'));
+  const exec = traced.find((m) => /as @a/.test(m.body.output))!;
+  assert.equal(exec.body.line, 5);
+  assert.match(exec.body.output, /^t0 {3}line 5: /);
 });

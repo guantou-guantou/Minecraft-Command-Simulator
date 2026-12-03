@@ -106,8 +106,9 @@ export class DebugSession {
     this.send({ seq: this.seq++, type: 'event', event, body });
   }
 
-  private output(text: string, category = 'stdout'): void {
-    this.event('output', { category, output: `${text}\n` });
+  private output(text: string, category = 'stdout', line?: number): void {
+    const at = line === undefined ? {} : { source: { name: this.path.split(/[\\/]/).pop(), path: this.path }, line, column: 1 };
+    this.event('output', { category, output: `${text}\n`, ...at });
   }
 
   private launch(a: Record<string, any>, respond: () => void, fail: (m: string) => void): void {
@@ -120,7 +121,7 @@ export class DebugSession {
     const program = programOf(this.text);
     const where = this.where();
     if (program.diagnostics.length) {
-      program.diagnostics.forEach((d) => this.output(`${where(d.line)}: ${d.message}`, 'stderr'));
+      program.diagnostics.forEach((d) => this.output(`line ${where(d.line)}: ${d.message}`, 'stderr', where(d.line)));
       return fail(`The script has ${program.diagnostics.length} error(s).`);
     }
     const names: string[] = a.chains?.length ? a.chains : program.chains.map((c) => c.name);
@@ -133,9 +134,10 @@ export class DebugSession {
     respond();
   }
 
-  private where(): (line: number) => string {
+  /** The 1-based line shown in the editor for a logical script line. */
+  private where(): (line: number) => number {
     const physical = new Map(logicalLines(this.text).map((l) => [l.line, l.physical]));
-    return (n) => `${this.path}:${(physical.get(n) ?? Math.max(0, n - 1)) + 1}`;
+    return (n) => (physical.get(n) ?? Math.max(0, n - 1)) + 1;
   }
 
   /** The command blocks of the script live on these logical lines; only they can stop the simulation. */
@@ -212,7 +214,10 @@ export class DebugSession {
     const sim = this.sim;
     if (!sim) return;
     const where = this.where();
-    for (const e of sim.events.slice(this.logged)) this.output(formatEvent(e, where), e.type === 'chat' && e.kind === 'error' ? 'stderr' : 'stdout');
+    for (const e of sim.events.slice(this.logged)) {
+      const line = 'line' in e && e.line > 0 ? where(e.line) : undefined;
+      this.output(formatEvent(e, (n) => `line ${where(n)}`), e.type === 'chat' && e.kind === 'error' ? 'stderr' : 'stdout', line);
+    }
     this.logged = sim.events.length;
   }
 
