@@ -7,8 +7,9 @@ import type { SessionAction, SessionReport } from './session.ts';
 
 let client: LanguageClient | undefined;
 
-/** The files the log mentions by name (`test01.mcsim:9`): the file name alone keeps the log short, and this tells the link provider where it is. */
+/** The files the log is about, by name: a log line says only `line 9`, the header line above it (`> test01.mcsim`) says which file. */
 const logFiles = new Map<string, vscode.Uri>();
+let lastLogged = '';
 function logName(doc: vscode.TextDocument): string {
   const name = path.basename(doc.fileName);
   logFiles.set(name, doc.uri);
@@ -135,13 +136,15 @@ function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
     vscode.languages.registerDocumentLinkProvider({ language: 'mcsim-log' }, {
       provideDocumentLinks(doc) {
         const links: vscode.DocumentLink[] = [];
-        if (!logFiles.size) return links;
-        const names = [...logFiles.keys()].sort((x, y) => y.length - x.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-        const re = new RegExp(`(${names.join('|')}):(\\d+)`, 'g');
+        let current: vscode.Uri | undefined;
         for (let line = 0; line < doc.lineCount; line++) {
-          for (const m of doc.lineAt(line).text.matchAll(re)) {
+          const text = doc.lineAt(line).text;
+          const header = /^> (.+?)(?: \| |$)/.exec(text);
+          if (header) current = logFiles.get(header[1]);
+          if (!current) continue;
+          for (const m of text.matchAll(/\bline (\d+)\b/g)) {
             const from = m.index ?? 0;
-            links.push(new vscode.DocumentLink(new vscode.Range(line, from, line, from + m[0].length), logFiles.get(m[1])!.with({ fragment: `L${m[2]}` })));
+            links.push(new vscode.DocumentLink(new vscode.Range(line, from, line, from + m[0].length), current.with({ fragment: `L${m[1]}` })));
           }
         }
         return links;
@@ -156,8 +159,12 @@ function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
     const file = logName(doc);
     const options = { file, ticks: config.get<number>('ticks', 0), state: config.get<boolean>('showState', false), ...extra };
     const report = (await client!.sendRequest('mcsim/run', { text, options })) as RunReport;
-    if (config.get<boolean>('clearLog', true)) log.clear();
-    log.appendLine(`> ${file}${options.ticks ? `, ${options.ticks} tick(s)` : ''}${extra.commands ? `, ${extra.commands.join(' ; ')}` : ''}`);
+    if (config.get<boolean>('clearLog', true)) {
+      log.clear();
+      lastLogged = '';
+    }
+    log.appendLine(`> ${[file, ...(options.ticks ? [`${options.ticks} tick(s)`] : []), ...(extra.commands ? [extra.commands.join(' ; ')] : [])].join(' | ')}`);
+    lastLogged = file;
     report.lines.forEach((l) => log.appendLine(l));
     log.appendLine(report.ok ? '[done]' : `[${report.errors} error(s)]`);
     log.show(true);
@@ -227,6 +234,8 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
     const report = (await client!.sendRequest('mcsim/session', { uri: doc.uri.toString(), text: doc.getText(), action, n, options: { file, ...pick } })) as SessionReport;
     if (report.reset && action !== 'reset') ticks.delete(doc.uri.toString());
     ticks.set(doc.uri.toString(), `t${report.tick}${report.midTick ? '+' : ''}`);
+    if (lastLogged !== file) log.appendLine(`> ${file} | session`);
+    lastLogged = file;
     report.lines.forEach((l) => log.appendLine(l));
     log.show(true);
     show();

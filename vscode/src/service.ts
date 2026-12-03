@@ -256,7 +256,7 @@ export function commandAt(text: string, offset: number): { command: string; line
 }
 
 export interface RunOptions {
-  /** The file the script lives in; log lines are written as `file:line` so the Output panel links them. */
+  /** The file the script lives in (log lines say only `line N`; the client knows which file the log is about). */
   file: string;
   chains?: string[];
   all?: boolean;
@@ -278,7 +278,7 @@ export interface RunReport {
 export function runScript(text: string, o: RunOptions): RunReport {
   const program = programOf(text);
   const physical = new Map(logicalLines(text).map((l) => [l.line, l.physical]));
-  const where = (n: number) => `${o.file}:${(physical.get(n) ?? Math.max(0, n - 1)) + 1}`;
+  const where = (n: number) => `line ${(physical.get(n) ?? Math.max(0, n - 1)) + 1}`;
   if (program.diagnostics.length) return { ok: false, errors: program.diagnostics.length, lines: program.diagnostics.map((d) => `${where(d.line)}: ${d.message}`) };
   const names = o.noChains ? [] : o.all ? program.chains.map((c) => c.name) : o.chains?.length ? o.chains : program.chains.slice(0, 1).map((c) => c.name);
   const unknown = names.filter((n) => !program.chains.some((c) => c.name === n));

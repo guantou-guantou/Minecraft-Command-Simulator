@@ -41,7 +41,7 @@ export class Session {
 
   run(action: Exclude<SessionAction, 'reset'>, o: SessionOptions, n = 1, reset = false): SessionReport {
     const physical = new Map(logicalLines(this.text).map((l) => [l.line, l.physical]));
-    const where = (line: number) => `${o.file}:${(physical.get(line) ?? Math.max(0, line - 1)) + 1}`;
+    const where = (line: number) => `line ${(physical.get(line) ?? Math.max(0, line - 1)) + 1}`;
     const program = programOf(this.text);
     const sim = this.sim;
     if (!sim) {

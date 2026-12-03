@@ -10,7 +10,7 @@ test('step runs one block at a time and reports it with its physical line', () =
   const s = new Sessions();
   const first = s.run('u', SRC, 'step', opt);
   assert.deepEqual([first.step?.chain, first.step?.index, first.step?.line], ['a', 0, 1]);
-  assert.ok(first.lines.some((l) => l.startsWith('[step] a[0] /p/s.mcsim:2: ')), first.lines.join('\n'));
+  assert.ok(first.lines.some((l) => l.startsWith('[step] a[0] line 2: ')), first.lines.join('\n'));
   assert.equal(first.midTick, true);
   const second = s.run('u', SRC, 'step', opt);
   assert.deepEqual(says(second.lines), ['two']);
@@ -51,7 +51,7 @@ test('sessions are per document, and a broken script or unknown chain does not r
   assert.equal(s.run('b', SRC, 'step', opt).tick, 0);
   const broken = s.run('c', 'chain x at (0, 0, 0):\n    ???\n', 'advance', opt);
   assert.equal(broken.ok, false);
-  assert.match(broken.lines[0], /^\/p\/s\.mcsim:\d+: /);
+  assert.match(broken.lines[0], /^line \d+: /);
   const unknown = s.run('d', SRC, 'advance', { file: 'f', chains: ['zzz'] });
   assert.deepEqual(unknown.lines, ['No such chain: zzz']);
 });
