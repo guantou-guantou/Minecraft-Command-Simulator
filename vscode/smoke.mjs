@@ -36,8 +36,9 @@ const res = await conn.sendRequest('mcsim/runTests', { text });
 if (tests[0]?.name !== 't' || res[0]?.passed !== true) fail('tests ' + JSON.stringify([tests, res]));
 console.log('SMOKE OK', JSON.stringify({ diagnostics: d.diagnostics.length, completions: comp.length, hover: !!hov, signature: sig?.signatures?.[0]?.label, tests: tests.length, tokens: tokens.data.length / 5, symbols: syms.length }));
 await conn.sendRequest('shutdown');
-conn.sendNotification('exit');
-proc.kill();
+await conn.sendNotification('exit');
+await new Promise((resolve) => proc.once('exit', resolve));
+conn.dispose();
 
 // the debug adapter, over stdio
 import { writeFileSync, mkdtempSync } from 'node:fs';
@@ -87,4 +88,5 @@ dap('continue', { threadId: 1 });
 await until((m) => m.event === 'terminated', 'terminated event');
 dap('disconnect');
 await until((m) => m.command === 'disconnect', 'disconnect response');
+await new Promise((resolve) => dbg.once('exit', resolve));
 console.log('SMOKE DEBUG OK');
