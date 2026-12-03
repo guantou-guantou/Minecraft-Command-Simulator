@@ -2,12 +2,15 @@
 
 版本号规则:修复一批问题发补丁版本(0.2.x),新增功能或行为变化发小版本(0.x.0)。
 
-## 未发布
+## 0.5.1(2026-12-03)
 
 ### 新增
 
+- **VS Code 扩展**(仓库的 `vscode/` 目录,不随安装包发布,从源码构建 `.vsix`,见语法教学第 15 章):语法高亮(自带深色和浅色配色)、诊断、补全、悬停、参数提示、格式化、大纲、跳转到定义、`\` 续行(`Shift+Enter`)和整条多行命令注释、运行脚本和日志(输出面板,`line N` 可点击跳转)、单步、前进、重置、状态栏、导出命令和方块清单和 `.mcfunction`、断点调试(在命令方块所在的行设断点,继续、单步跳过,变量面板,调试控制台里执行命令)、测试视图。运行哪些链在一个固定的地方选,运行按钮不再询问。
+- **命令行和扩展共用**同一份诊断(`src/diagnose.ts`)和日志格式(`src/eventlog.ts`);命令行的输出不变。
 - **`/ride`**:`start_riding`(`teleport_rider`/`teleport_ride`,`until_full`/`if_group_fits`)、`stop_riding`、`evict_riders`、`summon_rider`、`summon_ride`(`no_ride_change`/`reassign_rides`/`skip_riders`)。座位数:船 2、骑乘的骆驼 2、快乐恶魂 4、其余按 1 个(行为包的 `minecraft:rideable` 才是准的);玩家、拴绳结、闪电束和浮漂不能被骑。骑乘者不会跟着坐骑移动,生成事件不模拟。
 - **`/event entity`**:检查语法并匹配目标后记录下来(实体事件在行为包里,不模拟)。
+- 提高 CI:每次推送和 PR 自动跑类型检查、测试和扩展的冒烟测试;Windows 安装包用 GitHub Actions 构建。
 
 ### 修复
 
