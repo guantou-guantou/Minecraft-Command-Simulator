@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, symbols, tests, toggleComment } from '../vscode/src/service.ts';
+import { chainNames, commandAt, completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, runScript, symbols, tests, toggleComment } from '../vscode/src/service.ts';
 
 const at = (text: string, marker = '|') => ({ text: text.replace(marker, ''), offset: text.indexOf(marker) });
 
@@ -127,4 +127,44 @@ test('highlight tokens: the command after run, the backslash, and no overlaps', 
     const row = t.filter((x) => x.line === line);
     row.slice(1).forEach((x, i) => assert.ok(x.from >= row[i].to));
   }
+});
+
+const RUN = 'A = ent(type=player, pos=(0.5, 4.0, 0.5), name=A)\n/scoreboard objectives add n dummy\nchain one at (0, 0, 0):\n    /execute as @a \\\n        run say hi\nchain two at (0, 5, 0):\n    /say two\n    /nosuchcommand\n';
+
+test('runScript links every line as file:line (physical), and runs the first chain when none is named', () => {
+  assert.deepEqual(runScript(RUN, { file: 'f' }).lines.filter((l) => l.includes('[chat/')), []);
+  const r = runScript(RUN, { file: '/p/s.mcsim', chains: ['one'] });
+  assert.equal(r.ok, true);
+  assert.ok(r.lines.some((l) => l.includes('[chat/say] <A> hi')));
+  assert.ok(r.lines.every((l) => !/\btwo\b/.test(l.replace('/p/s.mcsim', ''))));
+  assert.ok(r.lines.some((l) => /\/p\/s\.mcsim:4: /.test(l)), r.lines.join('\n'));
+});
+
+test('runScript picks chains, reports command errors with their line, and refuses broken scripts', () => {
+  const r = runScript(RUN, { file: 'f', chains: ['two'] });
+  assert.equal(r.ok, false);
+  assert.equal(r.errors, 1);
+  assert.ok(r.lines.some((l) => /\[chat\/error\].*\(f:8\)$/.test(l)), r.lines.join('\n'));
+  assert.equal(runScript(RUN, { file: 'f', all: true }).errors, 1);
+  assert.deepEqual(runScript(RUN, { file: 'f', chains: ['zzz'] }).lines, ['No such chain: zzz']);
+  const broken = runScript('chain a at (0, 0, 0):\n    ???\n', { file: 'f' });
+  assert.equal(broken.ok, false);
+  assert.match(broken.lines[0], /^f:\d+: /);
+});
+
+test('runScript can advance ticks, run only commands, and print the state', () => {
+  const REP = 'chain r at (0, 0, 0):\n    cb(mode=rep, power=always_on)\n    /say tick\n';
+  const says = (n: number) => runScript(REP, { file: 'f', ticks: n, chains: ['r'] }).lines.filter((l) => l.includes('[chat/say]')).length;
+  assert.deepEqual([says(0), says(3)], [1, 3]);
+  const only = runScript(RUN, { file: 'f', noChains: true, commands: ['/say direct'] });
+  assert.deepEqual(only.lines.filter((l) => l.includes('[chat/say]')), ['t0 [chat/say] direct']);
+  assert.match(runScript(RUN, { file: 'f', noChains: true, commands: ['/say x'], state: true }).lines.at(-1)!, /"entities"/);
+});
+
+test('commandAt finds the command on the line, also across a continuation', () => {
+  const text = '/say a\n/execute as @a \\\n    run say b\n# note\n';
+  assert.deepEqual(commandAt(text, 3), { command: '/say a', line: 0 });
+  assert.deepEqual(commandAt(text, text.indexOf('run')), { command: '/execute as @a run say b', line: 1 });
+  assert.equal(commandAt(text, text.indexOf('# note')), null);
+  assert.deepEqual(chainNames(RUN), ['main', 'one', 'two']);
 });

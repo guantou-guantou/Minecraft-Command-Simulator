@@ -5,6 +5,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { parse } from './language/parser.ts';
 import { diagnose, type FullDiagnostic } from './diagnose.ts';
+import { formatEvent } from './eventlog.ts';
 import { Simulation } from './engine/simulation.ts';
 import { snapshot } from './engine/snapshot.ts';
 import type { SimEvent } from './engine/types.ts';
@@ -76,14 +77,7 @@ function readSource(path: string | undefined): { text: string; label: string } {
 
 const eventsOf = (events: SimEvent[]) => events.filter((e) => e.type === 'chat' && e.kind === 'error').length;
 
-function printEvent(e: SimEvent): void {
-  const t = `t${e.tick}`;
-  if (e.type === 'chat') console.log(`${t} [chat/${e.kind}] ${e.sender ? `<${e.sender}> ` : ''}${e.text}`);
-  else if (e.type === 'trace') console.log(`${t}   line ${e.line}${e.branch ? ` [${e.branch}]` : ''}: ${e.message}${e.status ? ` (${e.status})` : ''}`);
-  else if (e.type === 'change') console.log(`${t}   line ${e.line}: ${e.target}: ${e.what}`);
-  else if (e.type === 'screen') console.log(`${t} [screen/${e.slot}] -> ${e.to}: ${e.text}`);
-  else console.log(`${t}   line ${e.line}: particle ${e.id} at (${e.pos.join(', ')})`);
-}
+const printEvent = (e: SimEvent): void => console.log(formatEvent(e));
 
 const printDiagnostics = (label: string, ds: FullDiagnostic[]) =>
   ds.forEach((d) => console.error(`${label}:${d.line}${d.column ? `:${d.column}` : ''}: ${d.message}`));

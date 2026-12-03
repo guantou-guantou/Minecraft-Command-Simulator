@@ -3,7 +3,7 @@ import {
   type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { completions, definition, format, highlightTokens, hover, problems, runAll, signatures, symbols, tests } from './service.ts';
+import { chainNames, completions, definition, format, highlightTokens, hover, problems, runAll, runScript, signatures, symbols, tests, type RunOptions } from './service.ts';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -132,6 +132,8 @@ connection.languages.semanticTokens.on((p) => {
   return builder.build();
 });
 
+connection.onRequest('mcsim/chains', (p: { text: string }) => chainNames(p.text));
+connection.onRequest('mcsim/run', (p: { text: string; options: RunOptions }) => runScript(p.text, p.options));
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
 connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
 

@@ -27,6 +27,10 @@ const tokens = await conn.sendRequest('textDocument/semanticTokens/full', { text
 if (!tokens.data.length || tokens.data.length % 5) fail('no semantic tokens');
 const syms = await conn.sendRequest('textDocument/documentSymbol', { textDocument: { uri } });
 if (syms.length !== 1 || syms[0].name !== 't' || syms[0].range.start.line !== 4) fail('symbols ' + JSON.stringify(syms));
+const ran = await conn.sendRequest('mcsim/run', { text, options: { file: '/smoke.mcsim', noChains: true, commands: ['/say hi'] } });
+if (!ran.ok || !ran.lines.includes('t0 [chat/say] hi')) fail('run ' + JSON.stringify(ran));
+const chains = await conn.sendRequest('mcsim/chains', { text });
+if (!chains.includes('main')) fail('chains ' + JSON.stringify(chains));
 const tests = await conn.sendRequest('mcsim/tests', { text });
 const res = await conn.sendRequest('mcsim/runTests', { text });
 if (tests[0]?.name !== 't' || res[0]?.passed !== true) fail('tests ' + JSON.stringify([tests, res]));

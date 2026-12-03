@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.1.2",
+    "version": "0.2.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -262,6 +262,19 @@
             {
                 "command": "mcsim.toggleComment",
                 "title": "MC Command Simulator: Toggle Comment"
+            },
+            {
+                "command": "mcsim.run",
+                "title": "MC Command Simulator: Run Script",
+                "icon": "$(play)"
+            },
+            {
+                "command": "mcsim.runAllChains",
+                "title": "MC Command Simulator: Run All Chains"
+            },
+            {
+                "command": "mcsim.runCommand",
+                "title": "MC Command Simulator: Run Command on This Line or Selection"
             }
         ],
         "keybindings": [
@@ -275,6 +288,12 @@
                 "key": "ctrl+/",
                 "mac": "cmd+/",
                 "when": "editorTextFocus && editorLangId == mcsim && !editorReadonly"
+            },
+            {
+                "command": "mcsim.run",
+                "key": "ctrl+alt+r",
+                "mac": "cmd+alt+r",
+                "when": "editorTextFocus && editorLangId == mcsim"
             }
         ],
         "semanticTokenTypes": [
@@ -355,7 +374,59 @@
                     ]
                 }
             }
-        ]
+        ],
+        "menus": {
+            "editor/title": [
+                {
+                    "command": "mcsim.run",
+                    "when": "editorLangId == mcsim",
+                    "group": "navigation"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "mcsim.continueLine",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.toggleComment",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.run",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.runAllChains",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.runCommand",
+                    "when": "editorLangId == mcsim"
+                }
+            ]
+        },
+        "configuration": {
+            "title": "MC Command Simulator",
+            "properties": {
+                "mcsim.run.ticks": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "0 runs each chain once (like `mcsim run`). N activates the chains and advances N ticks."
+                },
+                "mcsim.run.clearLog": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Clear the log before every run."
+                },
+                "mcsim.run.showState": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Print the final world state (JSON) after the log."
+                }
+            }
+        }
     },
     "scripts": {
         "build": "node esbuild.mjs",

@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
-import { continueLine, toggleComment } from './service.ts';
+import { commandAt, continueLine, toggleComment, type RunReport } from './service.ts';
 
 let client: LanguageClient | undefined;
 
@@ -22,6 +22,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await client.start();
   context.subscriptions.push({ dispose: () => void client?.stop() });
   registerEditing(context);
+  registerRun(context);
   registerTests(context);
 }
 
@@ -46,6 +47,61 @@ function registerEditing(context: vscode.ExtensionContext): void {
       if (!e) return;
       await editor.edit((b) => b.replace(new vscode.Range(doc.positionAt(e.from), doc.positionAt(e.to)), e.text));
       editor.selection = new vscode.Selection(editor.document.positionAt(e.selStart), editor.document.positionAt(e.selEnd));
+    }),
+  );
+}
+
+function registerRun(context: vscode.ExtensionContext): void {
+  const log = vscode.window.createOutputChannel('MC Command Simulator Log');
+  context.subscriptions.push(log);
+
+  const run = async (editor: vscode.TextEditor, extra: { commands?: string[]; chains?: string[]; all?: boolean; noChains?: boolean }) => {
+    const config = vscode.workspace.getConfiguration('mcsim.run');
+    const doc = editor.document;
+    const text = doc.getText();
+    const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.fileName;
+    const options = { file, ticks: config.get<number>('ticks', 0), state: config.get<boolean>('showState', false), ...extra };
+    const report = (await client!.sendRequest('mcsim/run', { text, options })) as RunReport;
+    if (config.get<boolean>('clearLog', true)) log.clear();
+    log.appendLine(`> ${path.basename(file)}${options.ticks ? `, ${options.ticks} tick(s)` : ''}${extra.commands ? `, ${extra.commands.join(' ; ')}` : ''}`);
+    report.lines.forEach((l) => log.appendLine(l));
+    log.appendLine(report.ok ? '[done]' : `[${report.errors} error(s)]`);
+    log.show(true);
+  };
+
+  const active = () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== 'mcsim') void vscode.window.showInformationMessage('Open an .mcsim file first.');
+    return editor && editor.document.languageId === 'mcsim' ? editor : undefined;
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('mcsim.run', async () => {
+      const editor = active();
+      if (!editor) return;
+      const names = (await client!.sendRequest('mcsim/chains', { text: editor.document.getText() })) as string[];
+      if (names.length <= 1) return run(editor, { all: true });
+      const picked = await vscode.window.showQuickPick(
+        [{ label: 'All chains', all: true, picked: false }, ...names.map((n) => ({ label: n, all: false, picked: false }))],
+        { canPickMany: true, placeHolder: 'Chains to run (none picked: all chains)' },
+      );
+      if (!picked) return;
+      return run(editor, !picked.length || picked.some((p) => p.all) ? { all: true } : { chains: picked.map((p) => p.label) });
+    }),
+    vscode.commands.registerCommand('mcsim.runAllChains', () => {
+      const editor = active();
+      return editor && run(editor, { all: true });
+    }),
+    vscode.commands.registerCommand('mcsim.runCommand', async () => {
+      const editor = active();
+      if (!editor) return;
+      const doc = editor.document;
+      const commands = editor.selection.isEmpty
+        ? [commandAt(doc.getText(), doc.offsetAt(editor.selection.active))?.command]
+        : doc.getText(editor.selection).split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/'));
+      const list = commands.filter((c): c is string => !!c);
+      if (!list.length) return void vscode.window.showInformationMessage('Put the cursor on a /command line, or select command lines.');
+      return run(editor, { commands: list, noChains: true });
     }),
   );
 }

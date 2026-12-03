@@ -9,6 +9,9 @@ import { wrapScript } from '../../src/language/format.ts';
 import { logicalLines } from '../../src/language/lines.ts';
 import { parse } from '../../src/language/parser.ts';
 import { runTests, type TestResult } from '../../src/engine/testrun.ts';
+import { Simulation } from '../../src/engine/simulation.ts';
+import { snapshot } from '../../src/engine/snapshot.ts';
+import { formatEvent } from '../../src/eventlog.ts';
 
 /** Everything here works on plain text and character offsets; server.ts turns them into protocol positions. */
 export interface Span {
@@ -237,4 +240,58 @@ export function highlightTokens(text: string): Token[] {
     }
   });
   return out;
+}
+
+export const chainNames = (text: string): string[] => programOf(text).chains.map((c) => c.name);
+
+/** The command on the logical line at `offset` (a line that starts with a slash), and its 0-based physical line. */
+export function commandAt(text: string, offset: number): { command: string; line: number } | null {
+  const starts = lineStarts(text);
+  let line = starts.length - 1;
+  while (starts[line] > offset) line--;
+  const g = logicalLines(text).find((l) => l.physical <= line && line < l.physical + l.count);
+  const command = g && mapLogical(text, g).text.trim();
+  return g && command?.startsWith('/') ? { command, line: g.physical } : null;
+}
+
+export interface RunOptions {
+  /** The file the script lives in; log lines are written as `file:line` so the Output panel links them. */
+  file: string;
+  chains?: string[];
+  all?: boolean;
+  /** Run no chain at all (only `commands`). */
+  noChains?: boolean;
+  /** 0: run each chain once; N: activate the chains and advance N ticks. */
+  ticks?: number;
+  /** Commands to run (as the console) after the chains. */
+  commands?: string[];
+  state?: boolean;
+}
+
+export interface RunReport {
+  ok: boolean;
+  errors: number;
+  lines: string[];
+}
+
+export function runScript(text: string, o: RunOptions): RunReport {
+  const program = programOf(text);
+  const physical = new Map(logicalLines(text).map((l) => [l.line, l.physical]));
+  const where = (n: number) => `${o.file}:${(physical.get(n) ?? Math.max(0, n - 1)) + 1}`;
+  if (program.diagnostics.length) return { ok: false, errors: program.diagnostics.length, lines: program.diagnostics.map((d) => `${where(d.line)}: ${d.message}`) };
+  const names = o.noChains ? [] : o.all ? program.chains.map((c) => c.name) : o.chains?.length ? o.chains : program.chains.slice(0, 1).map((c) => c.name);
+  const unknown = names.filter((n) => !program.chains.some((c) => c.name === n));
+  if (unknown.length) return { ok: false, errors: 1, lines: [`No such chain: ${unknown.join(', ')}`] };
+  if (!names.length && !o.commands?.length) return { ok: false, errors: 1, lines: ['The script has no chain to run'] };
+  const sim = new Simulation(program);
+  const ticks = o.ticks ?? 0;
+  if (ticks > 0) {
+    for (const n of names) sim.activate(n);
+    sim.advance(ticks);
+  } else for (const n of names) sim.runChain(n);
+  for (const c of o.commands ?? []) sim.runCommand(c, null, [0, 0, 0]);
+  const errors = sim.events.filter((e) => e.type === 'chat' && e.kind === 'error').length;
+  const lines = sim.events.map((e) => formatEvent(e, where));
+  if (o.state) lines.push(JSON.stringify(snapshot(sim), null, 2));
+  return { ok: errors === 0, errors, lines };
 }
