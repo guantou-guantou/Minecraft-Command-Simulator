@@ -190,7 +190,7 @@
         },
         "resource-id": {
             "match": "\\b[a-z_][a-z0-9_]*:[a-z0-9_./]+",
-            "name": "entity.name.tag.resource.mcsim"
+            "name": "meta.resource-id.mcsim"
         },
         "run-command": {
             "match": "\\b(run)(\\s+)(/?)([A-Za-z_]\\w*)",

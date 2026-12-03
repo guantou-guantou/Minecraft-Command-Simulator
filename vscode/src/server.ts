@@ -13,10 +13,10 @@ const KINDS: Record<string, CompletionItemKind> = {
 };
 
 /** Highlight classes of the simulator's editor and the semantic token type each one becomes. */
-const TOKEN_TYPES = ['comment', 'string', 'number', 'variable', 'property', 'function', 'keyword', 'enumMember', 'mcsimCommand', 'mcsimSelector', 'mcsimContinuation'];
+const TOKEN_TYPES = ['mcsimComment', 'mcsimString', 'mcsimNumber', 'mcsimVariable', 'mcsimName', 'mcsimKeyword', 'mcsimConstant', 'mcsimCommand', 'mcsimSelector', 'mcsimContinuation'];
 const TOKEN_OF: Record<string, string> = {
-  'hl-cm': 'comment', 'hl-str': 'string', 'hl-num': 'number', 'hl-var': 'variable', 'hl-prop': 'property', 'hl-fn': 'function', 'hl-kw': 'keyword',
-  'hl-const': 'enumMember', 'hl-cmd': 'mcsimCommand', 'hl-sel': 'mcsimSelector', 'hl-cont': 'mcsimContinuation',
+  'hl-cm': 'mcsimComment', 'hl-str': 'mcsimString', 'hl-num': 'mcsimNumber', 'hl-var': 'mcsimVariable', 'hl-prop': 'mcsimVariable', 'hl-fn': 'mcsimName',
+  'hl-kw': 'mcsimKeyword', 'hl-const': 'mcsimConstant', 'hl-cmd': 'mcsimCommand', 'hl-sel': 'mcsimSelector', 'hl-cont': 'mcsimContinuation',
 };
 const SYMBOL_KINDS = { chain: SymbolKind.Class, function: SymbolKind.Function, test: SymbolKind.Method };
 
@@ -128,7 +128,7 @@ connection.onDefinition((p) => {
 connection.languages.semanticTokens.on((p) => {
   const doc = documents.get(p.textDocument.uri);
   const builder = new SemanticTokensBuilder();
-  if (doc) for (const t of highlightTokens(doc.getText())) builder.push(t.line, t.from, t.to - t.from, TOKEN_TYPES.indexOf(TOKEN_OF[t.cls] ?? 'comment'), 0);
+  if (doc) for (const t of highlightTokens(doc.getText())) builder.push(t.line, t.from, t.to - t.from, TOKEN_TYPES.indexOf(TOKEN_OF[t.cls] ?? 'mcsimComment'), 0);
   return builder.build();
 });
 

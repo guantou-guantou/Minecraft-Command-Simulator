@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -58,6 +58,200 @@
                     "mcsim": false
                 },
                 "editor.semanticHighlighting.enabled": true
+            },
+            "editor.tokenColorCustomizations": {
+                "textMateRules": [
+                    {
+                        "scope": [
+                            "keyword.control.command.mcsim",
+                            "punctuation.definition.command.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#569cd6",
+                            "fontStyle": "bold"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "keyword.control.chain.mcsim",
+                            "keyword.control.gate.mcsim",
+                            "keyword.control.block.mcsim",
+                            "keyword.control.test.mcsim",
+                            "keyword.other.execute.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#c586c0"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "entity.name.function.mcsim",
+                            "entity.name.type.chain.mcsim",
+                            "support.function.declaration.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#dcdcaa"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "variable.language.selector.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#4ec9b0"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "constant.numeric.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#b5cea8"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "string.quoted.double.mcsim",
+                            "constant.character.escape.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#ce9178"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "variable.other.mcsim",
+                            "variable.other.interpolation.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#9cdcfe"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "constant.language.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#4fc1ff"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "comment.line.number-sign.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#6a9955",
+                            "fontStyle": "italic"
+                        }
+                    },
+                    {
+                        "scope": [
+                            "constant.character.escape.line-continuation.mcsim",
+                            "punctuation.separator.continuation.mcsim"
+                        ],
+                        "settings": {
+                            "foreground": "#ff9d3c",
+                            "fontStyle": "bold"
+                        }
+                    }
+                ],
+                "[*Light*]": {
+                    "textMateRules": [
+                        {
+                            "scope": [
+                                "keyword.control.command.mcsim",
+                                "punctuation.definition.command.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#0000ff",
+                                "fontStyle": "bold"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "keyword.control.chain.mcsim",
+                                "keyword.control.gate.mcsim",
+                                "keyword.control.block.mcsim",
+                                "keyword.control.test.mcsim",
+                                "keyword.other.execute.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#af00db"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "entity.name.function.mcsim",
+                                "entity.name.type.chain.mcsim",
+                                "support.function.declaration.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#795e26"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "variable.language.selector.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#267f99"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "constant.numeric.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#098658"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "string.quoted.double.mcsim",
+                                "constant.character.escape.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#a31515"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "variable.other.mcsim",
+                                "variable.other.interpolation.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#001080"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "constant.language.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#0070c1"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "comment.line.number-sign.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#008000",
+                                "fontStyle": "italic"
+                            }
+                        },
+                        {
+                            "scope": [
+                                "constant.character.escape.line-continuation.mcsim",
+                                "punctuation.separator.continuation.mcsim"
+                            ],
+                            "settings": {
+                                "foreground": "#c25a00",
+                                "fontStyle": "bold"
+                            }
+                        }
+                    ]
+                }
             }
         },
         "commands": [
@@ -85,23 +279,43 @@
         ],
         "semanticTokenTypes": [
             {
+                "id": "mcsimComment",
+                "description": "Comment"
+            },
+            {
+                "id": "mcsimString",
+                "description": "String"
+            },
+            {
+                "id": "mcsimNumber",
+                "description": "Number"
+            },
+            {
+                "id": "mcsimVariable",
+                "description": "Variable or property name"
+            },
+            {
+                "id": "mcsimName",
+                "description": "Chain, function or declaration name"
+            },
+            {
+                "id": "mcsimKeyword",
+                "description": "Keyword"
+            },
+            {
+                "id": "mcsimConstant",
+                "description": "Constant"
+            },
+            {
                 "id": "mcsimCommand",
-                "superType": "function",
                 "description": "Command name"
             },
             {
-                "id": "mcsimExecute",
-                "superType": "keyword",
-                "description": "Execute subcommand"
-            },
-            {
                 "id": "mcsimSelector",
-                "superType": "variable",
                 "description": "Target selector"
             },
             {
                 "id": "mcsimContinuation",
-                "superType": "operator",
                 "description": "Backslash that continues a command"
             }
         ],
@@ -109,11 +323,29 @@
             {
                 "language": "mcsim",
                 "scopes": {
+                    "mcsimComment": [
+                        "comment.line.number-sign.mcsim"
+                    ],
+                    "mcsimString": [
+                        "string.quoted.double.mcsim"
+                    ],
+                    "mcsimNumber": [
+                        "constant.numeric.mcsim"
+                    ],
+                    "mcsimVariable": [
+                        "variable.other.mcsim"
+                    ],
+                    "mcsimName": [
+                        "entity.name.function.mcsim"
+                    ],
+                    "mcsimKeyword": [
+                        "keyword.control.chain.mcsim"
+                    ],
+                    "mcsimConstant": [
+                        "constant.language.mcsim"
+                    ],
                     "mcsimCommand": [
                         "keyword.control.command.mcsim"
-                    ],
-                    "mcsimExecute": [
-                        "keyword.other.execute.mcsim"
                     ],
                     "mcsimSelector": [
                         "variable.language.selector.mcsim"
