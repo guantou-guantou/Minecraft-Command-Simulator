@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -26,7 +26,11 @@
                 "extensions": [
                     ".mcsim"
                 ],
-                "configuration": "./language-configuration.json"
+                "configuration": "./language-configuration.json",
+                "icon": {
+                    "light": "./images/file.svg",
+                    "dark": "./images/file.svg"
+                }
             }
         ],
         "grammars": [
@@ -34,6 +38,90 @@
                 "language": "mcsim",
                 "scopeName": "source.mcsim",
                 "path": "./syntaxes/mcsim.tmLanguage.json"
+            }
+        ],
+        "configurationDefaults": {
+            "[mcsim]": {
+                "editor.inlineSuggest.enabled": false,
+                "editor.wordBasedSuggestions": "off",
+                "editor.suggest.showSnippets": false,
+                "editor.quickSuggestions": {
+                    "other": true,
+                    "comments": false,
+                    "strings": true
+                },
+                "editor.autoIndent": "full",
+                "editor.tabSize": 4,
+                "editor.insertSpaces": true,
+                "editor.detectIndentation": false,
+                "github.copilot.enable": {
+                    "mcsim": false
+                },
+                "editor.semanticHighlighting.enabled": true
+            }
+        },
+        "commands": [
+            {
+                "command": "mcsim.continueLine",
+                "title": "MC Command Simulator: Continue Command on Next Line"
+            },
+            {
+                "command": "mcsim.toggleComment",
+                "title": "MC Command Simulator: Toggle Comment"
+            }
+        ],
+        "keybindings": [
+            {
+                "command": "mcsim.continueLine",
+                "key": "shift+enter",
+                "when": "editorTextFocus && editorLangId == mcsim && !editorReadonly && !suggestWidgetVisible"
+            },
+            {
+                "command": "mcsim.toggleComment",
+                "key": "ctrl+/",
+                "mac": "cmd+/",
+                "when": "editorTextFocus && editorLangId == mcsim && !editorReadonly"
+            }
+        ],
+        "semanticTokenTypes": [
+            {
+                "id": "mcsimCommand",
+                "superType": "function",
+                "description": "Command name"
+            },
+            {
+                "id": "mcsimExecute",
+                "superType": "keyword",
+                "description": "Execute subcommand"
+            },
+            {
+                "id": "mcsimSelector",
+                "superType": "variable",
+                "description": "Target selector"
+            },
+            {
+                "id": "mcsimContinuation",
+                "superType": "operator",
+                "description": "Backslash that continues a command"
+            }
+        ],
+        "semanticTokenScopes": [
+            {
+                "language": "mcsim",
+                "scopes": {
+                    "mcsimCommand": [
+                        "keyword.control.command.mcsim"
+                    ],
+                    "mcsimExecute": [
+                        "keyword.other.execute.mcsim"
+                    ],
+                    "mcsimSelector": [
+                        "variable.language.selector.mcsim"
+                    ],
+                    "mcsimContinuation": [
+                        "constant.character.escape.line-continuation.mcsim"
+                    ]
+                }
             }
         ]
     },
@@ -58,5 +146,6 @@
         "type": "git",
         "url": "https://github.com/guantou-guantou/Minecraft-Command-Simulator.git",
         "directory": "vscode"
-    }
+    },
+    "icon": "images/icon.png"
 }

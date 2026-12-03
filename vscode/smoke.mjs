@@ -23,10 +23,14 @@ if (!comp.some((i) => i.label.startsWith('gamemode'))) fail('no gamemode complet
 if (comp[0].textEdit.range.start.character !== 1) fail('wrong completion range');
 const hov = await conn.sendRequest('textDocument/hover', { textDocument: { uri }, position: { line: 2, character: 2 } });
 const sig = await conn.sendRequest('textDocument/signatureHelp', { textDocument: { uri }, position: { line: 2, character: 4 } });
+const tokens = await conn.sendRequest('textDocument/semanticTokens/full', { textDocument: { uri } });
+if (!tokens.data.length || tokens.data.length % 5) fail('no semantic tokens');
+const syms = await conn.sendRequest('textDocument/documentSymbol', { textDocument: { uri } });
+if (syms.length !== 1 || syms[0].name !== 't' || syms[0].range.start.line !== 4) fail('symbols ' + JSON.stringify(syms));
 const tests = await conn.sendRequest('mcsim/tests', { text });
 const res = await conn.sendRequest('mcsim/runTests', { text });
 if (tests[0]?.name !== 't' || res[0]?.passed !== true) fail('tests ' + JSON.stringify([tests, res]));
-console.log('SMOKE OK', JSON.stringify({ diagnostics: d.diagnostics.length, completions: comp.length, hover: !!hov, signature: sig?.signatures?.[0]?.label, tests: tests.length }));
+console.log('SMOKE OK', JSON.stringify({ diagnostics: d.diagnostics.length, completions: comp.length, hover: !!hov, signature: sig?.signatures?.[0]?.label, tests: tests.length, tokens: tokens.data.length / 5, symbols: syms.length }));
 await conn.sendRequest('shutdown');
 conn.sendNotification('exit');
 proc.kill();

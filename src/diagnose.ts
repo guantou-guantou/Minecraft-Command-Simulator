@@ -6,8 +6,7 @@ import { lintProgram } from './engine/lint.ts';
 export type FullDiagnostic = Diagnostic & { column?: number };
 
 /** Every problem the editor would underline: parse errors, declaration checks and command syntax. */
-export function diagnose(text: string): { program: ReturnType<typeof parse>; all: FullDiagnostic[] } {
-  const program = parse(text);
+export function diagnose(text: string, program: ReturnType<typeof parse> = parse(text)): { program: ReturnType<typeof parse>; all: FullDiagnostic[] } {
   const all = [...program.diagnostics, ...lintProgram(program), ...lintCommands(text)]
     .sort((a, b) => a.line - b.line)
     .map((d) => ({ ...d, ...(d.span ? { column: d.span.from - (text.lastIndexOf('\n', d.span.from - 1) + 1) + 1 } : {}) }));

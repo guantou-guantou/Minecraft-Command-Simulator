@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
+import { continueLine, toggleComment } from './service.ts';
 
 let client: LanguageClient | undefined;
 
@@ -20,11 +21,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   await client.start();
   context.subscriptions.push({ dispose: () => void client?.stop() });
+  registerEditing(context);
   registerTests(context);
 }
 
 export async function deactivate(): Promise<void> {
   await client?.stop();
+}
+
+function registerEditing(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.commands.registerTextEditorCommand('mcsim.continueLine', async (editor) => {
+      const doc = editor.document;
+      const unit = editor.options.insertSpaces === false ? '\t' : ' '.repeat(Number(editor.options.tabSize) || 4);
+      const start = doc.offsetAt(editor.selection.start);
+      const e = continueLine(doc.getText(), start, unit);
+      await editor.edit((b) => b.replace(editor.selection, e.text));
+      const caret = editor.document.positionAt(e.selStart);
+      editor.selection = new vscode.Selection(caret, caret);
+    }),
+    vscode.commands.registerTextEditorCommand('mcsim.toggleComment', async (editor) => {
+      const doc = editor.document;
+      const e = toggleComment(doc.getText(), doc.offsetAt(editor.selection.start), doc.offsetAt(editor.selection.end));
+      if (!e) return;
+      await editor.edit((b) => b.replace(new vscode.Range(doc.positionAt(e.from), doc.positionAt(e.to)), e.text));
+      editor.selection = new vscode.Selection(editor.document.positionAt(e.selStart), editor.document.positionAt(e.selEnd));
+    }),
+  );
 }
 
 const textOf = async (uri: vscode.Uri) => (await vscode.workspace.openTextDocument(uri)).getText();
@@ -33,6 +56,7 @@ function registerTests(context: vscode.ExtensionContext): void {
   const controller = vscode.tests.createTestController('mcsim', 'MC Command Simulator');
   context.subscriptions.push(controller);
 
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
   const discover = async (uri: vscode.Uri): Promise<void> => {
     if (uri.scheme !== 'file' && uri.scheme !== 'untitled') return;
     const found = (await client!.sendRequest('mcsim/tests', { text: await textOf(uri) })) as TestItemInfo[];
@@ -57,7 +81,12 @@ function registerTests(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((d) => d.languageId === 'mcsim' && void discover(d.uri)),
-    vscode.workspace.onDidChangeTextDocument((e) => e.document.languageId === 'mcsim' && void discover(e.document.uri)),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document.languageId !== 'mcsim') return;
+      const key = e.document.uri.toString();
+      clearTimeout(pending.get(key));
+      pending.set(key, setTimeout(() => void discover(e.document.uri), 500));
+    }),
     vscode.workspace.onDidDeleteFiles((e) => e.files.forEach((f) => controller.items.delete(f.toString()))),
   );
   vscode.workspace.textDocuments.forEach((d) => d.languageId === 'mcsim' && void discover(d.uri));
@@ -89,8 +118,7 @@ function registerTests(context: vscode.ExtensionContext): void {
           else {
             const messages = r.failures.map((f) => {
               const m = new vscode.TestMessage(f.message);
-              const line = Math.max(0, f.line - 1);
-              m.location = new vscode.Location(uri, new vscode.Position(line, 0));
+              m.location = new vscode.Location(uri, new vscode.Position(f.line, 0));
               return m;
             });
             run.failed(child, messages.length ? messages : [new vscode.TestMessage('failed')]);

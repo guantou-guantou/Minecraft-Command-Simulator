@@ -1,6 +1,10 @@
 import { diagnose } from '../../src/diagnose.ts';
 import { complete, sceneFrom, type Candidate } from '../../src/language/complete.ts';
 import { explainAt, hintAt } from '../../src/language/hint.ts';
+import { mapLogical, spanOf } from '../../src/language/spans.ts';
+import { analyzeDoc, lineSpans } from '../../src/ui/highlight.ts';
+import { toggleComment } from '../../src/ui/editing.ts';
+import type { Program } from '../../src/language/types.ts';
 import { wrapScript } from '../../src/language/format.ts';
 import { logicalLines } from '../../src/language/lines.ts';
 import { parse } from '../../src/language/parser.ts';
@@ -14,6 +18,14 @@ export interface Span {
 
 export interface Problem extends Span {
   message: string;
+}
+
+let parsed: { text: string; program: Program } | null = null;
+
+/** The parse of the last script asked about: completion, symbols and checks of one version of a document share it. */
+export function programOf(text: string): Program {
+  if (parsed?.text !== text) parsed = { text, program: parse(text) };
+  return parsed.program;
 }
 
 const lineStarts = (text: string): number[] => {
@@ -32,7 +44,7 @@ function lineSpan(text: string, starts: number[], index: number): Span {
 export function problems(text: string): Problem[] {
   const starts = lineStarts(text);
   const logical = new Map(logicalLines(text).map((g) => [g.line, g]));
-  return diagnose(text).all.map((d) => {
+  return diagnose(text, programOf(text)).all.map((d) => {
     if (d.span && d.span.to > d.span.from) return { message: d.message, ...d.span };
     const g = logical.get(d.line);
     if (!g) return { message: d.message, from: 0, to: 0 };
@@ -54,7 +66,7 @@ export interface Completions extends Span {
 }
 
 export function completions(text: string, offset: number, structures: string[] = []): Completions {
-  const c = complete(text, offset, sceneFrom(text, parse(text), structures));
+  const c = complete(text, offset, sceneFrom(text, programOf(text), structures));
   return { from: c.from, to: c.to, items: c.items };
 }
 
@@ -66,9 +78,14 @@ export function hover(text: string, offset: number): Hover | null {
   const starts = lineStarts(text);
   let line = starts.length - 1;
   while (starts[line] > offset) line--;
-  const lineText = text.slice(starts[line], starts[line + 1] ?? text.length).replace(/\r?\n$/, '');
-  const info = explainAt(lineText, offset - starts[line], text);
-  return info ? { from: starts[line] + info.from, to: starts[line] + info.to, lines: info.lines } : null;
+  const g = logicalLines(text).find((l) => l.physical <= line && line < l.physical + l.count);
+  if (!g) return null;
+  const m = mapLogical(text, g);
+  let k = m.offsets.length - 1;
+  while (k >= 0 && m.offsets[k] > offset) k--;
+  if (k < 0 || offset - m.offsets[k] > 1) return null;
+  const info = explainAt(m.text, k + (m.offsets[k] === offset ? 0 : 1), text);
+  return info ? { ...spanOf(m, info.from, info.to), lines: info.lines } : null;
 }
 
 export interface Signature {
@@ -106,6 +123,12 @@ export function signatures(text: string, offset: number): Signature[] {
   });
 }
 
+/** The 0-based physical line where logical line `n` (1-based, what the parser and the checks report) starts. */
+export function physicalLine(text: string, n: number): number {
+  const g = logicalLines(text).find((l) => l.line === n);
+  return g ? g.physical : Math.max(0, n - 1);
+}
+
 export interface TestItem {
   name: string;
   /** 0-based physical line of the `test name:` header. */
@@ -113,13 +136,105 @@ export interface TestItem {
 }
 
 export function tests(text: string): TestItem[] {
-  return parse(text).tests.map((t) => ({ name: t.name, line: t.line - 1 }));
+  return programOf(text).tests.map((t) => ({ name: t.name, line: physicalLine(text, t.line) }));
 }
 
+/** Test results with every line number turned into the 0-based line shown in the editor. */
 export function runAll(text: string, only?: string[]): TestResult[] {
-  return runTests(parse(text), undefined, only ? new Set(only) : undefined);
+  const at = new Map(logicalLines(text).map((l) => [l.line, l.physical]));
+  const phys = (n: number) => at.get(n) ?? Math.max(0, n - 1);
+  return runTests(programOf(text), undefined, only ? new Set(only) : undefined).map((r) => ({
+    ...r, line: phys(r.line), failures: r.failures.map((f) => ({ ...f, line: phys(f.line) })),
+  }));
 }
 
 export function format(text: string): string {
   return wrapScript(text);
+}
+
+export interface Symbol {
+  name: string;
+  kind: 'chain' | 'function' | 'test';
+  /** 0-based physical lines of the header and of the last line of the block. */
+  line: number;
+  end: number;
+}
+
+export function symbols(text: string): Symbol[] {
+  const lines = text.split('\n');
+  const endOf = (from: number) => {
+    let end = from;
+    for (let i = from + 1; i < lines.length; i++) {
+      const l = lines[i].replace(/\r$/, '');
+      if (l.trim() === '' || /^\s*#/.test(l)) continue;
+      if (!/^\s/.test(l)) break;
+      end = i;
+    }
+    return end;
+  };
+  const p = programOf(text);
+  const raw: Omit<Symbol, 'end'>[] = [
+    ...p.chains.filter((c) => c.line > 0).map((c) => ({ name: c.name, kind: 'chain' as const, line: physicalLine(text, c.line) })),
+    ...p.functions.map((f) => ({ name: f.name, kind: 'function' as const, line: physicalLine(text, f.line) })),
+    ...p.tests.map((t) => ({ name: t.name, kind: 'test' as const, line: physicalLine(text, t.line) })),
+  ];
+  return raw.sort((a, b) => a.line - b.line).map((s) => ({ ...s, end: endOf(s.line) }));
+}
+
+/** Where the function or chain named at `offset` is declared (`/function name`, `run|activate|deactivate name` in a test). */
+export function definition(text: string, offset: number): Symbol | null {
+  const starts = lineStarts(text);
+  let line = starts.length - 1;
+  while (starts[line] > offset) line--;
+  const raw = text.slice(starts[line], starts[line + 1] ?? text.length).replace(/\r?\n$/, '');
+  const col = offset - starts[line];
+  const m = /^(\s*\/function\s+)([\w:.-]+)/.exec(raw) ?? /^(\s+(?:run|activate|deactivate)\s+)([\w:.-]+)/.exec(raw);
+  if (!m || col < m[1].length || col > m[1].length + m[2].length) return null;
+  const kind = m[1].includes('function') ? 'function' : 'chain';
+  return symbols(text).find((s) => s.kind === kind && s.name === m[2]) ?? null;
+}
+
+export interface LineEdit {
+  from: number;
+  to: number;
+  text: string;
+  selStart: number;
+  selEnd: number;
+}
+
+/** What Shift+Enter inserts at `offset`: ` \`, a new line, and the indentation (one more unit unless the line is already a continuation). */
+export function continueLine(text: string, offset: number, unit = '    '): LineEdit {
+  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+  const before = text.slice(lineStart, offset);
+  const prevStart = text.lastIndexOf('\n', lineStart - 2) + 1;
+  const prev = lineStart > 0 ? text.slice(prevStart, lineStart - 1) : '';
+  const continued = /\\\s*$/.test(prev.replace(/\r$/, '').replace(/(^|\s)#.*$/, ''));
+  const indent = /^[ \t]*/.exec(before)![0];
+  const insert = `${before.endsWith(' ') ? '\\' : ' \\'}\n${indent}${continued ? '' : unit}`;
+  return { from: offset, to: offset, text: insert, selStart: offset + insert.length, selEnd: offset + insert.length };
+}
+
+export { toggleComment };
+
+export interface Token {
+  line: number;
+  from: number;
+  to: number;
+  cls: string;
+}
+
+/** Highlight spans for every physical line, with columns inside the line. The same rules as the simulator's editor. */
+export function highlightTokens(text: string): Token[] {
+  const info = analyzeDoc(text);
+  const out: Token[] = [];
+  text.split('\n').forEach((raw, line) => {
+    const l = raw.replace(/\r$/, '');
+    let end = 0;
+    for (const s of lineSpans(l, info[line])) {
+      if (s.from < end) continue;
+      out.push({ line, from: s.from, to: s.to, cls: s.cls });
+      end = s.to;
+    }
+  });
+  return out;
 }

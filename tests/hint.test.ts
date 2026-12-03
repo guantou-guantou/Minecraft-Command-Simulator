@@ -59,3 +59,14 @@ test('explainAt: command usage, argument meaning, keys, variables', () => {
   const whole = 'pos1 = (1, 2, 3)\n' + decl;
   assert.deepEqual(explainAt(decl, 24, whole)!.lines, ['pos1 = (1, 2, 3)']);
 });
+test('after execute ... run the hint and the explanation are those of the inner command', () => {
+  const line = '/execute as @a run gamemode creative @a';
+  assert.deepEqual(explainAt(line, line.indexOf('gamemode') + 2, '')!.lines.slice(0, 2), ['/gamemode', '/gamemode <mode> [<player>]']);
+  assert.match(explainAt(line, line.indexOf('creative') + 2, '')!.lines.join('\n'), /<mode>/);
+  assert.match(explainAt(line, line.indexOf('run') + 1, '')!.lines[0], /argument of \/execute/);
+  const typed = hintAt('/execute as @a run gamemode ', '/execute as @a run gamemode '.length)!;
+  assert.equal(typed.kind, 'command');
+  if (typed.kind === 'command') assert.match(sigText(typed.hint.sigs[0].sig), /^\/gamemode <mode>/);
+  const nested = '/execute as @a run execute at @s run kill @s';
+  assert.equal(explainAt(nested, nested.indexOf('kill') + 1, '')!.lines[0], '/kill');
+});

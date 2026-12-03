@@ -21,6 +21,8 @@ export interface LineInfo {
   number: number;
   /** Logical line number this physical line belongs to. */
   logical: number;
+  /** The logical line is an /execute command (the word after its `run` is a command name). */
+  execute: boolean;
 }
 
 const EXEC_WORDS = new Set([
@@ -72,12 +74,12 @@ export function analyzeDoc(doc: string): LineInfo[] {
     let open = false;
     for (let k = 0; k < g.count; k++) {
       const i = g.physical + k;
-      out[i] = { kind, continued: k > 0, inString: open, molang, number: k === 0 ? g.line : 0, logical: g.line };
+      out[i] = { kind, continued: k > 0, inString: open, molang, number: k === 0 ? g.line : 0, logical: g.line, execute: /^\s*\/execute\b/.test(g.text) };
       const quotes = (stripComment(lines[i] ?? '').match(/"/g) ?? []).length % 2;
       open = (open ? 1 : 0) + quotes === 1;
     }
   }
-  for (let i = 0; i < out.length; i++) out[i] ??= { kind: 'other', continued: false, inString: false, molang: false, number: 0, logical: 0 };
+  for (let i = 0; i < out.length; i++) out[i] ??= { kind: 'other', continued: false, inString: false, molang: false, number: 0, logical: 0, execute: false };
   return out;
 }
 
@@ -93,6 +95,8 @@ function codeSpans(code: string, info: LineInfo, out: Span[]): void {
   const { kind, continued, molang } = info;
   let wordIdx = continued ? 1 : 0;
   let seenSlash = continued;
+  let inExec = info.execute;
+  let runNext = false;
   const add = (from: number, to: number, cls: string | null) => cls && out.push({ from, to, cls });
   const string = (from: number, text: string, opening: boolean) => {
     if (!molang) return add(from, from + text.length, 'hl-str');
@@ -118,7 +122,17 @@ function codeSpans(code: string, info: LineInfo, out: Span[]): void {
       const idx = wordIdx++;
       const next = code.slice(at + text.length);
       let cls: string | null = null;
-      if (kind === 'cmd') cls = idx === 0 ? 'hl-cmd' : EXEC_WORDS.has(text) ? 'hl-kw' : null;
+      if (kind === 'cmd') {
+        if (runNext) {
+          cls = 'hl-cmd';
+          runNext = false;
+          inExec = text === 'execute';
+        } else if (idx === 0) cls = 'hl-cmd';
+        else if (EXEC_WORDS.has(text)) {
+          cls = 'hl-kw';
+          runNext = text === 'run' && inExec;
+        }
+      }
       else if (kind === 'chain') {
         if (idx === 0 || text === 'at') cls = 'hl-kw';
         else if (idx === 1) cls = 'hl-fn';
@@ -138,6 +152,7 @@ function codeSpans(code: string, info: LineInfo, out: Span[]): void {
       }
       add(at, at + text.length, cls);
     } else if (m[5]) add(at, at + text.length, 'hl-num');
+    else if (m[0] === '/' && kind === 'cmd' && runNext) add(at, at + 1, 'hl-cmd');
     else if (m[0] === '/' && kind === 'cmd' && !seenSlash) {
       seenSlash = true;
       add(at, at + 1, 'hl-cmd');

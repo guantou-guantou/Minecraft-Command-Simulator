@@ -8,9 +8,11 @@
         { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }
     ],
     "surroundingPairs": [["(", ")"], ["[", "]"], ["{", "}"], ["\"", "\""]],
-    "indentationRules": {
-        "increaseIndentPattern": "^\\s*(chain\\s.*|(if|run)\\s*:|while\\s.*:|(test|function)\\s+\\S+\\s*:)\\s*(#.*)?$",
-        "decreaseIndentPattern": "^$"
-    },
+    "onEnterRules": [
+        {
+            "beforeText": "^(?:[^#\"]|\"[^\"]*\")*:\\s*(?:#.*)?$",
+            "action": { "indent": "indent" }
+        }
+    ],
     "wordPattern": "[A-Za-z_][\\w:.]*|-?\\d+(\\.\\d+)?"
 }

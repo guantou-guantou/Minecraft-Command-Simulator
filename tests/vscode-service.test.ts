@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completions, format, hover, problems, runAll, signatures, tests } from '../vscode/src/service.ts';
+import { completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, symbols, tests, toggleComment } from '../vscode/src/service.ts';
 
 const at = (text: string, marker = '|') => ({ text: text.replace(marker, ''), offset: text.indexOf(marker) });
 
@@ -72,4 +72,59 @@ test('format wraps a long execute command and leaves short lines alone', () => {
   assert.equal(format('/say hi\n'), '/say hi\n');
   const long = `/execute as @a at @s positioned ~ ~1 ~ if entity @e[type=zombie,r=10] unless entity @e[type=creeper,r=10] run say ${'x'.repeat(40)}\n`;
   assert.match(format(long), /\\\n/);
+});
+
+const CONT = 'A = ent(type=player, pos=(0.5, 4.0, 0.5), name=A)\n/execute as @a \\\n    run say hi\n\nfunction f:\n    /say y\n\nchain c at (0, 0, 0):\n    /say x\n\ntest t1:\n    expect entity @a count == 1\n    expect entity @a count == 2\n';
+
+test('hover works on the continuation line of a command', () => {
+  const text = '/execute as @a \\\n    run gamemode creative @a\n';
+  const h = hover(text, text.indexOf('gamemode') + 2)!;
+  assert.equal(text.slice(h.from, h.to), 'gamemode');
+  assert.equal(h.lines[0], '/gamemode');
+  const arg = hover(text, text.indexOf('creative') + 1)!;
+  assert.equal(text.slice(arg.from, arg.to), 'creative');
+  assert.equal(hover(text, text.indexOf('run') - 2), null);
+});
+
+test('block and test lines are the lines shown in the editor, also after a continued command', () => {
+  assert.deepEqual(tests(CONT), [{ name: 't1', line: 10 }]);
+  const r = runAll(CONT)[0];
+  assert.deepEqual(r.failures.map((f) => f.line), [12]);
+  assert.equal(r.line, 10);
+  assert.deepEqual(symbols(CONT).map((s) => [s.kind, s.name, s.line, s.end]), [['function', 'f', 4, 5], ['chain', 'c', 7, 8], ['test', 't1', 10, 12]]);
+});
+
+test('definition jumps from /function and test run to the declaration', () => {
+  const text = 'function f:\n    /say y\n\nchain c at (0, 0, 0):\n    /say x\n\n/function f\ntest t:\n    activate c\n';
+  assert.equal(definition(text, text.indexOf('/function f\ntest') + 11)?.line, 0);
+  assert.equal(definition(text, text.indexOf('activate c') + 10)?.line, 3);
+  assert.equal(definition(text, 2), null);
+});
+
+test('continueLine adds a backslash and indents once, then keeps the indent', () => {
+  const first = continueLine('/execute as @a', 14);
+  assert.equal(first.text, ' \\\n    ');
+  const text = '/execute as @a \\\n    run say';
+  const second = continueLine(text, text.length);
+  assert.equal(second.text, ' \\\n    ');
+  const spaced = continueLine('/say a ', 7);
+  assert.equal(spaced.text, '\\\n    ');
+});
+
+test('toggleComment comments a whole continued command', () => {
+  const text = '/execute as @a \\\n    run say hi\n/say b\n';
+  const e = toggleComment(text, 2, 2)!;
+  assert.equal(e.text, '# /execute as @a \\\n#     run say hi');
+});
+
+test('highlight tokens: the command after run, the backslash, and no overlaps', () => {
+  const text = '/execute positioned 0 0 0 \\\n    run particle minecraft:basic_flame ~ ~ ~\n';
+  const t = highlightTokens(text);
+  const of = (line: number, word: string) => t.find((x) => x.line === line && text.split('\n')[line].slice(x.from, x.to) === word)?.cls;
+  assert.equal(of(1, 'particle'), 'hl-cmd');
+  assert.equal(of(0, '\\'), 'hl-cont');
+  for (const line of [0, 1]) {
+    const row = t.filter((x) => x.line === line);
+    row.slice(1).forEach((x, i) => assert.ok(x.from >= row[i].to));
+  }
 });

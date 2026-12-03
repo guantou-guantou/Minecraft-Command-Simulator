@@ -71,12 +71,25 @@ export function align(sig: Sig, words: string[]): number {
   return ti >= words.length ? sig.length : -1;
 }
 
+/** Where the innermost command of `execute ... run <command>` starts in `words` (0 when there is no command after a `run` yet). */
+export function innerStart(words: string[]): number {
+  let base = 0;
+  while (words[base]?.replace(/^\//, '') === 'execute') {
+    const run = words.indexOf('run', base + 1);
+    if (run < 0 || run + 1 >= words.length) break;
+    base = run + 1;
+  }
+  return base;
+}
+
 export interface CommandHint {
   sigs: { sig: Sig; active: number }[];
 }
 
 /** Signatures that still fit the words typed so far (words[0] is the command name). */
 export function commandHint(words: string[]): CommandHint | null {
+  const base = innerStart(words);
+  if (base) words = [words[base].replace(/^\//, ''), ...words.slice(base + 1)];
   if (!words.length || !grammarOf(words[0])) return null;
   const fit = signatures(words[0])
     .map((sig) => ({ sig, active: align(sig, words) }))
@@ -177,6 +190,17 @@ export function explainAt(line: string, col: number, whole: string): { from: num
     const toks = splitTop(body, (c) => /\s/.test(c));
     const i = toks.findIndex((t) => col >= lead + 1 + t.start && col <= lead + 1 + t.start + t.text.length);
     if (i < 0) return null;
+    const base = innerStart(toks.map((x) => x.text));
+    if (base && i >= base) {
+      let at = toks[base].start;
+      let text = body.slice(at);
+      if (text.startsWith('/')) {
+        at++;
+        text = text.slice(1);
+      }
+      const inner = explainAt(`/${text}`, col - lead - at, whole);
+      if (inner) return { from: inner.from + lead + at, to: inner.to + lead + at, lines: inner.lines };
+    }
     const t = toks[i];
     const from = lead + 1 + t.start;
     const name = toks[0].text;

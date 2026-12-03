@@ -1,9 +1,9 @@
 import {
-  CompletionItemKind, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, TextDocuments, TextDocumentSyncKind,
-  type CompletionItem, type InitializeResult,
+  CompletionItemKind, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, SemanticTokensBuilder, SymbolKind, TextDocuments, TextDocumentSyncKind,
+  type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { completions, format, hover, problems, runAll, signatures, tests } from './service.ts';
+import { completions, definition, format, highlightTokens, hover, problems, runAll, signatures, symbols, tests } from './service.ts';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -12,6 +12,14 @@ const KINDS: Record<string, CompletionItemKind> = {
   variable: CompletionItemKind.Variable, param: CompletionItemKind.Property,
 };
 
+/** Highlight classes of the simulator's editor and the semantic token type each one becomes. */
+const TOKEN_TYPES = ['comment', 'string', 'number', 'variable', 'property', 'function', 'keyword', 'enumMember', 'mcsimCommand', 'mcsimSelector', 'mcsimContinuation'];
+const TOKEN_OF: Record<string, string> = {
+  'hl-cm': 'comment', 'hl-str': 'string', 'hl-num': 'number', 'hl-var': 'variable', 'hl-prop': 'property', 'hl-fn': 'function', 'hl-kw': 'keyword',
+  'hl-const': 'enumMember', 'hl-cmd': 'mcsimCommand', 'hl-sel': 'mcsimSelector', 'hl-cont': 'mcsimContinuation',
+};
+const SYMBOL_KINDS = { chain: SymbolKind.Class, function: SymbolKind.Function, test: SymbolKind.Method };
+
 connection.onInitialize((): InitializeResult => ({
   capabilities: {
     textDocumentSync: TextDocumentSyncKind.Incremental,
@@ -19,6 +27,9 @@ connection.onInitialize((): InitializeResult => ({
     hoverProvider: true,
     signatureHelpProvider: { triggerCharacters: [' ', '(', ','], retriggerCharacters: [' ', ','] },
     documentFormattingProvider: true,
+    documentSymbolProvider: true,
+    definitionProvider: true,
+    semanticTokensProvider: { legend: { tokenTypes: TOKEN_TYPES, tokenModifiers: [] }, full: true },
   },
 }));
 
@@ -91,6 +102,34 @@ connection.onDocumentFormatting((p) => {
   const text = doc.getText();
   const out = format(text);
   return out === text ? [] : [{ range: { start: doc.positionAt(0), end: doc.positionAt(text.length) }, newText: out }];
+});
+
+connection.onDocumentSymbol((p): DocumentSymbol[] => {
+  const doc = documents.get(p.textDocument.uri);
+  if (!doc) return [];
+  const lines = doc.getText().split('\n');
+  return symbols(doc.getText()).map((s) => ({
+    name: s.name,
+    detail: s.kind,
+    kind: SYMBOL_KINDS[s.kind],
+    range: { start: { line: s.line, character: 0 }, end: { line: s.end, character: (lines[s.end] ?? '').replace(/\r$/, '').length } },
+    selectionRange: { start: { line: s.line, character: 0 }, end: { line: s.line, character: (lines[s.line] ?? '').replace(/\r$/, '').length } },
+  }));
+});
+
+connection.onDefinition((p) => {
+  const doc = documents.get(p.textDocument.uri);
+  const d = doc && definition(doc.getText(), doc.offsetAt(p.position));
+  if (!doc || !d) return null;
+  const line = doc.getText().split('\n')[d.line] ?? '';
+  return { uri: doc.uri, range: { start: { line: d.line, character: 0 }, end: { line: d.line, character: line.replace(/\r$/, '').length } } };
+});
+
+connection.languages.semanticTokens.on((p) => {
+  const doc = documents.get(p.textDocument.uri);
+  const builder = new SemanticTokensBuilder();
+  if (doc) for (const t of highlightTokens(doc.getText())) builder.push(t.line, t.from, t.to - t.from, TOKEN_TYPES.indexOf(TOKEN_OF[t.cls] ?? 'comment'), 0);
+  return builder.build();
 });
 
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
