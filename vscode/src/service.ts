@@ -12,6 +12,7 @@ import { runTests, type TestResult } from '../../src/engine/testrun.ts';
 import { Simulation } from '../../src/engine/simulation.ts';
 import { snapshot } from '../../src/engine/snapshot.ts';
 import { formatEvent } from '../../src/eventlog.ts';
+import { exportAllCommands, exportAllManifest, exportFunctionFiles, functionWarning } from '../../src/export.ts';
 
 /** Everything here works on plain text and character offsets; server.ts turns them into protocol positions. */
 export interface Span {
@@ -294,4 +295,37 @@ export function runScript(text: string, o: RunOptions): RunReport {
   const lines = sim.events.map((e) => formatEvent(e, where));
   if (o.state) lines.push(JSON.stringify(snapshot(sim), null, 2));
   return { ok: errors === 0, errors, lines };
+}
+
+export interface ExportOptions {
+  format: 'commands' | 'manifest' | 'functions';
+  chains?: string[];
+  all?: boolean;
+}
+
+export interface ExportResult {
+  ok: boolean;
+  /** `commands` and `manifest`: the whole text. */
+  text?: string;
+  /** `functions`: one file per function, with its path inside the chosen folder. */
+  files?: { path: string; content: string }[];
+  warning?: string;
+  error?: string;
+}
+
+/** The same exports as `mcsim export`, so the files are identical. */
+export function exportScript(text: string, o: ExportOptions): ExportResult {
+  const program = programOf(text);
+  if (program.diagnostics.length) return { ok: false, error: `The script has ${program.diagnostics.length} error(s); fix them first (see Problems).` };
+  if (o.format === 'functions') {
+    if (!program.functions.length) return { ok: false, error: 'The script defines no functions.' };
+    return { ok: true, files: exportFunctionFiles(program) };
+  }
+  const names = o.all || !o.chains?.length ? program.chains.map((c) => c.name) : o.chains;
+  const chains = names.map((n) => program.chains.find((c) => c.name === n));
+  if (!chains.length || chains.some((c) => !c)) return { ok: false, error: `No such chain: ${names.filter((n) => !program.chains.some((c) => c.name === n)).join(', ') || '(none)'}` };
+  const picked = chains.filter((c): c is NonNullable<typeof c> => !!c);
+  const warn = functionWarning(program, picked.flatMap((c) => c.nodes.map((n) => n.command)));
+  const warning = warn.defined.length ? `The script defines ${warn.defined.length} function(s) (${warn.defined.join(', ')}); the exported commands do not contain them. Export them with "Export Functions".` : undefined;
+  return { ok: true, text: o.format === 'commands' ? exportAllCommands(picked) : exportAllManifest(picked), warning };
 }

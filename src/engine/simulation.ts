@@ -348,6 +348,24 @@ export class Simulation {
     return (this.lastStep = this.runJob(job));
   }
 
+  /**
+   * The command block step() would run next in the current tick, without running it; null when the tick has no block left (step()
+   * would end the tick). Starts the tick when none is under way, like step().
+   */
+  nextStep(): { tick: number; line: number; chain: string | null; index: number; pos: Vec3 | null; command: string } | null {
+    if (!this.inTick) this.beginTick();
+    const job = this.queue.find((j) => j.tick <= this.tick);
+    if (!job) return null;
+    if ('pos' in job) {
+      const data = this.blockAt(job.pos);
+      const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
+      const d = this.declared.get(key(job.pos));
+      return { tick: this.tick, line: cb?.line ?? 0, chain: d?.chain ?? null, index: d?.index ?? -1, pos: job.pos, command: cb?.command ?? '' };
+    }
+    const n = job.chain.nodes[job.idx];
+    return { tick: this.tick, line: n.line, chain: job.chain.name, index: job.idx, pos: null, command: n.command };
+  }
+
   /** True while a tick is half done (after step() ran some of its blocks). */
   get midTick(): boolean {
     return this.inTick;

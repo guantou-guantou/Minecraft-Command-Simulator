@@ -38,3 +38,53 @@ console.log('SMOKE OK', JSON.stringify({ diagnostics: d.diagnostics.length, comp
 await conn.sendRequest('shutdown');
 conn.sendNotification('exit');
 proc.kill();
+
+// the debug adapter, over stdio
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const dir = mkdtempSync(join(tmpdir(), 'mcsim-'));
+const script = join(dir, 'd.mcsim');
+writeFileSync(script, 'chain a at (0, 0, 0):\n    /say one\n    /say two\n');
+const dbg = spawn(process.execPath, [fileURLToPath(new URL('./dist/debug.cjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'inherit'] });
+let buf = Buffer.alloc(0);
+const inbox = [];
+dbg.stdout.on('data', (c) => {
+  buf = Buffer.concat([buf, c]);
+  for (;;) {
+    const end = buf.indexOf('\r\n\r\n');
+    if (end < 0) return;
+    const len = Number(/Content-Length: (\d+)/i.exec(buf.subarray(0, end).toString())[1]);
+    if (buf.length < end + 4 + len) return;
+    inbox.push(JSON.parse(buf.subarray(end + 4, end + 4 + len).toString()));
+    buf = buf.subarray(end + 4 + len);
+  }
+});
+let seq = 1;
+const dap = (command, args = {}) => {
+  const body = JSON.stringify({ seq: seq++, type: 'request', command, arguments: args });
+  dbg.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+};
+const until = async (test, what) => {
+  for (let i = 0; i < 100; i++) {
+    const hit = inbox.find(test);
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  fail('debug adapter: no ' + what + ' ' + JSON.stringify(inbox));
+};
+dap('initialize');
+await until((m) => m.event === 'initialized', 'initialized event');
+dap('launch', { program: script });
+dap('setBreakpoints', { source: { path: script }, breakpoints: [{ line: 3 }] });
+dap('configurationDone');
+const stopped = await until((m) => m.event === 'stopped', 'stopped event');
+if (stopped.body.reason !== 'breakpoint') fail('debug stop reason ' + stopped.body.reason);
+dap('stackTrace', { threadId: 1 });
+const trace = await until((m) => m.command === 'stackTrace', 'stack trace');
+if (trace.body.stackFrames[0].line !== 3) fail('debug frame ' + JSON.stringify(trace.body));
+dap('continue', { threadId: 1 });
+await until((m) => m.event === 'terminated', 'terminated event');
+dap('disconnect');
+await until((m) => m.command === 'disconnect', 'disconnect response');
+console.log('SMOKE DEBUG OK');

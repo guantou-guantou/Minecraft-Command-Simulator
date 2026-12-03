@@ -3,7 +3,8 @@ import {
   type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { chainNames, completions, definition, format, highlightTokens, hover, problems, runAll, runScript, signatures, symbols, tests, type RunOptions } from './service.ts';
+import { Sessions, type SessionAction, type SessionOptions } from './session.ts';
+import { chainNames, completions, definition, format, highlightTokens, hover, problems, exportScript, runAll, runScript, signatures, symbols, tests, type ExportOptions, type RunOptions } from './service.ts';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -33,6 +34,7 @@ connection.onInitialize((): InitializeResult => ({
   },
 }));
 
+const sessions = new Sessions();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function validate(doc: TextDocument): void {
@@ -54,6 +56,7 @@ documents.onDidChangeContent((e) => {
   timers.set(e.document.uri, setTimeout(() => validate(e.document), 250));
 });
 documents.onDidClose((e) => {
+  sessions.drop(e.document.uri);
   clearTimeout(timers.get(e.document.uri));
   timers.delete(e.document.uri);
   connection.sendDiagnostics({ uri: e.document.uri, diagnostics: [] });
@@ -134,6 +137,8 @@ connection.languages.semanticTokens.on((p) => {
 
 connection.onRequest('mcsim/chains', (p: { text: string }) => chainNames(p.text));
 connection.onRequest('mcsim/run', (p: { text: string; options: RunOptions }) => runScript(p.text, p.options));
+connection.onRequest('mcsim/session', (p: { uri: string; text: string; action: SessionAction; options: SessionOptions; n?: number }) => sessions.run(p.uri, p.text, p.action, p.options, p.n));
+connection.onRequest('mcsim/export', (p: { text: string; options: ExportOptions }) => exportScript(p.text, p.options));
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
 connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
 

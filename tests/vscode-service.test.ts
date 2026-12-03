@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainNames, commandAt, completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, runScript, symbols, tests, toggleComment } from '../vscode/src/service.ts';
+import { chainNames, commandAt, completions, continueLine, definition, format, highlightTokens, hover, problems, runAll, signatures, exportScript, runScript, symbols, tests, toggleComment } from '../vscode/src/service.ts';
 
 const at = (text: string, marker = '|') => ({ text: text.replace(marker, ''), offset: text.indexOf(marker) });
 
@@ -167,4 +167,27 @@ test('commandAt finds the command on the line, also across a continuation', () =
   assert.deepEqual(commandAt(text, text.indexOf('run')), { command: '/execute as @a run say b', line: 1 });
   assert.equal(commandAt(text, text.indexOf('# note')), null);
   assert.deepEqual(chainNames(RUN), ['main', 'one', 'two']);
+});
+
+const EXP = 'function pack/hi:\n    /say hi\n\nchain a at (0, 0, 0):\n    /say one\n    /function pack/hi\nchain b at (0, 5, 0):\n    /say two\n';
+
+test('exportScript gives the same text as mcsim export, one chain or many', async () => {
+  const { exportAllCommands, exportAllManifest } = await import('../src/export.ts');
+  const { parse } = await import('../src/language/parser.ts');
+  const program = parse(EXP);
+  const a = program.chains.filter((c) => c.name === 'a');
+  const r = exportScript(EXP, { format: 'commands', chains: ['a'] });
+  assert.equal(r.text, exportAllCommands(a));
+  assert.match(r.warning!, /pack\/hi/);
+  const all = exportScript(EXP, { format: 'manifest', all: true });
+  assert.equal(all.text, exportAllManifest(program.chains));
+  assert.equal(exportScript('/say x\n', { format: 'commands' }).warning, undefined);
+});
+
+test('exportScript writes function files, and refuses broken scripts, unknown chains and no functions', () => {
+  const f = exportScript(EXP, { format: 'functions' });
+  assert.deepEqual(f.files, [{ path: 'pack/hi.mcfunction', content: 'say hi\n' }]);
+  assert.equal(exportScript('chain a at (0, 0, 0):\n    /say x\n', { format: 'functions' }).ok, false);
+  assert.match(exportScript(EXP, { format: 'commands', chains: ['zzz'] }).error!, /No such chain: zzz/);
+  assert.equal(exportScript('chain a at (0, 0, 0):\n    ???\n', { format: 'commands' }).ok, false);
 });

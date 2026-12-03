@@ -2,7 +2,8 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
-import { commandAt, continueLine, toggleComment, type RunReport } from './service.ts';
+import { commandAt, continueLine, toggleComment, type ExportResult, type RunReport } from './service.ts';
+import type { SessionAction, SessionReport } from './session.ts';
 
 let client: LanguageClient | undefined;
 
@@ -23,6 +24,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push({ dispose: () => void client?.stop() });
   registerEditing(context);
   registerRun(context);
+  registerExport(context);
+  registerDebug(context);
   registerTests(context);
 }
 
@@ -103,6 +106,162 @@ function registerRun(context: vscode.ExtensionContext): void {
       if (!list.length) return void vscode.window.showInformationMessage('Put the cursor on a /command line, or select command lines.');
       return run(editor, { commands: list, noChains: true });
     }),
+  );
+  registerSession(context, log, active);
+}
+
+function registerSession(context: vscode.ExtensionContext, log: vscode.OutputChannel, active: () => vscode.TextEditor | undefined): void {
+  const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  bar.command = 'mcsim.sessionMenu';
+  bar.tooltip = 'MC Command Simulator: step, advance or reset the simulation';
+  const mark = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') });
+  const chosen = new Map<string, { all?: boolean; chains?: string[] }>();
+  const ticks = new Map<string, string>();
+  context.subscriptions.push(bar, mark);
+
+  const show = () => {
+    const e = vscode.window.activeTextEditor;
+    if (e?.document.languageId !== 'mcsim') return bar.hide();
+    bar.text = `$(debug-step-over) MCSim ${ticks.get(e.document.uri.toString()) ?? 't0'}`;
+    bar.show();
+  };
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(show));
+  show();
+
+  const chains = async (editor: vscode.TextEditor) => {
+    const key = editor.document.uri.toString();
+    if (chosen.has(key)) return chosen.get(key)!;
+    const names = (await client!.sendRequest('mcsim/chains', { text: editor.document.getText() })) as string[];
+    let pick: { all?: boolean; chains?: string[] } = { all: true };
+    if (names.length > 1) {
+      const picked = await vscode.window.showQuickPick(
+        [{ label: 'All chains', all: true }, ...names.map((n) => ({ label: n, all: false }))],
+        { canPickMany: true, placeHolder: 'Chains the simulation starts (none picked: all chains)' },
+      );
+      if (!picked) return undefined;
+      if (picked.length && !picked.some((p) => p.all)) pick = { chains: picked.map((p) => p.label) };
+    }
+    chosen.set(key, pick);
+    return pick;
+  };
+
+  const act = async (action: SessionAction, n = 1) => {
+    const editor = active();
+    if (!editor) return;
+    const doc = editor.document;
+    const pick = action === 'reset' ? {} : await chains(editor);
+    if (!pick) return;
+    const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.fileName;
+    const report = (await client!.sendRequest('mcsim/session', { uri: doc.uri.toString(), text: doc.getText(), action, n, options: { file, ...pick } })) as SessionReport;
+    if (report.reset && action !== 'reset') ticks.delete(doc.uri.toString());
+    ticks.set(doc.uri.toString(), `t${report.tick}${report.midTick ? '+' : ''}`);
+    report.lines.forEach((l) => log.appendLine(l));
+    log.show(true);
+    show();
+    editor.setDecorations(mark, report.step?.line != null ? [new vscode.Range(report.step.line, 0, report.step.line, 0)] : []);
+    if (report.step?.line != null) editor.revealRange(new vscode.Range(report.step.line, 0, report.step.line, 0));
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('mcsim.step', () => act('step')),
+    vscode.commands.registerCommand('mcsim.advance', () => act('advance', 1)),
+    vscode.commands.registerCommand('mcsim.advance20', () => act('advance', 20)),
+    vscode.commands.registerCommand('mcsim.reset', () => {
+      const key = vscode.window.activeTextEditor?.document.uri.toString();
+      if (key) ticks.set(key, 't0');
+      vscode.window.activeTextEditor?.setDecorations(mark, []);
+      return act('reset');
+    }),
+    vscode.commands.registerCommand('mcsim.chooseChains', () => {
+      const key = active()?.document.uri.toString();
+      if (key) chosen.delete(key);
+      return act('reset');
+    }),
+    vscode.commands.registerCommand('mcsim.sessionMenu', async () => {
+      const items = [
+        { label: '$(debug-step-over) Step', command: 'mcsim.step' },
+        { label: '$(play) Advance 1 Tick', command: 'mcsim.advance' },
+        { label: '$(fold-down) Advance 20 Ticks', command: 'mcsim.advance20' },
+        { label: '$(debug-restart) Reset Simulation', command: 'mcsim.reset' },
+        { label: '$(list-selection) Choose Chains...', command: 'mcsim.chooseChains' },
+        { label: '$(debug-alt) Debug Script (breakpoints)', command: 'mcsim.debug' },
+      ];
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: 'MC Command Simulator' });
+      if (pick) await vscode.commands.executeCommand(pick.command);
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document.languageId !== 'mcsim') return;
+      vscode.window.visibleTextEditors.filter((v) => v.document === e.document).forEach((v) => v.setDecorations(mark, []));
+    }),
+  );
+}
+
+function registerDebug(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.debug.registerDebugAdapterDescriptorFactory('mcsim', {
+      createDebugAdapterDescriptor: () => new vscode.DebugAdapterExecutable(process.execPath, [context.asAbsolutePath(path.join('dist', 'debug.cjs'))], { env: { ELECTRON_RUN_AS_NODE: '1' } }),
+    }),
+    vscode.debug.registerDebugConfigurationProvider('mcsim', {
+      resolveDebugConfiguration(_folder, config) {
+        const editor = vscode.window.activeTextEditor;
+        if (!config.type && !config.request && !config.name && editor?.document.languageId === 'mcsim') {
+          Object.assign(config, { type: 'mcsim', request: 'launch', name: 'Debug MC Command Simulator script', program: editor.document.uri.fsPath });
+        }
+        if (!config.program) {
+          void vscode.window.showErrorMessage('Open an .mcsim file to debug it (or set "program" in launch.json).');
+          return undefined;
+        }
+        return config;
+      },
+    }),
+    vscode.commands.registerCommand('mcsim.debug', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || editor.document.languageId !== 'mcsim' || editor.document.uri.scheme !== 'file') {
+        return void vscode.window.showInformationMessage('Open a saved .mcsim file first.');
+      }
+      if (editor.document.isDirty) await editor.document.save();
+      await vscode.debug.startDebugging(undefined, { type: 'mcsim', request: 'launch', name: 'Debug MC Command Simulator script', program: editor.document.uri.fsPath });
+    }),
+  );
+}
+
+function registerExport(context: vscode.ExtensionContext): void {
+  const exportAs = async (format: 'commands' | 'manifest' | 'functions') => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== 'mcsim') return void vscode.window.showInformationMessage('Open an .mcsim file first.');
+    const text = editor.document.getText();
+    let pick: { all?: boolean; chains?: string[] } = { all: true };
+    if (format !== 'functions') {
+      const names = (await client!.sendRequest('mcsim/chains', { text })) as string[];
+      if (names.length > 1) {
+        const picked = await vscode.window.showQuickPick(
+          [{ label: 'All chains', all: true }, ...names.map((n) => ({ label: n, all: false }))],
+          { canPickMany: true, placeHolder: 'Chains to export (none picked: all chains)' },
+        );
+        if (!picked) return;
+        if (picked.length && !picked.some((p) => p.all)) pick = { chains: picked.map((p) => p.label) };
+      }
+    }
+    const result = (await client!.sendRequest('mcsim/export', { text, options: { format, ...pick } })) as ExportResult;
+    if (!result.ok) return void vscode.window.showErrorMessage(result.error ?? 'Export failed.');
+    if (result.warning) void vscode.window.showWarningMessage(result.warning);
+    if (result.files) {
+      const folder = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Export Here' });
+      if (!folder) return;
+      for (const f of result.files) {
+        const target = vscode.Uri.joinPath(folder[0], ...f.path.split('/'));
+        await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(target, '..'));
+        await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(f.content));
+      }
+      return void vscode.window.showInformationMessage(`Wrote ${result.files.length} function file(s) to ${folder[0].fsPath}.`);
+    }
+    const doc = await vscode.workspace.openTextDocument({ content: result.text, language: 'plaintext' });
+    await vscode.window.showTextDocument(doc, { preview: false });
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand('mcsim.exportCommands', () => exportAs('commands')),
+    vscode.commands.registerCommand('mcsim.exportManifest', () => exportAs('manifest')),
+    vscode.commands.registerCommand('mcsim.exportFunctions', () => exportAs('functions')),
   );
 }
 

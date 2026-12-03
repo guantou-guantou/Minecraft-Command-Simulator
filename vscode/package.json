@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -275,6 +275,49 @@
             {
                 "command": "mcsim.runCommand",
                 "title": "MC Command Simulator: Run Command on This Line or Selection"
+            },
+            {
+                "command": "mcsim.step",
+                "title": "MC Command Simulator: Step (One Command Block)",
+                "icon": "$(debug-step-over)"
+            },
+            {
+                "command": "mcsim.advance",
+                "title": "MC Command Simulator: Advance 1 Tick"
+            },
+            {
+                "command": "mcsim.advance20",
+                "title": "MC Command Simulator: Advance 20 Ticks"
+            },
+            {
+                "command": "mcsim.reset",
+                "title": "MC Command Simulator: Reset Simulation",
+                "icon": "$(debug-restart)"
+            },
+            {
+                "command": "mcsim.chooseChains",
+                "title": "MC Command Simulator: Choose Chains for Step and Advance"
+            },
+            {
+                "command": "mcsim.sessionMenu",
+                "title": "MC Command Simulator: Simulation Menu"
+            },
+            {
+                "command": "mcsim.debug",
+                "title": "MC Command Simulator: Debug Script (Breakpoints)",
+                "icon": "$(debug-alt)"
+            },
+            {
+                "command": "mcsim.exportCommands",
+                "title": "MC Command Simulator: Export Commands"
+            },
+            {
+                "command": "mcsim.exportManifest",
+                "title": "MC Command Simulator: Export Block Manifest"
+            },
+            {
+                "command": "mcsim.exportFunctions",
+                "title": "MC Command Simulator: Export Functions (.mcfunction)"
             }
         ],
         "keybindings": [
@@ -380,7 +423,27 @@
                 {
                     "command": "mcsim.run",
                     "when": "editorLangId == mcsim",
-                    "group": "navigation"
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "mcsim.debug",
+                    "when": "editorLangId == mcsim",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "mcsim.step",
+                    "when": "editorLangId == mcsim",
+                    "group": "1_mcsim@1"
+                },
+                {
+                    "command": "mcsim.advance",
+                    "when": "editorLangId == mcsim",
+                    "group": "1_mcsim@2"
+                },
+                {
+                    "command": "mcsim.reset",
+                    "when": "editorLangId == mcsim",
+                    "group": "1_mcsim@3"
                 }
             ],
             "commandPalette": [
@@ -402,6 +465,46 @@
                 },
                 {
                     "command": "mcsim.runCommand",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.step",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.advance",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.advance20",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.reset",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.chooseChains",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.sessionMenu",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.debug",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.exportCommands",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.exportManifest",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.exportFunctions",
                     "when": "editorLangId == mcsim"
                 }
             ]
@@ -426,7 +529,81 @@
                     "description": "Print the final world state (JSON) after the log."
                 }
             }
-        }
+        },
+        "breakpoints": [
+            {
+                "language": "mcsim"
+            }
+        ],
+        "debuggers": [
+            {
+                "type": "mcsim",
+                "label": "MC Command Simulator",
+                "languages": [
+                    "mcsim"
+                ],
+                "configurationAttributes": {
+                    "launch": {
+                        "required": [
+                            "program"
+                        ],
+                        "properties": {
+                            "program": {
+                                "type": "string",
+                                "description": "The .mcsim script to debug.",
+                                "default": "${file}"
+                            },
+                            "chains": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "Chains to start (default: all chains)."
+                            },
+                            "ticks": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "default": 20,
+                                "description": "How many ticks to run before the session ends."
+                            },
+                            "stopOnEntry": {
+                                "type": [
+                                    "boolean",
+                                    "string"
+                                ],
+                                "enum": [
+                                    true,
+                                    false,
+                                    "auto"
+                                ],
+                                "default": "auto",
+                                "description": "Stop before the first command block. auto: only when there is no breakpoint."
+                            }
+                        }
+                    }
+                },
+                "initialConfigurations": [
+                    {
+                        "type": "mcsim",
+                        "request": "launch",
+                        "name": "Debug MC Command Simulator script",
+                        "program": "${file}"
+                    }
+                ],
+                "configurationSnippets": [
+                    {
+                        "label": "MC Command Simulator: Debug the current script",
+                        "description": "Debug the open .mcsim file",
+                        "body": {
+                            "type": "mcsim",
+                            "request": "launch",
+                            "name": "Debug MC Command Simulator script",
+                            "program": "^\"\\${file}\""
+                        }
+                    }
+                ]
+            }
+        ]
     },
     "scripts": {
         "build": "node esbuild.mjs",
