@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
-import { commandAt, continueLine, normalizePick, toggleComment, type ExportResult, type RunReport } from './service.ts';
+import { commandAt, continueLine, normalizePick, toggleComment, type ExportResult } from './service.ts';
 import type { SessionAction, SessionReport } from './session.ts';
 
 let client: LanguageClient | undefined;
@@ -98,7 +98,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push({ dispose: () => void client?.stop() });
   registerEditing(context);
   const chains = new Chains(context.workspaceState);
-  registerRun(context, chains);
+  registerSimulation(context, chains);
   registerExport(context);
   registerDebug(context, chains);
   registerTests(context);
@@ -129,10 +129,10 @@ function registerEditing(context: vscode.ExtensionContext): void {
   );
 }
 
-function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
+function registerSimulation(context: vscode.ExtensionContext, chains: Chains): void {
   const log = vscode.window.createOutputChannel('MC Command Simulator Log', 'mcsim-log');
-  context.subscriptions.push(log);
   context.subscriptions.push(
+    log,
     vscode.languages.registerDocumentLinkProvider({ language: 'mcsim-log' }, {
       provideDocumentLinks(doc) {
         const links: vscode.DocumentLink[] = [];
@@ -152,64 +152,15 @@ function registerRun(context: vscode.ExtensionContext, chains: Chains): void {
     }),
   );
 
-  const run = async (editor: vscode.TextEditor, extra: { commands?: string[]; chains?: string[]; all?: boolean; noChains?: boolean }) => {
-    const config = vscode.workspace.getConfiguration('mcsim.run');
-    const doc = editor.document;
-    const text = doc.getText();
-    const file = logName(doc);
-    const options = { file, ticks: config.get<number>('ticks', 0), state: config.get<boolean>('showState', false), ...extra };
-    const report = (await client!.sendRequest('mcsim/run', { text, options })) as RunReport;
-    if (config.get<boolean>('clearLog', true)) {
-      log.clear();
-      lastLogged = '';
-    }
-    log.appendLine(`> ${[file, ...(options.ticks ? [`${options.ticks} tick(s)`] : []), ...(extra.commands ? [extra.commands.join(' ; ')] : [])].join(' | ')}`);
-    lastLogged = file;
-    report.lines.forEach((l) => log.appendLine(l));
-    log.appendLine(report.ok ? '[done]' : `[${report.errors} error(s)]`);
-    log.show(true);
-  };
-
-  const active = () => {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== 'mcsim') void vscode.window.showInformationMessage('Open an .mcsim file first.');
-    return editor && editor.document.languageId === 'mcsim' ? editor : undefined;
-  };
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('mcsim.run', async () => {
-      const editor = active();
-      return editor && run(editor, await chains.effective(editor));
-    }),
-    vscode.commands.registerCommand('mcsim.runAllChains', () => {
-      const editor = active();
-      return editor && run(editor, { all: true });
-    }),
-    vscode.commands.registerCommand('mcsim.runCommand', async () => {
-      const editor = active();
-      if (!editor) return;
-      const doc = editor.document;
-      const commands = editor.selection.isEmpty
-        ? [commandAt(doc.getText(), doc.offsetAt(editor.selection.active))?.command]
-        : doc.getText(editor.selection).split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/'));
-      const list = commands.filter((c): c is string => !!c);
-      if (!list.length) return void vscode.window.showInformationMessage('Put the cursor on a /command line, or select command lines.');
-      return run(editor, { commands: list, noChains: true });
-    }),
-  );
-  registerSession(context, log, active, chains);
-}
-
-function registerSession(context: vscode.ExtensionContext, log: vscode.OutputChannel, active: () => vscode.TextEditor | undefined, chains: Chains): void {
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   bar.command = 'mcsim.sessionMenu';
-  bar.tooltip = 'MC Command Simulator: step, advance or reset the simulation';
-  const mark = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') });
-  const ticks = new Map<string, string>();
+  bar.tooltip = 'MC Command Simulator: run, step, advance or reset the simulation';
   const chainBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
   chainBar.command = 'mcsim.chooseChains';
   chainBar.tooltip = 'MC Command Simulator: choose the chains Run, Step, Advance and Debug start';
-  context.subscriptions.push(bar, chainBar, mark, chains.onDidChange(() => show()));
+  const mark = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') });
+  const ticks = new Map<string, string>();
+  context.subscriptions.push(bar, chainBar, mark);
 
   const show = () => {
     const e = vscode.window.activeTextEditor;
@@ -222,46 +173,76 @@ function registerSession(context: vscode.ExtensionContext, log: vscode.OutputCha
     bar.show();
     chainBar.show();
   };
-  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(show));
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(show), chains.onDidChange(() => show()));
   show();
 
-  const act = async (action: SessionAction, n = 1) => {
+  const active = () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== 'mcsim') void vscode.window.showInformationMessage('Open an .mcsim file first.');
+    return editor && editor.document.languageId === 'mcsim' ? editor : undefined;
+  };
+
+  /** One action on the document's simulation: the same world for run, activate, advance, step, commands and reset. */
+  const act = async (action: SessionAction, o: { n?: number; commands?: string[]; all?: boolean } = {}) => {
     const editor = active();
     if (!editor) return;
     const doc = editor.document;
-    const pick = action === 'reset' ? {} : await chains.effective(editor);
+    const config = vscode.workspace.getConfiguration('mcsim.run');
+    const key = doc.uri.toString();
     const file = logName(doc);
-    const report = (await client!.sendRequest('mcsim/session', { uri: doc.uri.toString(), text: doc.getText(), action, n, options: { file, ...pick } })) as SessionReport;
-    if (report.reset && action !== 'reset') ticks.delete(doc.uri.toString());
-    ticks.set(doc.uri.toString(), `t${report.tick}${report.midTick ? '+' : ''}`);
-    if (lastLogged !== file) log.appendLine(`> ${file} | session`);
+    const pick = action === 'reset' || action === 'command' ? {} : o.all ? { all: true } : await chains.effective(editor);
+    const n = o.n ?? (action === 'run' ? config.get<number>('ticks', 0) : 1);
+    const options = { file, ...pick, ticks: n, state: config.get<boolean>('showState', false), commands: o.commands };
+    const report = (await client!.sendRequest('mcsim/session', { uri: key, text: doc.getText(), action, n, options })) as SessionReport;
+    const header = [file, ...(action === 'run' && n ? [`${n} tick(s)`] : []), ...(o.commands ? [o.commands.join(' ; ')] : [])].join(' | ');
+    if (action === 'run' && config.get<boolean>('clearLog', true)) {
+      log.clear();
+      lastLogged = '';
+    }
+    if (action === 'run' || action === 'command' || lastLogged !== file) log.appendLine(`> ${header}`);
     lastLogged = file;
     report.lines.forEach((l) => log.appendLine(l));
+    if (action === 'run' || action === 'command') log.appendLine(report.ok ? '[done]' : '[errors]');
     log.show(true);
+    ticks.set(key, `t${report.tick}${report.midTick ? '+' : ''}`);
     show();
-    editor.setDecorations(mark, report.step?.line != null ? [new vscode.Range(report.step.line, 0, report.step.line, 0)] : []);
-    if (report.step?.line != null) editor.revealRange(new vscode.Range(report.step.line, 0, report.step.line, 0));
+    const line = report.step?.line;
+    editor.setDecorations(mark, line != null ? [new vscode.Range(line, 0, line, 0)] : []);
+    if (line != null) editor.revealRange(new vscode.Range(line, 0, line, 0));
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('mcsim.step', () => act('step')),
-    vscode.commands.registerCommand('mcsim.advance', () => act('advance', 1)),
-    vscode.commands.registerCommand('mcsim.advance20', () => act('advance', 20)),
-    vscode.commands.registerCommand('mcsim.reset', () => {
-      const key = vscode.window.activeTextEditor?.document.uri.toString();
-      if (key) ticks.set(key, 't0');
-      vscode.window.activeTextEditor?.setDecorations(mark, []);
-      return act('reset');
+    vscode.commands.registerCommand('mcsim.run', () => act('run')),
+    vscode.commands.registerCommand('mcsim.runAllChains', () => act('run', { all: true })),
+    vscode.commands.registerCommand('mcsim.runCommand', async () => {
+      const editor = active();
+      if (!editor) return;
+      const doc = editor.document;
+      const commands = editor.selection.isEmpty
+        ? [commandAt(doc.getText(), doc.offsetAt(editor.selection.active))?.command]
+        : doc.getText(editor.selection).split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/'));
+      const list = commands.filter((c): c is string => !!c);
+      if (!list.length) return void vscode.window.showInformationMessage('Put the cursor on a /command line, or select command lines.');
+      return act('command', { commands: list });
     }),
+    vscode.commands.registerCommand('mcsim.activate', () => act('activate')),
+    vscode.commands.registerCommand('mcsim.deactivate', () => act('deactivate')),
+    vscode.commands.registerCommand('mcsim.step', () => act('step')),
+    vscode.commands.registerCommand('mcsim.advance', () => act('advance', { n: 1 })),
+    vscode.commands.registerCommand('mcsim.advance20', () => act('advance', { n: 20 })),
+    vscode.commands.registerCommand('mcsim.reset', () => act('reset')),
     vscode.commands.registerCommand('mcsim.chooseChains', async () => {
       const editor = active();
       if (editor && (await chains.choose(editor))) await act('reset');
     }),
     vscode.commands.registerCommand('mcsim.sessionMenu', async () => {
       const items = [
-        { label: '$(debug-step-over) Step', command: 'mcsim.step' },
-        { label: '$(play) Advance 1 Tick', command: 'mcsim.advance' },
+        { label: '$(play) Run', description: 'reset, then run every chosen chain once', command: 'mcsim.run' },
+        { label: '$(debug-continue) Advance 1 Tick', command: 'mcsim.advance' },
         { label: '$(fold-down) Advance 20 Ticks', command: 'mcsim.advance20' },
+        { label: '$(debug-step-over) Step', description: 'one command block', command: 'mcsim.step' },
+        { label: '$(zap) Activate Chains', description: 'send a redstone signal (repeat chains keep running)', command: 'mcsim.activate' },
+        { label: '$(circle-slash) Deactivate Chains', command: 'mcsim.deactivate' },
         { label: '$(debug-restart) Reset Simulation', command: 'mcsim.reset' },
         { label: '$(list-selection) Choose Chains to Run...', command: 'mcsim.chooseChains' },
         { label: '$(debug-alt) Debug Script (breakpoints)', command: 'mcsim.debug' },

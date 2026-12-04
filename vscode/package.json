@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.3.4",
+    "version": "0.4.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -271,7 +271,7 @@
             },
             {
                 "command": "mcsim.run",
-                "title": "MC Command Simulator: Run Script",
+                "title": "MC Command Simulator: Run (Reset, then Run Chains Once)",
                 "icon": "$(play)"
             },
             {
@@ -289,7 +289,8 @@
             },
             {
                 "command": "mcsim.advance",
-                "title": "MC Command Simulator: Advance 1 Tick"
+                "title": "MC Command Simulator: Advance 1 Tick",
+                "icon": "$(debug-continue)"
             },
             {
                 "command": "mcsim.advance20",
@@ -325,6 +326,14 @@
             {
                 "command": "mcsim.exportFunctions",
                 "title": "MC Command Simulator: Export Functions (.mcfunction)"
+            },
+            {
+                "command": "mcsim.activate",
+                "title": "MC Command Simulator: Activate Chains"
+            },
+            {
+                "command": "mcsim.deactivate",
+                "title": "MC Command Simulator: Deactivate Chains"
             }
         ],
         "keybindings": [
@@ -343,6 +352,30 @@
                 "command": "mcsim.run",
                 "key": "ctrl+alt+r",
                 "mac": "cmd+alt+r",
+                "when": "editorTextFocus && editorLangId == mcsim"
+            },
+            {
+                "command": "mcsim.advance",
+                "key": "ctrl+alt+t",
+                "mac": "cmd+alt+t",
+                "when": "editorTextFocus && editorLangId == mcsim"
+            },
+            {
+                "command": "mcsim.advance20",
+                "key": "ctrl+alt+shift+t",
+                "mac": "cmd+alt+shift+t",
+                "when": "editorTextFocus && editorLangId == mcsim"
+            },
+            {
+                "command": "mcsim.step",
+                "key": "ctrl+alt+s",
+                "mac": "cmd+alt+s",
+                "when": "editorTextFocus && editorLangId == mcsim"
+            },
+            {
+                "command": "mcsim.reset",
+                "key": "ctrl+alt+shift+r",
+                "mac": "cmd+alt+shift+r",
                 "when": "editorTextFocus && editorLangId == mcsim"
             }
         ],
@@ -433,29 +466,39 @@
                     "group": "navigation@1"
                 },
                 {
-                    "command": "mcsim.debug",
+                    "command": "mcsim.advance",
                     "when": "editorLangId == mcsim",
                     "group": "navigation@2"
                 },
                 {
                     "command": "mcsim.step",
                     "when": "editorLangId == mcsim",
+                    "group": "navigation@3"
+                },
+                {
+                    "command": "mcsim.debug",
+                    "when": "editorLangId == mcsim",
+                    "group": "navigation@4"
+                },
+                {
+                    "command": "mcsim.reset",
+                    "when": "editorLangId == mcsim",
                     "group": "1_mcsim@1"
                 },
                 {
-                    "command": "mcsim.advance",
+                    "command": "mcsim.activate",
                     "when": "editorLangId == mcsim",
                     "group": "1_mcsim@2"
                 },
                 {
-                    "command": "mcsim.reset",
+                    "command": "mcsim.deactivate",
                     "when": "editorLangId == mcsim",
                     "group": "1_mcsim@3"
                 },
                 {
                     "command": "mcsim.chooseChains",
                     "when": "editorLangId == mcsim",
-                    "group": "1_mcsim@0"
+                    "group": "1_mcsim@4"
                 }
             ],
             "commandPalette": [
@@ -518,6 +561,14 @@
                 {
                     "command": "mcsim.exportFunctions",
                     "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.activate",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.deactivate",
+                    "when": "editorLangId == mcsim"
                 }
             ]
         },
@@ -528,7 +579,7 @@
                     "type": "integer",
                     "minimum": 0,
                     "default": 0,
-                    "description": "0 runs each chain once (like `mcsim run`). N activates the chains and advances N ticks."
+                    "description": "What Run does: 0 runs each chosen chain once (like the app's Run once); N activates the chains and advances N ticks. Either way the world stays, so Advance and Step carry on from it."
                 },
                 "mcsim.run.clearLog": {
                     "type": "boolean",

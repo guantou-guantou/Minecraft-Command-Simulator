@@ -137,7 +137,7 @@ connection.languages.semanticTokens.on((p) => {
 
 connection.onRequest('mcsim/chains', (p: { text: string }) => chainNames(p.text));
 connection.onRequest('mcsim/run', (p: { text: string; options: RunOptions }) => runScript(p.text, p.options));
-connection.onRequest('mcsim/session', (p: { uri: string; text: string; action: SessionAction; options: SessionOptions; n?: number }) => sessions.run(p.uri, p.text, p.action, p.options, p.n));
+connection.onRequest('mcsim/session', (p: { uri: string; text: string; action: SessionAction; options: SessionOptions; n?: number }) => sessions.act(p.uri, p.text, p.action, p.options, p.n));
 connection.onRequest('mcsim/export', (p: { text: string; options: ExportOptions }) => exportScript(p.text, p.options));
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
 connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
