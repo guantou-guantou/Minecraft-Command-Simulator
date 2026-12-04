@@ -17,7 +17,8 @@ The language service reuses the simulator's own parser and checks (`src/language
 cd vscode
 npm ci --ignore-scripts
 npm run build      # bundles dist/extension.cjs and dist/server.cjs
-npm run smoke      # starts the server over stdio and checks the protocol answers
+npm run smoke      # starts the server and the debug adapter over stdio and checks the protocol answers
+npm run test:integration   # starts a real VS Code with only this extension and runs test/*.test.ts inside it (VSCODE_EXECUTABLE picks the VS Code to use)
 npm run package    # builds mcsim-vscode-<version>.vsix
 ```
 

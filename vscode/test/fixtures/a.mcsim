@@ -1,0 +1,16 @@
+A = ent(type=player, pos=(0.5, 4.0, 0.5), name=A)
+/scoreboard objectives add n dummy
+chain a at (0, 0, 0):
+    /say one
+    /execute as @a \
+        run say two
+    /say three
+chain r at (0, 5, 0):
+    cb(mode=rep, power=needs_redstone)
+    /say tick
+
+function pack/hi:
+    /say hi
+
+test t1:
+    expect entity @a count == 1

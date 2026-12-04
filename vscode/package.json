@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -672,11 +672,13 @@
         "build": "node esbuild.mjs",
         "package": "npm run build && vsce package --no-dependencies",
         "typecheck": "tsc --noEmit",
-        "smoke": "npm run build && node smoke.mjs"
+        "smoke": "npm run build && node smoke.mjs",
+        "test:integration": "node esbuild.mjs && node esbuild.test.mjs && node test/run.mjs"
     },
     "devDependencies": {
         "@types/node": "^26.6.6",
         "@types/vscode": "1.100.0",
+        "@vscode/test-electron": "^3.1.0",
         "@vscode/vsce": "4.1.1",
         "esbuild": "0.28.2",
         "typescript": "^7.0.2",

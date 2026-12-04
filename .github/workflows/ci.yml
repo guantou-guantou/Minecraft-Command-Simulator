@@ -37,3 +37,29 @@ jobs:
         working-directory: vscode
       - run: npm run smoke
         working-directory: vscode
+      - run: npm run package
+        working-directory: vscode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mcsim-vscode-vsix
+          path: vscode/*.vsix
+          if-no-files-found: error
+
+  vscode-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: vscode
+      - uses: actions/cache@v5
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}
+      - name: Tests inside a real VS Code
+        run: xvfb-run -a npm run test:integration
+        working-directory: vscode

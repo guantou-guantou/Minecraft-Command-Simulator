@@ -5,3 +5,7 @@ esbuild.mjs
 **/*.map
 .vscode/**
 smoke.mjs
+test/**
+dist-test/**
+.vscode-test/**
+esbuild.test.mjs
