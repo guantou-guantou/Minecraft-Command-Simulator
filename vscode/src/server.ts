@@ -3,6 +3,7 @@ import {
   type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { sceneToBdx, sceneToMcstructure, structureToScript, type BdxOptions, type ImportOptions } from './convert.ts';
 import { Sessions, type SessionAction, type SessionOptions } from './session.ts';
 import { chainNames, completions, definition, format, highlightTokens, hover, problems, exportScript, runAll, runScript, signatures, symbols, tests, type ExportOptions, type RunOptions } from './service.ts';
 
@@ -139,6 +140,10 @@ connection.onRequest('mcsim/chains', (p: { text: string }) => chainNames(p.text)
 connection.onRequest('mcsim/run', (p: { text: string; options: RunOptions }) => runScript(p.text, p.options));
 connection.onRequest('mcsim/session', (p: { uri: string; text: string; action: SessionAction; options: SessionOptions; n?: number }) => sessions.act(p.uri, p.text, p.action, p.options, p.n));
 connection.onRequest('mcsim/export', (p: { text: string; options: ExportOptions }) => exportScript(p.text, p.options));
+const packed = (r: { ok: boolean }): unknown => ('bytes' in r ? { ...r, bytes: Buffer.from(r.bytes as Uint8Array).toString('base64') } : r);
+connection.onRequest('mcsim/structureToScript', (p: { base64: string; options: ImportOptions }): unknown => structureToScript(new Uint8Array(Buffer.from(p.base64, 'base64')), p.options));
+connection.onRequest('mcsim/sceneToMcstructure', (p: { text: string }) => packed(sceneToMcstructure(p.text)));
+connection.onRequest('mcsim/sceneToBdx', (p: { text: string; options: BdxOptions }) => packed(sceneToBdx(p.text, p.options)));
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
 connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
 

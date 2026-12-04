@@ -111,6 +111,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<McsimA
   const chains = new Chains(context.workspaceState);
   const api = registerSimulation(context, chains);
   registerExport(context);
+  registerStructures(context);
   registerDebug(context, chains);
   registerTests(context);
   return api;
@@ -314,6 +315,69 @@ function registerDebug(context: vscode.ExtensionContext, chains: Chains): void {
       await vscode.debug.startDebugging(undefined, { type: 'mcsim', request: 'launch', name: 'Debug MC Command Simulator script', program: editor.document.uri.fsPath, ...(pick.chains ? { chains: pick.chains } : {}) });
     }),
   );
+}
+
+type Converted = { ok: false; error: string; line?: number } | { ok: true; bytes: string; origin: [number, number, number]; notes: string[]; warning?: string; [k: string]: unknown };
+
+function registerStructures(context: vscode.ExtensionContext): void {
+  const config = () => vscode.workspace.getConfiguration('mcsim');
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('mcsim.importStructure', async (preset?: { file?: string; offset?: [number, number, number] }) => {
+      const file = preset?.file
+        ? vscode.Uri.file(preset.file)
+        : (await vscode.window.showOpenDialog({ canSelectMany: false, filters: { 'Structure files': ['mcstructure', 'bdx'] }, openLabel: 'Convert to Script' }))?.[0];
+      if (!file) return;
+      let offset: [number, number, number] = preset?.offset ?? [0, 0, 0];
+      if (!preset) {
+        const typed = await vscode.window.showInputBox({
+          prompt: 'Where the structure\'s lowest corner goes in the script (x y z)',
+          value: '0 0 0',
+          validateInput: (v) => (/^\s*-?\d+\s+-?\d+\s+-?\d+\s*$/.test(v) ? undefined : 'Three whole numbers, for example 0 64 0'),
+        });
+        if (typed === undefined) return;
+        offset = typed.trim().split(/\s+/).map(Number) as [number, number, number];
+      }
+      const bytes = await vscode.workspace.fs.readFile(file);
+      const r = (await client!.sendRequest('mcsim/structureToScript', {
+        base64: Buffer.from(bytes).toString('base64'),
+        options: { name: path.basename(file.fsPath), offset, fills: config().get<boolean>('import.fills', true), entities: config().get<boolean>('import.entities', true) },
+      })) as { ok: boolean; error?: string; text?: string; notes?: string[]; stats?: Record<string, number> };
+      if (!r.ok) return void vscode.window.showErrorMessage(r.error ?? 'Conversion failed.');
+      const doc = await vscode.workspace.openTextDocument({ language: 'mcsim', content: r.text });
+      await vscode.window.showTextDocument(doc, { preview: false });
+      const s = r.stats!;
+      void vscode.window.showInformationMessage(`Converted ${path.basename(file.fsPath)}: ${s.blocks} block(s), ${s.fills} fill(s), ${s.chains} chain(s), ${s.entities} entity(ies)${r.notes?.length ? `; ${r.notes.length} note(s) at the top of the script` : ''}.`);
+    }),
+    vscode.commands.registerCommand('mcsim.exportStructure', (preset?: { file?: string }) => exportScene('mcsim/sceneToMcstructure', 'mcstructure', preset)),
+    vscode.commands.registerCommand('mcsim.exportBdx', (preset?: { file?: string }) => exportScene('mcsim/sceneToBdx', 'bdx', preset)),
+  );
+
+  async function exportScene(request: string, ext: 'mcstructure' | 'bdx', preset?: { file?: string }): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== 'mcsim') return void vscode.window.showInformationMessage('Open an .mcsim file first.');
+    const base = path.basename(editor.document.fileName).replace(/\.mcsim$/i, '') || 'scene';
+    const target = preset?.file
+      ? vscode.Uri.file(preset.file)
+      : await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(editor.document.uri, '..', `${base}.${ext}`),
+        filters: { [ext === 'bdx' ? 'BDX' : 'Structure']: [ext] },
+        saveLabel: 'Export Scene',
+      });
+    if (!target) return;
+    const r = (await client!.sendRequest(request, { text: editor.document.getText(), options: { entityCommands: config().get<boolean>('export.entityCommands', true), selfDestruct: config().get<boolean>('export.selfDestruct', true) } })) as Converted;
+    if (!r.ok) {
+      if (r.line !== undefined) {
+        const at = new vscode.Range(r.line, 0, r.line, 0);
+        editor.selection = new vscode.Selection(at.start, at.end);
+        editor.revealRange(at);
+      }
+      return void vscode.window.showErrorMessage(r.line !== undefined ? `${r.error} (line ${r.line + 1})` : r.error);
+    }
+    await vscode.workspace.fs.writeFile(target, new Uint8Array(Buffer.from(r.bytes, 'base64')));
+    if (r.warning) void vscode.window.showWarningMessage(r.warning);
+    void vscode.window.showInformationMessage(`Wrote ${path.basename(target.fsPath)}. Import it in the game with the structure's lowest corner at (${r.origin.join(', ')}) of the script.${r.notes.length ? ` ${r.notes.join('. ')}.` : ''}`);
+  }
 }
 
 function registerExport(context: vscode.ExtensionContext): void {

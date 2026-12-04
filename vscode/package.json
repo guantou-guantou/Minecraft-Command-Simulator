@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.4.1",
+    "version": "0.5.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -334,6 +334,18 @@
             {
                 "command": "mcsim.deactivate",
                 "title": "MC Command Simulator: Deactivate Chains"
+            },
+            {
+                "command": "mcsim.importStructure",
+                "title": "MC Command Simulator: Import Structure (.mcstructure / .bdx) as Script"
+            },
+            {
+                "command": "mcsim.exportStructure",
+                "title": "MC Command Simulator: Export Scene as .mcstructure"
+            },
+            {
+                "command": "mcsim.exportBdx",
+                "title": "MC Command Simulator: Export Scene as .bdx"
             }
         ],
         "keybindings": [
@@ -569,6 +581,14 @@
                 {
                     "command": "mcsim.deactivate",
                     "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.exportStructure",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.exportBdx",
+                    "when": "editorLangId == mcsim"
                 }
             ]
         },
@@ -590,6 +610,26 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Print the final world state (JSON) after the log."
+                },
+                "mcsim.import.fills": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Importing a structure: merge boxes of identical plain blocks into fill(...) lines."
+                },
+                "mcsim.import.entities": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Importing a structure: write the entities it holds."
+                },
+                "mcsim.export.entityCommands": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Exporting a scene as .bdx: turn entities into a chain of command blocks (BDX cannot hold entities)."
+                },
+                "mcsim.export.selfDestruct": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Exporting a scene as .bdx: the last block of the entity chain clears the helper area, including the button."
                 }
             }
         },

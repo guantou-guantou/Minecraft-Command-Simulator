@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { api, open, test, until, workspaceUri } from './harness.ts';
+import { api, open, sleep as sleepFor, test, until, workspaceUri } from './harness.ts';
 
 const run = <T>(command: string, ...args: unknown[]) => vscode.commands.executeCommand<T>(command, ...args);
 const untitled = (content: string, language = 'mcsim') => vscode.workspace.openTextDocument({ language, content });
@@ -151,6 +151,22 @@ test('exports open the same text as mcsim export and write function files', asyn
   await run('mcsim.exportFunctions', { folder: dir });
   await until('the function file', () => fs.existsSync(path.join(dir, 'pack', 'hi.mcfunction')));
   assert.equal(fs.readFileSync(path.join(dir, 'pack', 'hi.mcfunction'), 'utf8'), 'say hi\n');
+});
+
+test('a structure file is imported as a script, and a scene is exported as .mcstructure and .bdx', async () => {
+  await run('mcsim.importStructure', { file: workspaceUri('test_structure.mcstructure').fsPath, offset: [0, 0, 0] });
+  const imported = vscode.window.activeTextEditor!.document;
+  assert.equal(imported.languageId, 'mcsim');
+  assert.match(imported.getText(), /^# Converted from test_structure\.mcstructure/);
+  await until('no diagnostics in the imported script', async () => (await sleepFor(400), vscode.languages.getDiagnostics(imported.uri).length === 0));
+  await open('a.mcsim');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcsim-st-'));
+  await run('mcsim.exportStructure', { file: path.join(dir, 'scene.mcstructure') });
+  await until('the .mcstructure file', () => fs.existsSync(path.join(dir, 'scene.mcstructure')));
+  assert.ok(fs.statSync(path.join(dir, 'scene.mcstructure')).size > 100);
+  await run('mcsim.exportBdx', { file: path.join(dir, 'scene.bdx') });
+  await until('the .bdx file', () => fs.existsSync(path.join(dir, 'scene.bdx')));
+  assert.equal(fs.readFileSync(path.join(dir, 'scene.bdx')).subarray(0, 3).toString(), 'BD@');
 });
 
 test('log lines that say "line N" become links to the file named in the header', async () => {
