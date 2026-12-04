@@ -169,6 +169,31 @@ test('a structure file is imported as a script, and a scene is exported as .mcst
   assert.equal(fs.readFileSync(path.join(dir, 'scene.bdx')).subarray(0, 3).toString(), 'BD@');
 });
 
+test('the side bar shows the chains with their check boxes, the world and the profile', async () => {
+  await open('a.mcsim');
+  await run('mcsim.setChains', ['a', 'r']);
+  await run('mcsim.refreshViews');
+  let v = (await api()).views();
+  assert.deepEqual(v.chains.map((n) => [n.label, n.checked]), [['main', false], ['a', true], ['r', true]]);
+  assert.match(v.world[0].label + v.world[0].description, /Clock/);
+  await run('mcsim.setChains', []);
+  await run('mcsim.run');
+  await run('mcsim.refreshViews');
+  v = (await api()).views();
+  assert.ok(v.chains.every((n) => n.checked));
+  assert.deepEqual(v.world.map((n) => n.label), ['Clock', 'Scoreboard', 'Entities', 'Blocks']);
+  assert.ok(v.world[1].children!.some((n) => n.label === 'n'));
+  assert.ok(v.world[2].children!.some((n) => n.label === 'A'));
+  const say = v.profile.find((n) => n.label === '/say one');
+  assert.ok(say, JSON.stringify(v.profile.map((n) => n.label)));
+  assert.equal(say!.line, 3);
+  await run('mcsim.reset');
+  await run('mcsim.refreshViews');
+  const fresh = (await api()).views();
+  assert.equal(fresh.world[0].description, 'tick 0');
+  assert.deepEqual(fresh.profile.map((n) => n.label), ['No command has run yet']);
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

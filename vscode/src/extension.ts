@@ -4,6 +4,7 @@ import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import type { TestResult } from '../../src/engine/testrun.ts';
 import { commandAt, continueLine, normalizePick, toggleComment, type ExportResult } from './service.ts';
 import type { SessionAction, SessionReport } from './session.ts';
+import type { ViewNode } from './views.ts';
 
 let client: LanguageClient | undefined;
 
@@ -67,6 +68,13 @@ class Chains {
     return pick.all ? { all: true } : { chains: pick.chains };
   }
 
+  /** The chains of the script and which of them start now, for the side bar (no questions, no warnings). */
+  async view(editor: vscode.TextEditor): Promise<{ names: string[]; selected: string[] }> {
+    const names = await this.names(editor);
+    const pick = normalizePick(this.saved()[editor.document.uri.toString()], names);
+    return { names, selected: pick.all ? names : pick.chains };
+  }
+
   /** Sets the choice without asking (for keybindings, tasks and tests). */
   async set(editor: vscode.TextEditor, chosen: string[]): Promise<void> {
     const next = normalizePick(chosen, await this.names(editor));
@@ -95,6 +103,8 @@ class Chains {
 /** What the extension offers to other code and to its own integration tests. */
 export interface McsimApi {
   state(): { tick: string; chains: string; log: string[] };
+  /** What the side bar shows right now (call `mcsim.refreshViews` first for the latest). */
+  views(): { chains: ViewNode[]; world: ViewNode[]; profile: ViewNode[] };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<McsimApi> {
@@ -109,12 +119,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<McsimA
   context.subscriptions.push({ dispose: () => void client?.stop() });
   registerEditing(context);
   const chains = new Chains(context.workspaceState);
-  const api = registerSimulation(context, chains);
+  const views = registerViews(context, chains);
+  const api = registerSimulation(context, chains, views.refresh);
   registerExport(context);
   registerStructures(context);
   registerDebug(context, chains);
   registerTests(context);
-  return api;
+  return { ...api, views: views.data };
 }
 
 export async function deactivate(): Promise<void> {
@@ -142,7 +153,104 @@ function registerEditing(context: vscode.ExtensionContext): void {
   );
 }
 
-function registerSimulation(context: vscode.ExtensionContext, chains: Chains): McsimApi {
+interface TreeNode extends ViewNode {
+  id: string;
+  children?: TreeNode[];
+}
+
+const withIds = (nodes: ViewNode[], prefix = ''): TreeNode[] =>
+  nodes.map((n, i) => ({ ...n, id: `${prefix}/${i}:${n.label}`, children: n.children && withIds(n.children, `${prefix}/${i}:${n.label}`) }));
+
+/** A tree of plain nodes. A click on a node that has a line jumps to it; a node that has `checked` shows a check box. */
+class NodeTree implements vscode.TreeDataProvider<TreeNode> {
+  private changes = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.changes.event;
+  nodes: TreeNode[] = [];
+  private uri: vscode.Uri | undefined;
+
+  set(nodes: ViewNode[], uri?: vscode.Uri): void {
+    this.nodes = withIds(nodes);
+    this.uri = uri;
+    this.changes.fire();
+  }
+
+  getTreeItem(n: TreeNode): vscode.TreeItem {
+    const item = new vscode.TreeItem(n.label, n.children?.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+    item.id = n.id;
+    item.description = n.description;
+    if (n.line !== undefined && this.uri) item.command = { command: 'mcsim.revealLine', title: 'Go to line', arguments: [this.uri, n.line] };
+    if (n.checked !== undefined) item.checkboxState = n.checked ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
+    return item;
+  }
+
+  getChildren(n?: TreeNode): TreeNode[] {
+    return n ? n.children ?? [] : this.nodes;
+  }
+}
+
+function registerViews(context: vscode.ExtensionContext, chains: Chains): { refresh: () => Promise<void>; data: McsimApi['views'] } {
+  const chainTree = new NodeTree();
+  const worldTree = new NodeTree();
+  const profileTree = new NodeTree();
+  let last: vscode.TextEditor | undefined;
+
+  const editor = () => {
+    const e = vscode.window.activeTextEditor;
+    if (e?.document.languageId === 'mcsim') last = e;
+    return last && !last.document.isClosed ? last : undefined;
+  };
+  const hint = (label: string): ViewNode[] => [{ label }];
+
+  const refresh = async (): Promise<void> => {
+    const e = editor();
+    if (!e) {
+      chainTree.set(hint('Open an .mcsim file'));
+      worldTree.set(hint('Open an .mcsim file'));
+      profileTree.set(hint('Open an .mcsim file'));
+      return;
+    }
+    const uri = e.document.uri;
+    const { names, selected } = await chains.view(e);
+    chainTree.set(names.map((name) => ({ label: name, description: name === 'main' ? 'top-level commands' : undefined, checked: selected.includes(name) })), uri);
+    const live = (await client!.sendRequest('mcsim/views', { uri: uri.toString(), text: e.document.getText() })) as { world: ViewNode[]; profile: ViewNode[] } | null;
+    worldTree.set(live?.world ?? hint('Run the script to see its world'), uri);
+    profileTree.set(live?.profile ?? hint('Run the script to see what it costs'), uri);
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void refresh(), 500);
+  };
+
+  const chainsView = vscode.window.createTreeView('mcsim.chains', { treeDataProvider: chainTree, manageCheckboxStateManually: true });
+  context.subscriptions.push(
+    chainsView,
+    vscode.window.createTreeView('mcsim.world', { treeDataProvider: worldTree }),
+    vscode.window.createTreeView('mcsim.profile', { treeDataProvider: profileTree }),
+    chainsView.onDidChangeCheckboxState(async (change) => {
+      const e = editor();
+      if (!e) return;
+      const states = new Map(change.items.map(([n, state]) => [n.label, state === vscode.TreeItemCheckboxState.Checked]));
+      const selected = chainTree.nodes.filter((n) => states.get(n.label) ?? n.checked).map((n) => n.label);
+      await chains.set(e, selected);
+      await vscode.commands.executeCommand('mcsim.reset');
+    }),
+    vscode.commands.registerCommand('mcsim.refreshViews', refresh),
+    vscode.commands.registerCommand('mcsim.revealLine', async (uri: vscode.Uri, line: number) => {
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const at = new vscode.Range(line, 0, line, 0);
+      await vscode.window.showTextDocument(doc, { selection: at, preserveFocus: false });
+    }),
+    vscode.window.onDidChangeActiveTextEditor(later),
+    vscode.workspace.onDidChangeTextDocument((e) => e.document.languageId === 'mcsim' && later()),
+    chains.onDidChange(later),
+  );
+  void refresh();
+  return { refresh, data: () => ({ chains: chainTree.nodes, world: worldTree.nodes, profile: profileTree.nodes }) };
+}
+
+function registerSimulation(context: vscode.ExtensionContext, chains: Chains, onChange: () => Promise<void>): Omit<McsimApi, 'views'> {
   const log = vscode.window.createOutputChannel('MC Command Simulator Log', 'mcsim-log');
   context.subscriptions.push(
     log,
@@ -226,6 +334,7 @@ function registerSimulation(context: vscode.ExtensionContext, chains: Chains): M
     log.show(true);
     ticks.set(key, `t${report.tick}${report.midTick ? '+' : ''}`);
     show();
+    void onChange();
     const line = report.step?.line;
     editor.setDecorations(mark, line != null ? [new vscode.Range(line, 0, line, 0)] : []);
     if (line != null) editor.revealRange(new vscode.Range(line, 0, line, 0));

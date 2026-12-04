@@ -4,6 +4,7 @@ import {
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { sceneToBdx, sceneToMcstructure, structureToScript, type BdxOptions, type ImportOptions } from './convert.ts';
+import { profileNodes, worldNodes } from './views.ts';
 import { Sessions, type SessionAction, type SessionOptions } from './session.ts';
 import { chainNames, completions, definition, format, highlightTokens, hover, problems, exportScript, runAll, runScript, signatures, symbols, tests, type ExportOptions, type RunOptions } from './service.ts';
 
@@ -144,6 +145,11 @@ const packed = (r: { ok: boolean }): unknown => ('bytes' in r ? { ...r, bytes: B
 connection.onRequest('mcsim/structureToScript', (p: { base64: string; options: ImportOptions }): unknown => structureToScript(new Uint8Array(Buffer.from(p.base64, 'base64')), p.options));
 connection.onRequest('mcsim/sceneToMcstructure', (p: { text: string }) => packed(sceneToMcstructure(p.text)));
 connection.onRequest('mcsim/sceneToBdx', (p: { text: string; options: BdxOptions }) => packed(sceneToBdx(p.text, p.options)));
+connection.onRequest('mcsim/views', (p: { uri: string; text: string }) => {
+  const sim = sessions.get(p.uri)?.world;
+  const session = sessions.get(p.uri);
+  return sim && session ? { world: worldNodes(sim), profile: profileNodes(sim, session.text) } : null;
+});
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
 connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
 

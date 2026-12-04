@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",
@@ -346,6 +346,15 @@
             {
                 "command": "mcsim.exportBdx",
                 "title": "MC Command Simulator: Export Scene as .bdx"
+            },
+            {
+                "command": "mcsim.refreshViews",
+                "title": "MC Command Simulator: Refresh Side Bar",
+                "icon": "$(refresh)"
+            },
+            {
+                "command": "mcsim.revealLine",
+                "title": "MC Command Simulator: Go to Line"
             }
         ],
         "keybindings": [
@@ -589,6 +598,31 @@
                 {
                     "command": "mcsim.exportBdx",
                     "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.refreshViews",
+                    "when": "editorLangId == mcsim"
+                },
+                {
+                    "command": "mcsim.revealLine",
+                    "when": "false"
+                }
+            ],
+            "view/title": [
+                {
+                    "command": "mcsim.refreshViews",
+                    "when": "view == mcsim.world || view == mcsim.profile",
+                    "group": "navigation"
+                },
+                {
+                    "command": "mcsim.run",
+                    "when": "view == mcsim.chains",
+                    "group": "navigation"
+                },
+                {
+                    "command": "mcsim.reset",
+                    "when": "view == mcsim.chains",
+                    "group": "navigation"
                 }
             ]
         },
@@ -706,7 +740,33 @@
                     }
                 ]
             }
-        ]
+        ],
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "mcsim",
+                    "title": "MC Simulator",
+                    "icon": "images/activity.svg"
+                }
+            ]
+        },
+        "views": {
+            "mcsim": [
+                {
+                    "id": "mcsim.chains",
+                    "name": "Chains"
+                },
+                {
+                    "id": "mcsim.world",
+                    "name": "World"
+                },
+                {
+                    "id": "mcsim.profile",
+                    "name": "Profile",
+                    "visibility": "collapsed"
+                }
+            ]
+        }
     },
     "scripts": {
         "build": "node esbuild.mjs",
