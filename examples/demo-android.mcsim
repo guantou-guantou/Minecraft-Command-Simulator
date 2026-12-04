@@ -1,0 +1,21 @@
+# MC 命令模拟器 · 安卓版示例
+# 1) 点上方「运行」看执行记录  2) 点下方「世界」看方块和实体  3) 试试改数字再跑
+
+# 地板
+fill(type=stone, from=(-3, 64, -3), to=(-1, 64, 3))
+fill(type=stone, from=(1, 64, -3), to=(3, 64, 3))
+block(type=gold_block, pos=(0, 64, 0))
+
+# 玩家站在金块上
+alice = ent(type=player, pos=(0.5, 65, 0.5), name=alice)
+
+# 开局世界状态
+world(time=noon, weather=clear, difficulty=normal)
+
+# 命令链：站在金块上的玩家会被打上 ready 标签
+chain hello at (8, 65, 0):
+    /execute as @a at @s if block ~ ~-1 ~ gold_block run tag @s add ready
+    cb(conditional=true)
+    /say 有人站在金块上
+    /scoreboard objectives add demo dummy 演示
+    /scoreboard players add @a demo 1

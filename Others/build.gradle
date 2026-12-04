@@ -1,0 +1,8 @@
+// Top-level build file. AGP 8.13.2 needs Gradle 8.13 and JDK 17+ (the build uses JDK 21).
+plugins {
+    id 'com.android.application' version '8.13.2' apply false
+}
+
+// Gradle's own output goes to build-android/ so it never mixes with build/ (the Electron icon assets
+// and the APK output folder `build/android/`).
+layout.buildDirectory = file('build-android')
