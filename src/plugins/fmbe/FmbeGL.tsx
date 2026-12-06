@@ -19,7 +19,7 @@ export function FmbeGL({ sim, pack }: { sim: Simulation; pack: PackData }) {
   const view = useRef<GlView | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [orbit, setOrbit] = useState<Omit<Orbit, 'target'>>({ yaw: 0.7, pitch: 0.45, distance: 9 });
-  const [showFox, setShowFox] = useState(true);
+  const [showFox, setShowFox] = useState(false);
   const [loaded, setLoaded] = useState(0);
   const [glError, setGlError] = useState<string | null>(null);
   const rig = useMemo(() => foxRig(pack), [pack]);
