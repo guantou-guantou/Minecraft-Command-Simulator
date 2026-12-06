@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
-const { diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
+const { validatePack, packPath, diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
 const acpProc = require('./acp-process.cjs');
@@ -342,6 +342,49 @@ function registerIpc() {
   };
   const validMessages = (m) =>
     Array.isArray(m) && m.length > 0 && m.length <= 200 && m.every((x) => x && ['system', 'user', 'assistant'].includes(x.role) && typeof x.content === 'string') && m.reduce((n, x) => n + x.content.length, 0) <= 2_000_000;
+  const packFile = () => path.join(app.getPath('userData'), 'resource-pack.json');
+  const packRoot = () => {
+    try {
+      const p = JSON.parse(fs.readFileSync(packFile(), 'utf8')).path;
+      return typeof p === 'string' ? p : '';
+    } catch {
+      return '';
+    }
+  };
+  const packView = () => {
+    const root = packRoot();
+    return root ? { path: root, ...validatePack(fs, root) } : { path: '', ok: false, error: 'No resource pack chosen' };
+  };
+  ipcMain.handle('pack:get', () => packView());
+  ipcMain.handle('pack:choose', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: packRoot() || undefined });
+    if (r.canceled || !r.filePaths[0]) return packView();
+    const v = validatePack(fs, r.filePaths[0]);
+    if (v.ok) atomicWrite(fs, packFile(), JSON.stringify({ path: r.filePaths[0] }));
+    return { path: r.filePaths[0], ...v };
+  });
+  const packRead = (rel) => {
+    const v = packView();
+    if (!v.ok) return null;
+    const full = packPath(v.path, rel);
+    return full && fs.existsSync(full) ? full : null;
+  };
+  ipcMain.handle('pack:list', (_e, dir) => {
+    const full = packRead(dir);
+    try {
+      return full ? fs.readdirSync(full, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name) : [];
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('pack:read', (_e, rel, kind) => {
+    const full = packRead(rel);
+    try {
+      return full ? fs.readFileSync(full).toString(kind === 'base64' ? 'base64' : 'utf8') : null;
+    } catch {
+      return null;
+    }
+  });
   ipcMain.handle('ai:get-settings', () => aiView());
   ipcMain.handle('ai:set-settings', (_e, change) => {
     if (!change || typeof change !== 'object') return { error: 'Bad settings' };

@@ -32,6 +32,9 @@ export interface AiEvent {
   text: string;
 }
 
+/** The configured Bedrock resource pack: its folder and whether it passed the checks. */
+export type PackStatus = { path: string } & ({ ok: true; name: string; version: string; minEngine: string } | { ok: false; error: string });
+
 export interface DesktopApi {
   version(): Promise<string>;
   launchFile(): Promise<FileResult | null>;
@@ -45,6 +48,13 @@ export interface DesktopApi {
   exportStructure(suggestedName: string, base64: string): Promise<string | null>;
   /** ase64 is the uncompressed BDX content; the main process adds the BD@ header and brotli compression. */
   exportBdx(suggestedName: string, base64: string): Promise<string | null>;
+  packGet(): Promise<PackStatus>;
+  /** Asks for a resource pack folder; it is saved only when it passes the checks. */
+  packChoose(): Promise<PackStatus>;
+  /** File names (no folders) in a folder of the configured pack; empty when there is none. */
+  packList(dir: string): Promise<string[]>;
+  /** A file of the configured pack, as text or base64; null when it is missing or outside the pack. */
+  packRead(rel: string, kind?: 'text' | 'base64'): Promise<string | null>;
   aiGetSettings(): Promise<AiSettings>;
   /** `key`: undefined keeps the saved key, an empty string removes it. */
   aiSetSettings(change: Partial<Omit<AiSettings, 'hasKey' | 'canEncrypt' | 'acpEnvNames' | 'acpEnvRev'>> & { key?: string; envSet?: Record<string, string>; envRemove?: string[] }): Promise<{ settings?: AiSettings; error?: string }>;

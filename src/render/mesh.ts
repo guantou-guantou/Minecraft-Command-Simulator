@@ -1,0 +1,181 @@
+import type { Vec3 } from '../language/types.ts';
+import type { Cube, FaceName, Geometry } from '../resources/geometry.ts';
+import { bindMatrix, cubeCorners } from '../resources/skeleton.ts';
+import { apply, mulAll, type Mat4 } from '../resources/mat4.ts';
+
+/** Triangles that share one texture: positions (x, y, z) and texture coordinates (u, v in 0..1), three vertices each. */
+export interface Batch {
+  texture: string;
+  positions: number[];
+  uvs: number[];
+  /** Colour the texture is multiplied by (grass, leaves, water). */
+  tint?: [number, number, number];
+  /** Below 1: drawn after the opaque batches, blended. */
+  alpha?: number;
+  /** Drawn last without a depth test (the selection outline). */
+  overlay?: boolean;
+}
+
+export type Batches = Map<string, Batch>;
+
+export const batch = (out: Batches, texture: string, tint?: [number, number, number], alpha?: number, overlay?: boolean): Batch => {
+  const key = tint || alpha !== undefined || overlay ? `${texture}|${tint?.join(',') ?? ''}|${alpha ?? ''}|${overlay ? 'o' : ''}` : texture;
+  let b = out.get(key);
+  if (!b) out.set(key, (b = { texture, positions: [], uvs: [], tint, alpha, overlay }));
+  return b;
+};
+
+/** A quad given as top-left, top-right, bottom-right, bottom-left (seen from outside) with the texture rectangle u1,v1 to u2,v2. */
+export function quad(b: Batch, c: Vec3[], [u1, v1, u2, v2]: number[]): void {
+  const uv = [[u1, v1], [u2, v1], [u2, v2], [u1, v2]];
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    b.positions.push(...c[i]);
+    b.uvs.push(...uv[i]);
+  }
+}
+
+/** A quad with a texture coordinate (u, v in 0..1) for each corner, in the order of `c`. */
+export function quadUv(b: Batch, c: Vec3[], uv: [number, number][]): void {
+  for (const i of [0, 1, 2, 0, 2, 3]) {
+    b.positions.push(...c[i]);
+    b.uvs.push(...uv[i]);
+  }
+}
+
+/**
+ * The corners of each face of the box lo..hi, in the mirrored model space of skeleton.ts (x east, y up, z south),
+ * as top-left, top-right, bottom-right, bottom-left seen from outside.
+ */
+export function faceCorners(lo: Vec3, hi: Vec3): Record<FaceName, Vec3[]> {
+  const [x0, y0, z0] = lo;
+  const [x1, y1, z1] = hi;
+  return {
+    north: [[x1, y1, z0], [x0, y1, z0], [x0, y0, z0], [x1, y0, z0]],
+    south: [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [x0, y0, z1]],
+    east: [[x1, y1, z1], [x1, y1, z0], [x1, y0, z0], [x1, y0, z1]],
+    west: [[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]],
+    up: [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]],
+    down: [[x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0]],
+  };
+}
+
+/** Texture rectangles (pixels) of the faces of a cube, from box UV (the layout Blockbench uses) or per-face UV. */
+export function cubeUvs(c: Cube): Partial<Record<FaceName, number[]>> {
+  if (!Array.isArray(c.uv)) {
+    const out: Partial<Record<FaceName, number[]>> = {};
+    for (const [f, e] of Object.entries(c.uv)) out[f as FaceName] = [e!.uv[0], e!.uv[1], e!.uv[0] + e!.size[0], e!.uv[1] + e!.size[1]];
+    return out;
+  }
+  const [u, v] = c.uv;
+  const [w, h, d] = c.size.map((s) => Math.floor(s));
+  const out: Record<FaceName, number[]> = {
+    east: [u, v + d, u + d, v + d + h],
+    north: [u + d, v + d, u + d + w, v + d + h],
+    west: [u + d + w, v + d, u + d + w + d, v + d + h],
+    south: [u + d + w + d, v + d, u + d + w + d + w, v + d + h],
+    up: [u + d + w, v + d, u + d, v],
+    down: [u + d + w + w, v, u + d + w, v + d],
+  };
+  if (!c.mirror) return out;
+  const flipU = ([a, b, c2, e]: number[]) => [c2, b, a, e];
+  return { east: flipU(out.west), west: flipU(out.east), north: flipU(out.north), south: flipU(out.south), up: flipU(out.up), down: flipU(out.down) };
+}
+
+/** The triangles of every visible cube of `geo`, posed by `bones` (model space) and moved by `world`. */
+export function geometryBatches(geo: Geometry, bones: Map<string, Mat4>, world: Mat4, texture: string, hidden: Set<string> = new Set(), out: Batches = new Map()): Batches {
+  const b = batch(out, texture);
+  const byName = new Map(geo.bones.map((x) => [x.name.toLowerCase(), x]));
+  const isHidden = (name: string, depth = 0): boolean => {
+    if (hidden.has(name)) return true;
+    const parent = byName.get(name)?.parent?.toLowerCase();
+    return !!parent && depth < 64 && isHidden(parent, depth + 1);
+  };
+  for (const bone of geo.bones) {
+    const key = bone.name.toLowerCase();
+    if (isHidden(key)) continue;
+    const m = mulAll(world, bones.get(key)!, bindMatrix(bone));
+    for (const c of bone.cubes) {
+      const pts = cubeCorners(c).map((p) => apply(m, p));
+      const lo = [0, 1, 2].map((i) => (i === 0 ? -(c.origin[0] + c.size[0]) : c.origin[i]) - c.inflate) as Vec3;
+      const hi = [0, 1, 2].map((i) => (i === 0 ? -c.origin[0] : c.origin[i] + c.size[i]) + c.inflate) as Vec3;
+      const at = (p: Vec3) => pts[(p[0] === lo[0] ? 0 : 4) + (p[1] === lo[1] ? 0 : 2) + (p[2] === lo[2] ? 0 : 1)];
+      const faces = faceCorners(lo, hi);
+      const uvs = cubeUvs(c);
+      for (const f of Object.keys(faces) as FaceName[]) {
+        const r = uvs[f];
+        if (!r) continue;
+        quad(b, faces[f].map(at), [r[0] / geo.textureWidth, r[1] / geo.textureHeight, r[2] / geo.textureWidth, r[3] / geo.textureHeight]);
+      }
+    }
+  }
+  return out;
+}
+
+/** A unit block (-0.5..0.5) moved by `m`, one texture per face (north is -z). */
+export function blockBatches(m: Mat4, faces: Record<FaceName, string>, out: Batches = new Map()): Batches {
+  const corners = faceCorners([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+  for (const f of Object.keys(corners) as FaceName[]) quad(batch(out, faces[f]), corners[f].map((p) => apply(m, p)), [0, 0, 1, 1]);
+  return out;
+}
+
+/** A flat item icon in the x-y plane of `m`, seen from both sides. */
+export function spriteBatches(m: Mat4, texture: string, out: Batches = new Map()): Batches {
+  quad(batch(out, texture), ([[-0.5, 0.5, 0], [0.5, 0.5, 0], [0.5, -0.5, 0], [-0.5, -0.5, 0]] as Vec3[]).map((p) => apply(m, p)), [0, 0, 1, 1]);
+  return out;
+}
+
+const UV_OF: Record<FaceName, (p: Vec3) => [number, number]> = {
+  north: (p) => [1 - p[0], 1 - p[1]], south: (p) => [p[0], 1 - p[1]], east: (p) => [1 - p[2], 1 - p[1]], west: (p) => [p[2], 1 - p[1]],
+  up: (p) => [p[0], p[2]], down: (p) => [p[0], 1 - p[2]],
+};
+
+/**
+ * A box (cell coordinates 0..1) of the block at `cell`, with the texture of each face cut out the way the game does it: the
+ * face shows the part of the texture its position inside the cell covers. `skip` leaves faces out.
+ */
+export function boxBatches(cell: Vec3, lo: Vec3, hi: Vec3, faces: Record<FaceName, string>, skip: Set<FaceName>, out: Batches, tint?: [number, number, number], alpha?: number): void {
+  const corners = faceCorners(lo, hi);
+  for (const f of Object.keys(corners) as FaceName[]) {
+    if (skip.has(f)) continue;
+    const b = batch(out, faces[f], f === 'up' ? tint : undefined, alpha);
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const p = corners[f][i];
+      b.positions.push(p[0] + cell[0], p[1] + cell[1], p[2] + cell[2]);
+      b.uvs.push(...UV_OF[f](p));
+    }
+  }
+}
+
+/** Two crossed vertical planes through the cell's diagonals, seen from both sides. */
+export function crossBatches(cell: Vec3, texture: string, out: Batches, tint?: [number, number, number]): void {
+  const b = batch(out, texture, tint);
+  const planes: Vec3[][] = [[[0, 1, 0], [1, 1, 1], [1, 0, 1], [0, 0, 0]], [[1, 1, 0], [0, 1, 1], [0, 0, 1], [1, 0, 0]]];
+  const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  for (const q of planes) {
+    for (const order of [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]]) {
+      for (const i of order) {
+        b.positions.push(q[i][0] + cell[0], q[i][1] + cell[1], q[i][2] + cell[2]);
+        b.uvs.push(...uv[i]);
+      }
+    }
+  }
+}
+
+/** The twelve edges of a box as thin strips (a frame on each of its six faces), drawn on top of the scene when `overlay` is set. */
+export function boxFrame(out: Batches, lo: Vec3, hi: Vec3, texture: string, width = 0.04, overlay = true): void {
+  const b = batch(out, texture, undefined, undefined, overlay);
+  const e = 0.004;
+  const l: Vec3 = [lo[0] - e, lo[1] - e, lo[2] - e];
+  const h: Vec3 = [hi[0] + e, hi[1] + e, hi[2] + e];
+  const w = Math.min(width, (h[0] - l[0]) / 3, (h[1] - l[1]) / 3, (h[2] - l[2]) / 3);
+  const corners = faceCorners(l, h);
+  for (const f of Object.keys(corners) as FaceName[]) {
+    const c = corners[f];
+    const mid: Vec3 = [0, 1, 2].map((i) => (c[0][i] + c[1][i] + c[2][i] + c[3][i]) / 4) as Vec3;
+    const inner = c.map((p) => [0, 1, 2].map((i) => p[i] + Math.sign(mid[i] - p[i]) * (Math.abs(mid[i] - p[i]) > 1e-9 ? w : 0)) as Vec3);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      quad(b, [c[i], c[j], inner[j], inner[i]], [0, 0, 1, 1]);
+    }
+  }
+}

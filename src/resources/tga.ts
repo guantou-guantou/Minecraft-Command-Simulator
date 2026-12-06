@@ -1,0 +1,67 @@
+export interface Rgba {
+  width: number;
+  height: number;
+  /** width * height * 4 bytes, rows from the top. */
+  data: Uint8ClampedArray;
+}
+
+/** Decodes a Targa file: true-colour (24 or 32 bit) and grey (8 bit), plain or run-length encoded. Returns null for anything else. */
+export function decodeTga(bytes: Uint8Array): Rgba | null {
+  if (bytes.length < 18) return null;
+  const idLen = bytes[0];
+  const type = bytes[2];
+  const width = bytes[12] | (bytes[13] << 8);
+  const height = bytes[14] | (bytes[15] << 8);
+  const bpp = bytes[16];
+  const topDown = (bytes[17] & 0x20) !== 0;
+  const grey = type === 3 || type === 11;
+  const rle = type === 10 || type === 11;
+  if (!(type === 2 || type === 10 || grey) || !width || !height || width * height > 16_777_216) return null;
+  if (grey ? bpp !== 8 : bpp !== 24 && bpp !== 32) return null;
+  const px = bpp / 8;
+  const n = width * height;
+  const raw = new Uint8Array(n * px);
+  let p = 18 + idLen;
+  if (rle) {
+    for (let o = 0; o < raw.length;) {
+      if (p >= bytes.length) return null;
+      const h = bytes[p++];
+      const count = (h & 0x7f) + 1;
+      if (h & 0x80) {
+        if (p + px > bytes.length) return null;
+        for (let i = 0; i < count && o < raw.length; i++) for (let k = 0; k < px; k++) raw[o++] = bytes[p + k];
+        p += px;
+      } else {
+        const len = count * px;
+        if (p + len > bytes.length) return null;
+        raw.set(bytes.subarray(p, p + Math.min(len, raw.length - o)), o);
+        o += len;
+        p += len;
+      }
+    }
+  } else {
+    if (p + raw.length > bytes.length) return null;
+    raw.set(bytes.subarray(p, p + raw.length));
+  }
+  const data = new Uint8ClampedArray(n * 4);
+  for (let y = 0; y < height; y++) {
+    const src = (topDown ? y : height - 1 - y) * width;
+    for (let x = 0; x < width; x++) {
+      const i = (src + x) * px;
+      const o = (y * width + x) * 4;
+      if (grey) data.set([raw[i], raw[i], raw[i], 255], o);
+      else data.set([raw[i + 2], raw[i + 1], raw[i], px === 4 ? raw[i + 3] : 255], o);
+    }
+  }
+  return { width, height, data };
+}
+
+/** For textures whose alpha channel is a tint mask: where it is set the colour is multiplied by `tint` (0..1), and the result is opaque. */
+export function tintByMask(img: Rgba, tint: [number, number, number]): Rgba {
+  const data = new Uint8ClampedArray(img.data);
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 127) for (let k = 0; k < 3; k++) data[i + k] = Math.round(data[i + k] * tint[k]);
+    data[i + 3] = 255;
+  }
+  return { ...img, data };
+}

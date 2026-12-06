@@ -4,5 +4,8 @@ declare const lib: {
   windowTitle(name: string, dirty: boolean): string;
   bdxFile(content: Uint8Array): Buffer;
   decodeStructureFile(buf: Uint8Array): { kind: 'bdx' | 'mcstructure'; content: Buffer };
+  validatePack(fs: typeof import('node:fs'), dir: string): { ok: true; name: string; version: string; minEngine: string } | { ok: false; error: string };
+  packPath(root: string, rel: string): string | null;
+  lenientJson(text: string): unknown;
 };
 export default lib;

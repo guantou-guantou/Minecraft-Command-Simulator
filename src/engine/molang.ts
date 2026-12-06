@@ -58,6 +58,7 @@ export type Node =
   | { k: 'num'; v: number }
   | { k: 'str'; v: string }
   | { k: 'var'; scope: 'v' | 't'; name: string }
+  | { k: 'this' }
   | { k: 'call'; name: string; args: Node[]; i: number }
   | { k: 'un'; op: string; e: Node }
   | { k: 'bin'; op: string; l: Node; r: Node }
@@ -82,8 +83,10 @@ const UNSUPPORTED_WORDS = ['loop', 'for_each', 'break', 'continue'];
 class Parser {
   toks: Tok[];
   p = 0;
-  constructor(src: string) {
+  anim: boolean;
+  constructor(src: string, anim = false) {
     this.toks = tokenize(src);
+    this.anim = anim;
   }
   get cur() {
     return this.toks[this.p];
@@ -214,6 +217,7 @@ class Parser {
     const low = t.v.toLowerCase();
     if (low === 'true' || low === 'false') return { k: 'num', v: low === 'true' ? 1 : 0 };
     if (low === 'return') throw new MolangError('"return" must start a statement', t.i);
+    if (this.anim && low === 'this') return { k: 'this' };
     if (UNSUPPORTED_WORDS.includes(low)) throw new MolangError(`"${t.v}" is not supported`, t.i);
     const m = /^(v|variable|t|temp|q|query|math|c|context|array|geometry|texture|material)\.(.+)$/i.exec(t.v);
     if (!m) throw new MolangError(`Unknown identifier "${t.v}"`, t.i);
@@ -230,9 +234,9 @@ class Parser {
       return { k: 'call', name: `math.${name}`, args, i: t.i };
     }
     if (prefix === 'q' || prefix === 'query') {
-      if (!(name in QUERY_ARITY)) throw new MolangError(`Query q.${name} is not simulated`, t.i);
+      if (!this.anim && !(name in QUERY_ARITY)) throw new MolangError(`Query q.${name} is not simulated`, t.i);
       const args = this.eat('(') ? this.args() : [];
-      if (args.length !== QUERY_ARITY[name]) throw new MolangError(`q.${name} takes ${QUERY_ARITY[name]} argument(s), got ${args.length}`, t.i);
+      if (!this.anim && args.length !== QUERY_ARITY[name]) throw new MolangError(`q.${name} takes ${QUERY_ARITY[name]} argument(s), got ${args.length}`, t.i);
       return { k: 'call', name: `q.${name}`, args, i: t.i };
     }
     throw new MolangError(`"${prefix}." is not supported`, t.i);
@@ -241,6 +245,11 @@ class Parser {
 
 export function parseMolang(src: string): Script {
   return new Parser(src).script();
+}
+
+/** Parses an expression of a resource-pack animation: `this` is allowed and every query is accepted (the context answers it). */
+export function parseAnimationMolang(src: string): Script {
+  return new Parser(src, true).script();
 }
 
 /** Returns the first syntax problem in `src`, or null. An empty string is valid. */
@@ -258,6 +267,8 @@ export interface MolangCtx {
   vars: Record<string, MolangValue>;
   temp: Record<string, MolangValue>;
   query(name: string, args: number[]): number;
+  /** The value of `this` (animation expressions only). */
+  this?: number;
 }
 
 const RAD = Math.PI / 180;
@@ -305,6 +316,8 @@ function run(n: Node, ctx: MolangCtx): MolangValue {
     }
     case 'cond':
       return truthy(run(n.c, ctx)) ? run(n.a, ctx) : n.b ? run(n.b, ctx) : 0;
+    case 'this':
+      return ctx.this ?? 0;
     case 'call': {
       const args = n.args.map((a) => num(run(a, ctx)));
       if (n.name.startsWith('math.')) return MATH[n.name.slice(5)](...args);

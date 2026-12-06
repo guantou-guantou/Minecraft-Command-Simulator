@@ -29,6 +29,8 @@ export class World {
   blocks = new Map<string, BlockData>();
   /** How many times each cell was written: a command block that was written again is a new block (it has not run yet). */
   private writes = new Map<string, number>();
+  /** Counts every block write, so a renderer can tell whether the blocks changed. */
+  version = 0;
   scores = new Map<string, Map<string, number>>();
   gamerules: Record<string, GameRuleValue> = { ...GAMERULE_DEFAULTS };
   region: Region;
@@ -119,6 +121,7 @@ export class World {
   setBlockData(p: Vec3, data: BlockData): void {
     this.check(p);
     this.writes.set(key(p), this.generation(p) + 1);
+    this.version++;
     if (data.id === AIR) this.blocks.delete(key(p));
     else this.blocks.set(key(p), structuredClone(data));
   }

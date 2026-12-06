@@ -1,0 +1,6 @@
+{
+  // hand-made test pack
+  "format_version": 2,
+  "header": { "name": "Mini Pack", "version": [1, 0, 0], "min_engine_version": [1, 26, 60] },
+  "modules": [{ "type": "resources", "version": [1, 0, 0] }],
+}

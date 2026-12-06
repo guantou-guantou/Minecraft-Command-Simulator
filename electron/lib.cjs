@@ -128,4 +128,65 @@ function diagnosticsText(i) {
   ].join('\n');
 }
 
-module.exports = { diagnosticsText, decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };
+const PACK_FILES = ['manifest.json', 'blocks.json', 'textures/terrain_texture.json'];
+
+/** Parses JSON that may have comments and trailing commas (resource packs use both). */
+function lenientJson(text) {
+  let out = '';
+  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length;) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+/**
+ * Checks that `dir` is a Bedrock resource pack the renderer can use: manifest.json with a "resources" module, blocks.json and
+ * textures/terrain_texture.json. Returns { ok: true, name, version, minEngine } or { ok: false, error }.
+ */
+function validatePack(fs, dir) {
+  if (typeof dir !== 'string' || !dir) return { ok: false, error: 'No folder chosen' };
+  let stat;
+  try {
+    stat = fs.statSync(dir);
+  } catch {
+    return { ok: false, error: `The folder does not exist: ${dir}` };
+  }
+  if (!stat.isDirectory()) return { ok: false, error: `Not a folder: ${dir}` };
+  const missing = PACK_FILES.filter((f) => !fs.existsSync(path.join(dir, f)));
+  if (missing.length) return { ok: false, error: `Not a Bedrock resource pack: missing ${missing.join(', ')}` };
+  let manifest;
+  try {
+    manifest = lenientJson(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  } catch (e) {
+    return { ok: false, error: `manifest.json cannot be read: ${e.message}` };
+  }
+  const modules = Array.isArray(manifest && manifest.modules) ? manifest.modules : [];
+  if (!modules.some((m) => m && m.type === 'resources')) return { ok: false, error: 'manifest.json has no "resources" module (is this a behaviour pack?)' };
+  const h = manifest.header || {};
+  const ver = (v) => (Array.isArray(v) ? v.join('.') : '');
+  return { ok: true, name: String(h.name || path.basename(dir)), version: ver(h.version), minEngine: ver(h.min_engine_version) };
+}
+
+/** The absolute path of `rel` inside the pack `root`, or null when it would leave the pack (`..`, absolute paths). */
+function packPath(root, rel) {
+  if (typeof root !== 'string' || typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.includes('\0')) return null;
+  const base = path.resolve(root);
+  const full = path.resolve(base, rel);
+  return full.startsWith(base + path.sep) ? full : null;
+}
+
+module.exports = { validatePack, packPath, lenientJson, diagnosticsText, decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };

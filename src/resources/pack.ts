@@ -1,0 +1,178 @@
+import { parseLenientJson } from './json.ts';
+import { parseGeometryFile, type FaceName, type Geometry } from './geometry.ts';
+import { parseAnimationFile, type Animation } from './animation.ts';
+import { evaluate, parseAnimationMolang } from '../engine/molang.ts';
+
+/** How the pack's files are reached (the desktop bridge in the app, the file system in tests). Paths use `/`. */
+export interface PackReader {
+  list(dir: string): Promise<string[]>;
+  text(rel: string): Promise<string | null>;
+  base64(rel: string): Promise<string | null>;
+}
+
+export interface ClientEntity {
+  id: string;
+  textures: Record<string, string>;
+  geometry: Record<string, string>;
+  /** Short name to animation or animation-controller id. */
+  animations: Record<string, string>;
+  animate: string[];
+  renderControllers: string[];
+  /** `min_engine_version` as numbers (empty when missing): files for newer engines replace older ones with the same identifier. */
+  minEngine: number[];
+  /** The `scripts.scale` expression (a number or Molang), or null. */
+  scale: string | null;
+}
+
+export interface RenderController {
+  /** Bone name patterns (`*` matches anything) with the Molang that says whether they are shown. */
+  partVisibility: { pattern: string; expr: string }[];
+}
+
+/** Block ids whose blocks.json entry still uses an older name. */
+export const BLOCK_ALIASES: Record<string, string> = { grass_block: 'grass', iron_chain: 'chain', sea_lantern: 'seaLantern', trip_wire: 'tripWire' };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const strip = (id: string) => id.replace(/^minecraft:/, '');
+
+async function json(r: PackReader, rel: string): Promise<unknown> {
+  const t = await r.text(rel);
+  if (t === null) return null;
+  try {
+    return parseLenientJson(t);
+  } catch {
+    return null;
+  }
+}
+
+async function eachJson(r: PackReader, dir: string): Promise<unknown[]> {
+  const names = (await r.list(dir)).filter((n) => n.endsWith('.json')).sort();
+  return Promise.all(names.map((n) => json(r, `${dir}/${n}`)));
+}
+
+/** The first texture path of a terrain/item texture entry (variations and overlays keep their first image). */
+function texturePath(entry: unknown): string | null {
+  const t = isObj(entry) ? entry.textures : null;
+  const first = Array.isArray(t) ? t[0] : t;
+  if (typeof first === 'string') return first;
+  if (isObj(first) && typeof first.path === 'string') return first.path;
+  return null;
+}
+
+/** Compares dotted version numbers: negative when a is older than b. */
+export function compareVersions(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/** What the renderer needs from a Bedrock resource pack, loaded once. */
+export class PackData {
+  geometries = new Map<string, Geometry>();
+  animations = new Map<string, Animation>();
+  entities = new Map<string, ClientEntity>();
+  renderControllers = new Map<string, RenderController>();
+  blocks: Obj = {};
+  terrain: Obj = {};
+  items: Obj = {};
+  /** Image names (without extension) in textures/items. */
+  itemFiles = new Set<string>();
+  /** Texture paths whose terrain_texture.json entry has an overlay_color: their alpha channel marks the part the biome colour tints (grass sides). */
+  overlays = new Set<string>();
+
+  static async load(r: PackReader): Promise<PackData> {
+    const p = new PackData();
+    const [geos, anims, ents, rcs, blocks, terrain, items, itemFiles] = await Promise.all([
+      eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'),
+      json(r, 'blocks.json'), json(r, 'textures/terrain_texture.json'), json(r, 'textures/item_texture.json'),
+      r.list('textures/items'),
+    ]);
+    p.itemFiles = new Set(itemFiles.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)));
+    for (const g of geos) for (const [k, v] of parseGeometryFile(g, p.geometries)) p.geometries.set(k, v);
+    for (const a of anims) for (const [k, v] of parseAnimationFile(a)) p.animations.set(k, v);
+    for (const e of ents) {
+      const d = isObj(e) && isObj(e['minecraft:client_entity']) && isObj((e['minecraft:client_entity'] as Obj).description) ? ((e['minecraft:client_entity'] as Obj).description as Obj) : null;
+      if (!d || typeof d.identifier !== 'string') continue;
+      const rec = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string')) as Record<string, string> : {});
+      const scripts = isObj(d.scripts) ? d.scripts : {};
+      const minEngine = typeof d.min_engine_version === 'string' ? d.min_engine_version.split('.').map(Number) : [];
+      const old = p.entities.get(d.identifier);
+      if (old && compareVersions(old.minEngine, minEngine) > 0) continue;
+      p.entities.set(d.identifier, {
+        id: d.identifier, minEngine, textures: rec(d.textures), geometry: rec(d.geometry), animations: rec(d.animations),
+        animate: (Array.isArray(scripts.animate) ? scripts.animate : []).flatMap((a) => (typeof a === 'string' ? [a] : isObj(a) ? Object.keys(a) : [])),
+        scale: typeof scripts.scale === 'number' || typeof scripts.scale === 'string' ? String(scripts.scale) : null,
+        renderControllers: (Array.isArray(d.render_controllers) ? d.render_controllers : []).flatMap((c) => (typeof c === 'string' ? [c] : isObj(c) ? Object.keys(c) : [])),
+      });
+    }
+    for (const f of rcs) {
+      const all = isObj(f) && isObj(f.render_controllers) ? f.render_controllers : {};
+      for (const [id, c] of Object.entries(all)) {
+        if (!isObj(c)) continue;
+        const partVisibility = (Array.isArray(c.part_visibility) ? c.part_visibility : []).flatMap((o) => (isObj(o) ? Object.entries(o).map(([pattern, expr]) => ({ pattern, expr: String(expr) })) : []));
+        p.renderControllers.set(id, { partVisibility });
+      }
+    }
+    for (const entry of Object.values(isObj(terrain) && isObj(terrain.texture_data) ? terrain.texture_data : {})) {
+      const list = isObj(entry) && Array.isArray(entry.textures) ? entry.textures : [];
+      for (const x of list) if (isObj(x) && typeof x.path === 'string' && 'overlay_color' in x) p.overlays.add(x.path);
+    }
+    p.blocks = isObj(blocks) ? blocks : {};
+    p.terrain = isObj(terrain) && isObj(terrain.texture_data) ? terrain.texture_data : {};
+    p.items = isObj(items) && isObj(items.texture_data) ? items.texture_data : {};
+    return p;
+  }
+
+  /** The texture path of every face of a block, or null when the pack has no textures for it. */
+  blockFaces(id: string): Record<FaceName, string> | null {
+    const name = strip(id);
+    const entry = this.blocks[name] ?? this.blocks[BLOCK_ALIASES[name] ?? ''];
+    const tex = isObj(entry) ? entry.textures : undefined;
+    const path = (key: unknown) => (typeof key === 'string' ? texturePath(this.terrain[key]) : null);
+    if (typeof tex === 'string') {
+      const p = path(tex);
+      return p ? { north: p, south: p, east: p, west: p, up: p, down: p } : null;
+    }
+    if (!isObj(tex)) return null;
+    const side = path(tex.side);
+    const out = {
+      up: path(tex.up), down: path(tex.down),
+      north: path(tex.north) ?? side, south: path(tex.south) ?? side, east: path(tex.east) ?? side, west: path(tex.west) ?? side,
+    };
+    return Object.values(out).every((v) => v) ? (out as Record<FaceName, string>) : null;
+  }
+
+  /** The flat icon of an item: its item_texture.json entry, else textures/items/<id>.png; null when there is neither. */
+  itemTexture(id: string): string | null {
+    const name = strip(id);
+    return texturePath(this.items[name]) ?? (this.itemFiles.has(name) ? `textures/items/${name}` : null);
+  }
+
+  /**
+   * Bones no render controller shows, given the queries (anything not answered is 0). Each controller is a layer (the model,
+   * a saddle, armour, ...), so a bone is hidden only when every controller hides it; inside one controller a later entry for
+   * the same bone wins, as in the game.
+   */
+  hiddenBones(entity: ClientEntity, geo: Geometry, query: (name: string) => number): Set<string> {
+    const layers: Set<string>[] = [];
+    for (const id of entity.renderControllers) {
+      const shown = new Map<string, boolean>();
+      for (const { pattern, expr } of this.renderControllers.get(id)?.partVisibility ?? []) {
+        let on = true;
+        try {
+          const v = evaluate(parseAnimationMolang(expr), { vars: {}, temp: {}, query: (n) => query(n) }).value;
+          on = v !== 0 && v !== null && v !== '';
+        } catch {
+          // keep the bone shown when the expression cannot be read
+        }
+        const re = new RegExp(`^${pattern.toLowerCase().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+        for (const b of geo.bones) if (re.test(b.name.toLowerCase())) shown.set(b.name.toLowerCase(), on);
+      }
+      layers.push(new Set([...shown].filter(([, on]) => !on).map(([b]) => b)));
+    }
+    return layers.length ? new Set([...layers[0]].filter((b) => layers.every((l) => l.has(b)))) : new Set();
+  }
+}

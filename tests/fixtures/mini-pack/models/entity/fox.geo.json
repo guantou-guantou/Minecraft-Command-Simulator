@@ -1,0 +1,8 @@
+{ "format_version": "1.12.0", "minecraft:geometry": [{ "description": { "identifier": "geometry.fox", "texture_width": 32, "texture_height": 32 },
+  "bones": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "body", "parent": "root", "pivot": [0, 8, 0], "cubes": [{ "origin": [-2, 4, -2], "size": [4, 4, 4], "uv": [0, 0] }] },
+    { "name": "head", "parent": "body", "pivot": [0, 8, -2], "cubes": [{ "origin": [-1, 8, -4], "size": [2, 2, 2], "uv": [0, 16] }] },
+    { "name": "head_sleeping", "parent": "head", "pivot": [0, 8, -2], "cubes": [{ "origin": [-1, 8, -4], "size": [2, 2, 2], "uv": [0, 16] }] },
+    { "name": "held_item", "parent": "head", "pivot": [0, 9, -5] }
+  ] }] }

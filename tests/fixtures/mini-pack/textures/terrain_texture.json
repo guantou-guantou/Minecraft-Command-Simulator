@@ -1,0 +1,1 @@
+{ "texture_data": { "stone": { "textures": ["textures/blocks/stone", "textures/blocks/stone_granite"] }, "grass_top": { "textures": "textures/blocks/grass_top" }, "dirt": { "textures": { "path": "textures/blocks/dirt" } }, "grass_side": { "textures": "textures/blocks/grass_side" } } }
