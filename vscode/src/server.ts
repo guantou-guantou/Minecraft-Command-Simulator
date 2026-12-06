@@ -1,9 +1,10 @@
 import {
   CompletionItemKind, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, SemanticTokensBuilder, SymbolKind, TextDocuments, TextDocumentSyncKind,
-  type CompletionItem, type DocumentSymbol, type InitializeResult,
+  CodeActionKind, type CodeAction, type Diagnostic, type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { sceneToBdx, sceneToMcstructure, structureToScript, type BdxOptions, type ImportOptions } from './convert.ts';
+import { MISSING_SLASH_THRESHOLD, findMissingSlash } from '../../src/language/missing-slash.ts';
 import { profileNodes, worldNodes } from './views.ts';
 import { Sessions, type SessionAction, type SessionOptions } from './session.ts';
 import { chainNames, completions, definition, format, highlightTokens, hover, problems, exportScript, runAll, runScript, signatures, symbols, tests, type ExportOptions, type RunOptions } from './service.ts';
@@ -30,6 +31,7 @@ connection.onInitialize((): InitializeResult => ({
     hoverProvider: true,
     signatureHelpProvider: { triggerCharacters: [' ', '(', ','], retriggerCharacters: [' ', ','] },
     documentFormattingProvider: true,
+    codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
     documentSymbolProvider: true,
     definitionProvider: true,
     semanticTokensProvider: { legend: { tokenTypes: TOKEN_TYPES, tokenModifiers: [] }, full: true },
@@ -41,16 +43,24 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function validate(doc: TextDocument): void {
   const text = doc.getText();
-  connection.sendDiagnostics({
-    uri: doc.uri,
-    version: doc.version,
-    diagnostics: problems(text).map((p) => ({
-      range: { start: doc.positionAt(p.from), end: doc.positionAt(p.to) },
-      message: p.message,
-      severity: DiagnosticSeverity.Error,
+  const diagnostics: Diagnostic[] = problems(text).map((p) => ({
+    range: { start: doc.positionAt(p.from), end: doc.positionAt(p.to) },
+    message: p.message,
+    severity: DiagnosticSeverity.Error,
+    source: 'mcsim',
+  }));
+  const slashless = findMissingSlash(text);
+  if (slashless.length >= MISSING_SLASH_THRESHOLD) {
+    const line = text.split('\n')[slashless[0]].replace(/\r$/, '');
+    diagnostics.push({
+      range: { start: { line: slashless[0], character: line.length - line.trimStart().length }, end: { line: slashless[0], character: line.length } },
+      message: `${slashless.length} lines look like commands but have no leading "/" (pasted from the game?). Quick fix: add "/" to all of them.`,
+      severity: DiagnosticSeverity.Information,
       source: 'mcsim',
-    })),
-  });
+      code: 'missing-slash',
+    });
+  }
+  connection.sendDiagnostics({ uri: doc.uri, version: doc.version, diagnostics });
 }
 
 documents.onDidChangeContent((e) => {
@@ -135,6 +145,19 @@ connection.languages.semanticTokens.on((p) => {
   const builder = new SemanticTokensBuilder();
   if (doc) for (const t of highlightTokens(doc.getText())) builder.push(t.line, t.from, t.to - t.from, TOKEN_TYPES.indexOf(TOKEN_OF[t.cls] ?? 'mcsimComment'), 0);
   return builder.build();
+});
+
+connection.onCodeAction((p) => {
+  const doc = documents.get(p.textDocument.uri);
+  if (!doc) return [];
+  const lines = findMissingSlash(doc.getText());
+  const text = doc.getText().split('\n');
+  const edit = (ls: number[]) => ({ changes: { [doc.uri]: ls.map((l) => ({ range: { start: { line: l, character: text[l].length - text[l].trimStart().length }, end: { line: l, character: text[l].length - text[l].trimStart().length } }, newText: '/' })) } });
+  const actions: CodeAction[] = [];
+  const here = lines.filter((l) => l >= p.range.start.line && l <= p.range.end.line);
+  if (here.length) actions.push({ title: here.length === 1 ? 'Add "/" to this line' : `Add "/" to these ${here.length} lines`, kind: CodeActionKind.QuickFix, edit: edit(here) });
+  if (lines.length >= MISSING_SLASH_THRESHOLD) actions.push({ title: `Add "/" to all ${lines.length} command lines`, kind: CodeActionKind.QuickFix, isPreferred: true, edit: edit(lines) });
+  return actions;
 });
 
 connection.onRequest('mcsim/chains', (p: { text: string }) => chainNames(p.text));

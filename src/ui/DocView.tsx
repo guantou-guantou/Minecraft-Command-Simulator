@@ -23,6 +23,7 @@ import { holderName } from '../engine/scoreboard.ts';
 import { fmtBlock } from '../engine/world.ts';
 import { joinScript, wrapScript } from '../language/format.ts';
 import { logicalLines } from '../language/lines.ts';
+import { MISSING_SLASH_THRESHOLD, addSlashes, findMissingSlash } from '../language/missing-slash.ts';
 import type { PluginHost } from '../plugins/host.ts';
 import { EditorView } from '@codemirror/view';
 import { ChainPicker } from './ChainPicker.tsx';
@@ -96,6 +97,11 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const [execId, setExecId] = useState('');
   const [sel, setSel] = useState<Selection>(null);
   const [softWrap, setSoftWrap] = useState(true);
+  const [slashIgnored, setSlashIgnored] = useState(0);
+  const missingSlash = useMemo(() => findMissingSlash(text), [text]);
+  useEffect(() => {
+    if (missingSlash.length < MISSING_SLASH_THRESHOLD) setSlashIgnored(0);
+  }, [missingSlash.length]);
   const [showEol, setShowEol] = useState(false);
   const [hintMode, setHintMode] = useState<HintMode>(loadHintMode);
   const [panelId, setPanelId] = useState<string | null>(null);
@@ -303,6 +309,13 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
                 <button title={t('script.joinTip')} onClick={() => setText(joinScript(text))}>{t('script.join')}</button>
               </span>
             </h3>
+            {missingSlash.length >= MISSING_SLASH_THRESHOLD && missingSlash.length > slashIgnored && (
+              <div className="slashbar">
+                <span>{t('slash.found', { n: missingSlash.length })}</span>
+                <button onClick={() => setText(addSlashes(text, missingSlash))}>{t('slash.fix', { n: missingSlash.length })}</button>
+                <button onClick={() => setSlashIgnored(missingSlash.length)}>{t('slash.dismiss')}</button>
+              </div>
+            )}
             <CodeEditor value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
             {diagnostics.length > 0 && (
               <div className="diags">

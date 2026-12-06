@@ -194,6 +194,25 @@ test('the side bar shows the chains with their check boxes, the world and the pr
   assert.deepEqual(fresh.profile.map((n) => n.label), ['No command has run yet']);
 });
 
+test('four commands without a slash raise a hint with a quick fix that adds them all', async () => {
+  const doc = await untitled('chain a at (0, 0, 0):\n    say 1\n    say 2\n    say 3\n');
+  await vscode.window.showTextDocument(doc);
+  const edit = new vscode.WorkspaceEdit();
+  edit.insert(doc.uri, new vscode.Position(4, 0), '    say 4\n');
+  await vscode.workspace.applyEdit(edit);
+  const hint = await until('the hint', () => vscode.languages.getDiagnostics(doc.uri).find((d) => d.code === 'missing-slash'));
+  assert.equal(hint.severity, vscode.DiagnosticSeverity.Information);
+  assert.match(hint.message, /^4 lines look like commands/);
+  const actions = await run<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(1, 0, 1, 0));
+  const titles = actions.map((a) => a.title);
+  assert.ok(titles.includes('Add "/" to this line'), titles.join(' | '));
+  const all = actions.find((a) => a.title === 'Add "/" to all 4 command lines')!;
+  assert.ok(all);
+  assert.ok(await vscode.workspace.applyEdit(all.edit!));
+  assert.equal(doc.getText(), 'chain a at (0, 0, 0):\n    /say 1\n    /say 2\n    /say 3\n    /say 4\n');
+  await until('the hint to go away', () => !vscode.languages.getDiagnostics(doc.uri).some((d) => d.code === 'missing-slash'));
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

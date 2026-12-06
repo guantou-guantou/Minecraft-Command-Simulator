@@ -2,7 +2,7 @@
     "name": "mcsim-vscode",
     "displayName": "MC Command Simulator",
     "description": "Language support for MC Command Simulator scripts (.mcsim): diagnostics, completion, hover, signature help and tests",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "publisher": "mc-command-sim",
     "private": true,
     "license": "MIT",

@@ -3,7 +3,7 @@ import { Annotation, Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, 
 import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, keymap, lineNumbers, type DecorationSet, type ViewUpdate, ViewPlugin } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
-import { acceptCompletion, autocompletion, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { complete, type Candidate, type Scene } from '../language/complete.ts';
 import { stripComment } from '../language/lines.ts';
@@ -281,6 +281,8 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
         hints,
         hintC.current.of(hintModeExtension(hintMode)),
         search({ top: true }),
+        closeBrackets(),
+        EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{', '"'] } }]),
         wrapC.current.of(wrap ? EditorView.lineWrapping : []),
         langC.current.of(EditorState.phrases.of(lang === 'zh' ? ZH_PHRASES : {})),
         autocompletion({ override: [source], activateOnTyping: true, closeOnBlur: true, icons: false, maxRenderedOptions: 12 }),
@@ -294,7 +296,7 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
             { key: 'Shift-Tab', run: indentLess },
           ]),
         ),
-        keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+        keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) live.current.onChange(u.state.doc.toString());
         }),

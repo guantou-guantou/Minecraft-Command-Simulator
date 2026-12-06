@@ -23,6 +23,8 @@ button:disabled { opacity: .4; }
 .hl-prop { color: #9cdcfe; }
 .hl-var { color: #9cdcfe; }
 .hl-const { color: #4fc1ff; }
+.slashbar { display: flex; gap: 8px; align-items: center; background: #2a2a1a; color: #e8d48a; padding: 3px 8px; font-size: 12px; }
+.slashbar span { flex: 1; }
 .diags { max-height: 70px; overflow: auto; background: #2a1a1a; color: #f88; padding: 2px 8px; font-size: 12px; }
 .diags div { cursor: pointer; }
 .row { padding: 2px 8px; border-bottom: 1px solid #262626; font-family: Consolas, monospace; font-size: 12px; cursor: pointer; }
