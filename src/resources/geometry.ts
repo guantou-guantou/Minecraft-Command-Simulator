@@ -6,6 +6,8 @@ export const FACE_NAMES: FaceName[] = ['north', 'south', 'east', 'west', 'up', '
 export interface FaceUv {
   uv: [number, number];
   size: [number, number];
+  /** Turns the texture rectangle a quarter: 1 puts its top-left on the face's bottom-left, 2 on the top-right (for faces whose texture runs the other way, like the sides of a bed). */
+  rotate?: 1 | 2;
 }
 
 export interface Cube {
@@ -116,4 +118,17 @@ export function parseGeometryFile(json: unknown, known: Map<string, Geometry> = 
     });
   }
   return out;
+}
+
+/**
+ * What `this` is in a position channel of each bone (lower-case names): the pivot relative to the parent's pivot, a root bone
+ * counting from (0, 24, 0), the top of a 24-pixel model. The game's own animations use it ("x - this" puts the bone at x).
+ */
+export function positionBase(geo: Geometry): Map<string, Vec3> {
+  const byName = new Map(geo.bones.map((b) => [b.name.toLowerCase(), b]));
+  return new Map(geo.bones.map((b) => {
+    const parent = b.parent ? byName.get(b.parent.toLowerCase()) : undefined;
+    const origin: Vec3 = parent ? parent.pivot : [0, 24, 0];
+    return [b.name.toLowerCase(), [b.pivot[0] - origin[0], b.pivot[1] - origin[1], b.pivot[2] - origin[2]] as Vec3];
+  }));
 }

@@ -101,10 +101,15 @@ export function geometryBatches(geo: Geometry, bones: Map<string, Mat4>, world: 
       const at = (p: Vec3) => pts[(p[0] === lo[0] ? 0 : 4) + (p[1] === lo[1] ? 0 : 2) + (p[2] === lo[2] ? 0 : 1)];
       const faces = faceCorners(lo, hi);
       const uvs = cubeUvs(c);
+      const own = Array.isArray(c.uv) ? null : c.uv;
       for (const f of Object.keys(faces) as FaceName[]) {
         const r = uvs[f];
         if (!r) continue;
-        quad(b, faces[f].map(at), [r[0] / geo.textureWidth, r[1] / geo.textureHeight, r[2] / geo.textureWidth, r[3] / geo.textureHeight]);
+        const [u1, v1, u2, v2] = [r[0] / geo.textureWidth, r[1] / geo.textureHeight, r[2] / geo.textureWidth, r[3] / geo.textureHeight];
+        const turn = own?.[f]?.rotate;
+        if (turn === 1) quadUv(b, faces[f].map(at), [[u1, v2], [u1, v1], [u2, v1], [u2, v2]]);
+        else if (turn === 2) quadUv(b, faces[f].map(at), [[u1, v1], [u1, v2], [u2, v2], [u2, v1]]);
+        else quad(b, faces[f].map(at), [u1, v1, u2, v2]);
       }
     }
   }

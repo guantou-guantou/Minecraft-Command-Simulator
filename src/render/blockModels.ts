@@ -18,7 +18,7 @@ const geo = (w: number, h: number, ...cubes: Cube[]): Geometry => {
   const bone: Bone = { name: 'm', parent: null, pivot: [0, 0, 0], rotation: [0, 0, 0], bindRotation: [0, 0, 0], mirror: false, cubes, locators: {} };
   return { id: 'block', textureWidth: w, textureHeight: h, bones: [bone] };
 };
-const face = (u: number, v: number, w: number, h: number) => ({ uv: [u, v] as [number, number], size: [w, h] as [number, number] });
+const face = (u: number, v: number, w: number, h: number): { uv: [number, number]; size: [number, number]; rotate?: 1 | 2 } => ({ uv: [u, v], size: [w, h] });
 
 /** Minecraft yaw (0 south, 90 west, 180 north, 270 east) of the side a block faces. */
 const YAW: Record<string, number> = { south: 0, west: 90, north: 180, east: 270 };
@@ -28,16 +28,21 @@ const CHEST = geo(64, 64, cube([-7, 0, -7], [14, 10, 14], [0, 19]), cube([-7, 9,
 const STANDING_SIGN = geo(64, 32, cube([-12, 12, -1], [24, 12, 2], [0, 0]), cube([-1, 0, -1], [2, 14, 2], [0, 14]));
 const WALL_SIGN = geo(64, 32, cube([-12, 6, 10], [24, 12, 2], [0, 0]));
 
-/** One half of a bed: the full bed is one 16 x 32 x 6 box in the texture (top at 6,6, underside at 28,6, headboard at 6,0, foot end at 22,0). */
+/**
+ * One half of a bed: the full bed is one 16 x 32 x 6 box in the texture (top at 6,6, underside at 28,6, headboard at 6,0, foot
+ * end at 22,0, the long sides at 0,6 and 22,6), so a half uses the first or the second 16 rows of it. Legs are 3 x 3 x 3 boxes
+ * at (0,38), (12,38), (0,44) and (12,44).
+ */
 function bedHalf(head: boolean): Geometry {
   const v = head ? 6 : 22;
-  const sides = face(6, 22, 16, 6);
+  const end = face(head ? 6 : 22, 6, 16, -6);
   const top: Partial<Record<FaceName, ReturnType<typeof face>>> = {
-    up: face(6, v, 16, 16), down: face(28, v, 16, 16), east: sides, west: sides,
-    north: head ? face(6, 6, 16, -6) : sides, south: head ? sides : face(22, 6, 16, -6),
+    up: face(6, v, 16, 16), down: face(28, v, 16, 16),
+    east: { ...face(22, v, 6, 16), rotate: 1 }, west: { ...face(6, v, -6, 16), rotate: 2 },
+    north: head ? end : face(6, 22, 16, 6), south: head ? face(6, 22, 16, 6) : end,
   };
   const z = head ? -8 : 5;
-  return geo(64, 64, cube([-8, 3, -8], [16, 6, 16], top), cube([-8, 0, z], [3, 3, 3], [0, 38]), cube([5, 0, z], [3, 3, 3], [0, 38]));
+  return geo(64, 64, cube([-8, 3, -8], [16, 6, 16], top), cube([-8, 0, z], [3, 3, 3], [head ? 0 : 0, head ? 38 : 44]), cube([5, 0, z], [3, 3, 3], [12, head ? 38 : 44]));
 }
 
 const BED_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'silver', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];

@@ -123,6 +123,8 @@ export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape
   if (/_pane$/.test(name) || name === 'iron_bars' || /_bars$/.test(name)) {
     const alpha = TRANSLUCENT.test(name) ? CLEAR : undefined;
     const [e, n, s, w] = connections(near, /_pane$|^iron_bars$|_bars$/);
+    if (e && w && !n && !s) return { kind: 'boxes', boxes: [px(0, 0, 7, 16, 16, 9)], alpha, edge: true };
+    if (n && s && !e && !w) return { kind: 'boxes', boxes: [px(7, 0, 0, 9, 16, 16)], alpha, edge: true };
     const boxes = [px(7, 0, 7, 9, 16, 9)];
     if (e) boxes.push(px(9, 0, 7, 16, 16, 9));
     if (w) boxes.push(px(0, 0, 7, 7, 16, 9));
@@ -151,7 +153,15 @@ export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape
     return { kind: 'boxes', boxes: [d[0] > 0 ? px(13, 0, 0, 16, 16, 16) : d[0] < 0 ? px(0, 0, 0, 3, 16, 16) : d[2] > 0 ? px(0, 0, 13, 16, 16, 16) : px(0, 0, 0, 16, 16, 3)] };
   }
   if (/(^|_)chest$/.test(name) && !/minecart/.test(name)) return { kind: 'boxes', boxes: [px(1, 0, 1, 15, 14, 15)] };
-  if (name === 'bed') return { kind: 'boxes', boxes: [px(0, 3, 0, 16, 9, 16), px(0, 0, 0, 3, 3, 3), px(13, 0, 13, 16, 3, 16)] };
+  if (name === 'bed') {
+    const d = [[0, 1], [-1, 0], [0, -1], [1, 0]][Number(st(states, 'direction') ?? 0) & 3];
+    const sign = isTrue(st(states, 'head_piece_bit')) ? 1 : -1;
+    const ex = d[0] * sign;
+    const ez = d[1] * sign;
+    const xs = ez !== 0 ? [[0, 3], [13, 16]] : [ex > 0 ? [13, 16] : [0, 3]];
+    const zs = ex !== 0 ? [[0, 3], [13, 16]] : [ez > 0 ? [13, 16] : [0, 3]];
+    return { kind: 'boxes', boxes: [px(0, 3, 0, 16, 9, 16), ...xs.flatMap((x) => zs.map((z) => px(x[0], 0, z[0], x[1], 3, z[1])))] };
+  }
   if (/_standing_sign$/.test(name) || name === 'standing_sign') {
     const dir = Number(st(states, 'ground_sign_direction') ?? 0);
     const alongX = ((dir + 2) >> 2) % 2 === 0;

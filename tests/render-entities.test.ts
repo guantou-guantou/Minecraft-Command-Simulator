@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PackData } from '../src/resources/pack.ts';
-import { parseGeometryFile } from '../src/resources/geometry.ts';
+import { parseGeometryFile, positionBase } from '../src/resources/geometry.ts';
 import { parseAnimationFile, poseBones } from '../src/resources/animation.ts';
 import { cornerOf, opaque } from '../src/resources/tga.ts';
 import { entityBatches, restAnimations } from '../src/render/entities.ts';
@@ -42,13 +42,19 @@ test('a quadruped whose body box is tall in the file is laid down about its pivo
   assert.ok(b.hi[2] - b.lo[2] > 0.9 && b.hi[1] - b.lo[1] < 0.8, 'about a block long and under a block tall (it was 1 block tall and under half a block long)');
 });
 
-test('`this` in a position channel is the bone pivot with y counted from the top of a 24-pixel model', () => {
-  const anims = parseAnimationFile({ animations: { a: { bones: { leg: { position: ['-2.5 - this', '-16 - this', '7 - this'] } } } } }).get('a')!;
-  const pivots = new Map([['leg', [-2.5, 8, 7] as [number, number, number]]]);
-  const p = poseBones([anims], { bind: new Map([['leg', [0, 0, 0]]]), pivots, vars: {}, query: () => 0 }).get('leg')!;
-  assert.deepEqual(p.position, [0, 0, 0], 'the bone stays where its pivot is');
-  const moved = parseAnimationFile({ animations: { a: { bones: { leg: { position: ['-2.5 - this', '-16 - this', '2 - this'] } } } } }).get('a')!;
-  assert.deepEqual(poseBones([moved], { bind: new Map([['leg', [0, 0, 0]]]), pivots, vars: {}, query: () => 0 }).get('leg')!.position, [0, 0, -5]);
+test('`this` in a position channel is the pivot relative to the parent pivot (a root bone counts from the top of a 24-pixel model)', () => {
+  const geo = parseGeometryFile({ 'minecraft:geometry': [{ description: { identifier: 'g' }, bones: [
+    { name: 'leg', pivot: [-2.5, 8, 7] },
+    { name: 'body', pivot: [0, 38, 0] },
+    { name: 'head', parent: 'body', pivot: [0, 24, 0] },
+  ] }] }).get('g')!;
+  const base = positionBase(geo);
+  assert.deepEqual([base.get('leg'), base.get('head')], [[-2.5, -16, 7], [0, -14, 0]]);
+  const anims = parseAnimationFile({ animations: { a: { bones: { leg: { position: ['-2.5 - this', '-16 - this', '7 - this'] }, head: { position: ['-this', '-this', '-this'] } } } } }).get('a')!;
+  const bind = new Map([['leg', [0, 0, 0] as [number, number, number]], ['body', [0, 0, 0] as [number, number, number]], ['head', [0, 0, 0] as [number, number, number]]]);
+  const pose = poseBones([anims], { bind, pivots: base, vars: {}, query: () => 0 });
+  assert.deepEqual(pose.get('leg')!.position, [0, 0, 0], 'the bone stays where its pivot is');
+  assert.deepEqual(pose.get('head')!.position, [0, 14, 0], 'a child that is meant to go to 0 moves up by the distance of its pivot below the parent pivot');
 });
 
 test('.tga entity textures are opaque (their alpha is a material mask); a flowing liquid uses a quarter of its frame', () => {

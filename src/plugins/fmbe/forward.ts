@@ -2,10 +2,11 @@ import type { Entity } from '../../engine/types.ts';
 import { Simulation } from '../../engine/simulation.ts';
 import { parse } from '../../language/parser.ts';
 import { poseBones, type Animation } from '../../resources/animation.ts';
-import type { Geometry } from '../../resources/geometry.ts';
+import { positionBase, type Geometry } from '../../resources/geometry.ts';
 import { invertAffine, mul, mulAll, translate, type Mat4 } from '../../resources/mat4.ts';
 import type { ClientEntity, PackData } from '../../resources/pack.ts';
 import { boneMatrices, entityMatrix } from '../../resources/skeleton.ts';
+import { restGeometry } from '../../render/entities.ts';
 import { blockBatches, geometryBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
 import { prerequisiteCommands } from './core.ts';
 import { effectiveVars, hasStandardOutputs, modelMatrix } from './render.ts';
@@ -16,8 +17,8 @@ export const HELD_BONE = 'held_item';
 export interface FoxRig {
   entity: ClientEntity;
   geo: Geometry;
-  /** The geometry to draw. The body box is NOT laid down here: the prerequisite's `animation.warden.move` already turns the body by 90 degrees, which in game (user, 2026-12) leaves the body lying. */
-  drawGeo: Geometry;
+  /** The geometry to draw while the body is not turned by an animation: the fox's tall body and tail boxes laid down. Once the prerequisite's `animation.warden.move` turns the body by 90 degrees the body lies without it (user, 2026-12), so `geo` is used. */
+  restGeo: Geometry;
   texture: string;
   /** The animations the fox always plays (its `animate` list without the controllers). */
   base: Animation[];
@@ -33,14 +34,15 @@ export interface FoxRig {
 const queryFor = (e: Pick<Entity, 'rot'>) => (name: string) => (name === 'model_scale' ? 1 / 16 : name === 'body_y_rotation' ? e.rot[0] : 0);
 
 /** The world matrix of every bone of a fox and of its held_item bone, from the animations it plays and its variables. */
-export function foxPose(rig: FoxRig, pack: PackData, e: Pick<Entity, 'anims' | 'molang' | 'pos' | 'rot'>): { bones: Map<string, Mat4>; world: Mat4; held: Mat4; missing: string[] } {
+export function foxPose(rig: FoxRig, pack: PackData, e: Pick<Entity, 'anims' | 'molang' | 'pos' | 'rot'>): { bones: Map<string, Mat4>; world: Mat4; held: Mat4; missing: string[]; turned: boolean } {
   const ids = Object.values(e.anims).map((a) => a.animation);
   const missing = ids.filter((id) => !pack.animations.has(id));
   const anims = [...rig.base, ...ids.flatMap((id) => pack.animations.get(id) ?? [])];
   const bind = new Map(rig.geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
-  const bones = boneMatrices(rig.geo, poseBones(anims, { bind, vars: e.molang, query: queryFor(e) }));
+  const pose = poseBones(anims, { bind, pivots: positionBase(rig.geo), vars: e.molang, query: queryFor(e) });
+  const bones = boneMatrices(rig.geo, pose);
   const world = entityMatrix(e.pos, e.rot[0]);
-  return { bones, world, held: mul(world, bones.get(HELD_BONE)!), missing };
+  return { bones, world, held: mul(world, bones.get(HELD_BONE)!), missing, turned: Math.abs(pose.get('body')?.rotation[0] ?? 0) > 1 };
 }
 
 /**
@@ -70,7 +72,7 @@ export function foxRig(pack: PackData): FoxRig | { error: string } {
   if (!texture) return { error: 'The fox has no texture in the resource pack' };
   const base = entity.animate.map((a) => entity.animations[a]).filter((id) => id && !id.startsWith('controller.')).flatMap((id) => pack.animations.get(id) ?? []);
   const hidden = pack.hiddenBones(entity, geo, () => 0);
-  const rig = { entity, geo, drawGeo: geo, texture, base, hidden };
+  const rig = { entity, geo, restGeo: restGeometry(pack, entity, geo), texture, base, hidden };
   return { ...rig, itemOffset: provisionalItemOffset(rig, pack) };
 }
 
@@ -87,8 +89,8 @@ export const HELD_SLOT = 'slot.weapon.mainhand:0';
 
 /** The triangles of one fox and the block or item it holds; `item` says what was drawn for the held item. */
 export function foxBatches(rig: FoxRig, pack: PackData, e: Entity, out: Batches = new Map(), showFox = true): { item: 'block' | 'sprite' | 'none' | 'empty'; missing: string[] } {
-  const { bones, world, held, missing } = foxPose(rig, pack, e);
-  if (showFox) geometryBatches(rig.drawGeo, bones, world, rig.texture, rig.hidden, out);
+  const { bones, world, held, missing, turned } = foxPose(rig, pack, e);
+  if (showFox) geometryBatches(turned ? rig.geo : rig.restGeo, bones, world, rig.texture, rig.hidden, out);
   const id = e.items[HELD_SLOT]?.id;
   if (!id) return { item: 'empty', missing };
   const m = hasStandardOutputs(e.molang) ? formulaMatrix(e) : mul(held, rig.itemOffset);

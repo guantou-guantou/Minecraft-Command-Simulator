@@ -79,7 +79,7 @@ export interface BonePose {
 export interface PoseInput {
   /** The bind pose rotation of each bone (lower-case names). */
   bind: Map<string, Vec3>;
-  /** The pivot of each bone (lower-case names): `this` in a position channel is the pivot with y counted from the top of a 24-pixel model, as the game's own animations use it. */
+  /** `this` in a position channel for each bone (lower-case names), see `positionBase`. */
   pivots?: Map<string, Vec3>;
   vars: Record<string, MolangValue>;
   query(name: string, args: number[]): number;
@@ -105,7 +105,7 @@ export function poseBones(anims: Animation[], input: PoseInput): Map<string, Bon
         const target = p[ch];
         for (let i = 0; i < 3; i++) {
           const pv = input.pivots?.get(bone);
-          const base = ch === 'position' && pv ? [pv[0], pv[1] - 24, pv[2]][i] : 0;
+          const base = ch === 'position' && pv ? pv[i] : 0;
           const ctx: MolangCtx = { vars: input.vars, temp: {}, query: input.query, this: base + target[i] };
           const raw = typeof c[i] === 'number' ? (c[i] as number) : evaluate(c[i] as Script, ctx).value;
           const v = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
