@@ -23,9 +23,7 @@ function inlineHtml(inline: Inline[], o: RenderOptions): string {
       if (i.t === 'text') return esc(i.text).replace(/\n/g, ' ');
       if (i.t === 'code') return `<code>${esc(i.text)}</code>`;
       const inner = inlineHtml(i.children, o);
-      if (i.t === 'bold') return `<strong>${inner}</strong>`;
-      if (i.t === 'italic') return `<em>${inner}</em>`;
-      if (i.t === 'strike') return `<del>${inner}</del>`;
+      if (i.t !== 'link') return i.t === 'bold' ? `<strong>${inner}</strong>` : i.t === 'italic' ? `<em>${inner}</em>` : `<del>${inner}</del>`;
       if (/^https?:\/\//.test(i.href)) return `<a href="${esc(i.href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
       if (i.href.startsWith('#')) return `<a href="${esc(i.href)}">${inner}</a>`;
       const to = o.links?.[i.href];
