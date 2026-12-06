@@ -9,7 +9,8 @@
 - 指令引擎：选择器、`execute`、记分板、骑乘（`ride`）、FMBE / Molang 等；每条指令标明支持程度（完整模拟、检查并记录、仅检查语法）
 - `while` 循环、`if:` / `run:` 断链、`function` 块
 - `test` 测试块：为脚本编写断言并批量运行
-- 链结构图：把命令方块画成可转动、缩放的立体图，标出链的走向和上一刻执行过的方块
+- 链结构图：把命令方块画成可转动、缩放的立体图（WebGL），标出链的走向和上一刻执行过的方块
+- 场景视图：把整个世界（方块、实体）按资源包的贴图和模型画成三维图，可点选查看；FMBE 预览也可以按资源包里的动画算出姿态。**需要你自己提供基岩版资源包，程序不带任何游戏贴图**，见下文“资源包”
 - 单步执行和性能剖析：逐个命令方块执行，按行统计执行次数、失败次数和耗时
 - 结构与 BDX 转换：导入/导出 `.mcstructure` 和 BDX，结构转脚本，实体转命令方块链
 - 粒子面板：多视图同时显示，各视图独立控制，支持最大化网格模式
@@ -58,6 +59,12 @@ npm ci --ignore-scripts
 npm run package        # 生成 mcsim-vscode-x.y.z.vsix
 code --install-extension mcsim-vscode-x.y.z.vsix
 ```
+
+## 资源包
+
+场景视图和 FMBE 的资源包预览需要一个**基岩版资源包文件夹**，程序**不带、也不分发**任何游戏贴图或模型：它们的版权归 Mojang（官方样本仓库的许可文件写着 "(c) Mojang AB. All rights reserved"，下载即同意 Minecraft 最终用户许可协议），本项目的 MIT 许可证只覆盖本项目自己的代码，不包括资源包。程序只在你的电脑上、运行时从你选的文件夹读取文件来画图，不会复制、修改或上传。
+
+最省事的来源是 Mojang 公开的 [bedrock-samples](https://github.com/Mojang/bedrock-samples) 里的 `resource_pack` 文件夹（只下载它：`git clone --depth 1 --filter=blob:none --sparse <仓库地址>`，再 `git sparse-checkout set resource_pack`）。在场景页签或 FMBE 面板点“选择文件夹...”即可。我们用它的 1.26.60 版测试过；网易版自己的资源包是否一致没有核对。没有资源包时，命令链模式和原来的 FMBE 预览照常可用，只有场景视图不能用。详见语法教学 9.6。
 
 ## 系统要求
 
