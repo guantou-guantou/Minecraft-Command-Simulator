@@ -6,6 +6,7 @@ import type { Geometry } from '../../resources/geometry.ts';
 import { invertAffine, mul, mulAll, translate, type Mat4 } from '../../resources/mat4.ts';
 import type { ClientEntity, PackData } from '../../resources/pack.ts';
 import { boneMatrices, entityMatrix } from '../../resources/skeleton.ts';
+import { restGeometry } from '../../render/entities.ts';
 import { blockBatches, geometryBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
 import { prerequisiteCommands } from './core.ts';
 import { effectiveVars, hasStandardOutputs, modelMatrix } from './render.ts';
@@ -16,6 +17,8 @@ export const HELD_BONE = 'held_item';
 export interface FoxRig {
   entity: ClientEntity;
   geo: Geometry;
+  /** The geometry to draw: the fox's tall body box laid down (the bones and their matrices come from `geo`). */
+  drawGeo: Geometry;
   texture: string;
   /** The animations the fox always plays (its `animate` list without the controllers). */
   base: Animation[];
@@ -68,7 +71,7 @@ export function foxRig(pack: PackData): FoxRig | { error: string } {
   if (!texture) return { error: 'The fox has no texture in the resource pack' };
   const base = entity.animate.map((a) => entity.animations[a]).filter((id) => id && !id.startsWith('controller.')).flatMap((id) => pack.animations.get(id) ?? []);
   const hidden = pack.hiddenBones(entity, geo, () => 0);
-  const rig = { entity, geo, texture, base, hidden };
+  const rig = { entity, geo, drawGeo: restGeometry(pack, entity, geo), texture, base, hidden };
   return { ...rig, itemOffset: provisionalItemOffset(rig, pack) };
 }
 
@@ -86,7 +89,7 @@ export const HELD_SLOT = 'slot.weapon.mainhand:0';
 /** The triangles of one fox and the block or item it holds; `item` says what was drawn for the held item. */
 export function foxBatches(rig: FoxRig, pack: PackData, e: Entity, out: Batches = new Map(), showFox = true): { item: 'block' | 'sprite' | 'none' | 'empty'; missing: string[] } {
   const { bones, world, held, missing } = foxPose(rig, pack, e);
-  if (showFox) geometryBatches(rig.geo, bones, world, rig.texture, rig.hidden, out);
+  if (showFox) geometryBatches(rig.drawGeo, bones, world, rig.texture, rig.hidden, out);
   const id = e.items[HELD_SLOT]?.id;
   if (!id) return { item: 'empty', missing };
   const m = hasStandardOutputs(e.molang) ? formulaMatrix(e) : mul(held, rig.itemOffset);

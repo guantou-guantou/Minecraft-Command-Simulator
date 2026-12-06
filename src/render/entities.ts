@@ -69,6 +69,13 @@ function layDownBody(geo: Geometry, rest: Map<string, { rotation: number[] }>): 
   return { ...geo, bones: geo.bones.map((b) => (b === body ? { ...b, bindRotation: [90, 0, 0] as [number, number, number] } : b)) };
 }
 
+/** The geometry to draw an entity with when it rests: a quadruped's tall body box laid down (see `layDownBody`). */
+export function restGeometry(pack: PackData, client: ClientEntity, geo: Geometry): Geometry {
+  const bind = new Map(geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
+  const pose = poseBones(restAnimations(pack, client), { bind, pivots: new Map(geo.bones.map((b) => [b.name.toLowerCase(), b.pivot])), vars: {}, query: () => 0 });
+  return layDownBody(geo, pose);
+}
+
 /**
  * The model of an entity from the pack's client entity file: its default geometry and texture in the bind pose (no animation),
  * with the bones its render controller hides left out. Entities the pack has no model for are reported, not drawn.
