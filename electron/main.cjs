@@ -652,6 +652,16 @@ function runSmoke() {
         const rawDoc = cm.state.doc.toString();
         const rawCaret = cm.state.selection.main.head === rawDoc.length - 1 && rawDoc.endsWith('"text":""');
         const rawtext = rawLabels.some((t) => t.startsWith('text')) && rawLabels.some((t) => t.startsWith('selector')) && rawCaret;
+        setDoc('/setblock 0 0 0 wooden_door [');
+        cm.focus();
+        cm.dispatch({ selection: { anchor: cm.state.doc.length } });
+        key(' ', { ctrlKey: true });
+        await wait(500);
+        const stateLabels = [...document.querySelectorAll('.cm-tooltip-autocomplete li')].map((li) => li.textContent);
+        key('Tab');
+        await wait(300);
+        const stateDoc = cm.state.doc.toString();
+        const states = stateLabels.some((t) => t.startsWith('open_bit')) && stateLabels.some((t) => t.startsWith('door_hinge_bit')) && stateDoc.endsWith('["door_hinge_bit"=');
         const langSel = document.querySelector('.langsel');
         const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
         selSetter.call(langSel, 'zh');
@@ -663,7 +673,7 @@ function runSmoke() {
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -673,7 +683,7 @@ function runSmoke() {
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
         ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.layoutBefore && ui.layoutAfter &&
-        ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext;
+        ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext && ui.states;
       app.exit(ok ? 0 : 1);
     } catch (e) {
       console.log('SMOKE_FAIL ' + e.message);

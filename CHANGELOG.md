@@ -10,6 +10,7 @@
 
 - **括号和引号自动闭合**(issue #4 的第一步):输入 `(`、`[`、`{`、`"` 自动补上另一半,输入收尾字符时越过它,空括号里退格一起删。
 - **`tellraw` / `titleraw` 的 JSON 补全**(issue #4 的第二步):按基岩版 rawtext 的结构提示键(`rawtext`、`text`、`translate`、`with`、`score`、`selector`、`name`、`objective`)、数组里的成分、选择器和脚本里的计分项,选中后光标直接停在引号里。补全项多了一个可选的"光标落点"(`caret`);应用和 VS Code 扩展共用。逻辑在 `src/language/rawtext.ts`。
+- **方块状态 `[...]` 补全**(issue #4 的第三步):方块后面提示 `[`,括号里提示这个方块的状态名(`"名字"=`),`=` 之后提示取值(布尔是 true/false,常见状态有列表,文字取值自动加引号)。命令和声明里的 `states=` 都支持。状态名来自官方 `@minecraft/vanilla-data`(`scripts/gen-block-states.mjs`,`npm run ids:gen` 会一起生成 `src/language/block-states.generated.ts`),取值列表是手写的,没有在网易版核对。
 - **缺少 `/` 的指令提示**:有 4 行或更多看起来是指令却没有 `/` 的行(粘贴或输入都算)时,编辑器上方出现提示条,**一键补上 `/`**,也可以忽略。VS Code 扩展里是一条信息级提示加快速修复(补当前行 / 补全部)。检测在 `src/language/missing-slash.ts`:第一个词是已知指令,且不是声明、块头、注释或续行。
 
 ### 修复

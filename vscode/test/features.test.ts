@@ -230,6 +230,20 @@ test('completion inside the rawtext of tellraw offers keys and puts the caret in
   assert.deepEqual(values.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['timer']);
 });
 
+test('completion inside the states of a block offers its state names and values, with the quotes handled', async () => {
+  const doc = await untitled('/setblock 0 0 0 wooden_door [');
+  await vscode.window.showTextDocument(doc);
+  const names = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, new vscode.Position(0, doc.getText().length));
+  const labels = names.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)).sort();
+  assert.deepEqual(labels, ['door_hinge_bit', 'minecraft:cardinal_direction', 'open_bit', 'upper_block_bit']);
+  const open = names.items.find((i) => (typeof i.label === 'string' ? i.label : i.label.label) === 'open_bit')!;
+  assert.equal((open.textEdit as vscode.TextEdit).newText, '"open_bit"=');
+  const values = await untitled('/setblock 0 0 0 command_block ["facing_direction"=');
+  await vscode.window.showTextDocument(values);
+  const list = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', values.uri, new vscode.Position(0, values.getText().length));
+  assert.deepEqual(list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['0', '1', '2', '3', '4', '5']);
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

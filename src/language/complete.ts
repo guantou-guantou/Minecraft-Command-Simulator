@@ -8,6 +8,7 @@ import { COMMON_BLOCKS, COMMON_ITEMS, ENTITY_TYPES, GAME_MODES, PARTICLES } from
 import { SLOT_NAMES } from './items.ts';
 import { splitTop, stripComment } from './parser.ts';
 import { RAWTEXT_TEMPLATE, rawtextCandidates } from './rawtext.ts';
+import { stateCandidates, statesOpener } from './block-states.ts';
 import type { Program } from './types.ts';
 
 export type Kind = 'command' | 'keyword' | 'value' | 'variable' | 'param';
@@ -194,7 +195,7 @@ function leafCandidates(leaf: Leaf, scene: Scene): Candidate[] {
   }
 }
 
-function declCandidates(head: string, partialOffset: number, scene: Scene, cursor: number): Completion | null {
+function declCandidates(head: string, partialOffset: number, scene: Scene, cursor: number, after = ''): Completion | null {
   const m = /^(?:\w+\s*=\s*)?(ent|block|fill|item|region|cb|world)\s*\(|^chain\s+\w+\s*\(/.exec(head);
   if (!m) return null;
   const decl = m[1] ?? 'chain';
@@ -218,6 +219,11 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
   }
   const key = CANON[piece.slice(0, eq).trim()] ?? piece.slice(0, eq).trim();
   const value = piece.slice(eq + 1).trimStart();
+  if (key === 'states' && (decl === 'block' || decl === 'fill') && value.startsWith('[')) {
+    const type = parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? null;
+    const r = stateCandidates(type, value, after);
+    return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : null;
+  }
   if (/[([{"]/.test(value) && !value.startsWith('(')) return null;
   const idLeaf = (t: 'entity' | 'block' | 'item'): Candidate[] => leafCandidates({ k: 'val', t, name: 'type' }, scene);
   const by: Record<string, Candidate[]> = {
@@ -236,6 +242,7 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
     weather: ['clear', 'rain', 'thunder'].map((v) => c(v, 'keyword')),
     difficulty: ['peaceful', 'easy', 'normal', 'hard'].map((v) => c(v, 'keyword')),
     spawn: scene.positions.map((p) => c(p, 'variable', 'position')),
+    states: (decl === 'block' || decl === 'fill') && value === '' ? ((t) => (t ? [{ ...t, insert: '[]', caret: 1, label: '[' }] : []))(statesOpener(parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? '')) : [],
   };
   void partialOffset;
   return { from: cursor - value.length, to, items: by[key] ?? [] };
@@ -293,6 +300,14 @@ export function complete(text: string, cursor: number, scene: Scene): Completion
   });
 
   if (head.startsWith('/')) {
+    if (partial.startsWith('[')) {
+      const words = splitTop(head.slice(0, head.length - partial.length).replace(/^\//, ''), (ch) => /\s/.test(ch)).map((t) => t.text);
+      if (words.length && grammarOf(words[0]) && matchCommand(words).expected.some((l) => l.k === 'val' && l.t === 'blockstates')) {
+        const after = text.slice(cursor, text.indexOf('\n', cursor) < 0 ? undefined : text.indexOf('\n', cursor));
+        const r = stateCandidates(words[words.length - 1], partial, after);
+        if (r) return { from: cursor - r.cut, to: cursor + r.extend, items: r.items };
+      }
+    }
     if (partial.startsWith('{')) {
       const words = splitTop(head.slice(0, head.length - partial.length).replace(/^\//, ''), (ch) => /\s/.test(ch)).map((t) => t.text);
       if ((words[0] === 'tellraw' || words[0] === 'titleraw') && matchCommand(words).expected.some((l) => l.k === 'rest' && l.name === 'json message')) {
@@ -315,11 +330,14 @@ export function complete(text: string, cursor: number, scene: Scene): Completion
     const { expected } = matchCommand(words);
     const sel = partialClean.startsWith('@') && expected.some((l) => l.k === 'val' && l.t === 'target') ? selectorCandidates(partialClean, scene) : null;
     if (sel) return finish(cursor - sel.cut, sel.items, partialClean.slice(partialClean.length - sel.cut));
+    const opener = partialClean === '' && expected.some((l) => l.k === 'val' && l.t === 'blockstates') ? statesOpener(words[words.length - 1]) : null;
+    if (opener) return { from, to: cursor, items: [...expected.flatMap((l) => leafCandidates(l, scene)).map((x) => ({ ...x, insert: `${x.insert} ` })), opener] };
     return finish(from, expected.flatMap((l) => leafCandidates(l, scene)), partialClean, true);
   }
 
-  const decl = declCandidates(head, 0, scene, cursor);
-  if (decl) return { ...decl, items: rank(decl.items, text.slice(decl.from, cursor), scene) };
+  const afterLine = text.slice(cursor, text.indexOf('\n', cursor) < 0 ? undefined : text.indexOf('\n', cursor));
+  const decl = declCandidates(head, 0, scene, cursor, afterLine);
+  if (decl) return { ...decl, items: rank(decl.items, text.slice(decl.from, decl.to > cursor ? cursor : decl.to), scene) };
 
   if (/^\s/.test(curLine) && inTestBlock(text, curLineStart)) {
     const before = head.slice(0, head.length - partial.length);

@@ -178,3 +178,53 @@ test('rawtext: with takes a list or a nested rawtext, and a finished message off
   assert.deepEqual(at('/tellraw @a {"rawtext":[{"text":"|').labels, []);
   assert.deepEqual(at('/say {|').labels, []);
 });
+
+test('block states: after a block with states the opener is offered, with the caret between the brackets', () => {
+  const r = at('/setblock 0 0 0 wooden_door |');
+  const opener = r.items.find((i) => i.label === '[')!;
+  assert.ok(opener);
+  assert.deepEqual([opener.insert, opener.caret], ['[]', 1]);
+  assert.ok(!at('/setblock 0 0 0 stone |').items.some((i) => i.label === '['), 'stone has no states');
+  assert.ok(!at('/setblock 0 0 0 nosuchblock |').items.some((i) => i.label === '['));
+});
+
+test('block states: names of the block, without the ones already written, inserted as "name"=', () => {
+  const r = at('/setblock 0 0 0 wooden_door [|');
+  assert.deepEqual(r.labels.sort(), ['door_hinge_bit', 'minecraft:cardinal_direction', 'open_bit', 'upper_block_bit']);
+  assert.equal(r.items.find((i) => i.label === 'open_bit')!.insert, '"open_bit"=');
+  assert.deepEqual(at('/setblock 0 0 0 wooden_door ["open_bit"=true,|').labels.includes('open_bit'), false);
+  const typed = at('/setblock 0 0 0 wooden_door ["op|');
+  assert.deepEqual(typed.labels, ['open_bit']);
+  assert.equal(typed.items[0].insert, 'open_bit"=');
+  assert.equal(typed.to - typed.from, 2, 'the typed op, without the quote');
+  const closed = at('/setblock 0 0 0 wooden_door ["op|"]');
+  assert.equal(closed.to - closed.from, 3, 'op and the quote the editor closed');
+});
+
+test('block states: values are true and false for booleans, a known list for others, quoted for text', () => {
+  assert.deepEqual(at('/setblock 0 0 0 wooden_door ["open_bit"=|').labels, ['true', 'false']);
+  assert.deepEqual(at('/setblock 0 0 0 wooden_door ["open_bit"=tr|').labels, ['true']);
+  const dir = at('/setblock 0 0 0 wooden_door ["minecraft:cardinal_direction"=|');
+  assert.deepEqual(dir.labels, ['north', 'south', 'east', 'west']);
+  assert.equal(dir.items[0].insert, '"north"');
+  const quoted = at('/setblock 0 0 0 wooden_door ["minecraft:cardinal_direction"="no|"]');
+  assert.deepEqual(quoted.labels, ['north']);
+  assert.equal(quoted.items[0].insert, 'north"');
+  assert.equal(quoted.to - quoted.from, 3);
+  const facing = at('/setblock 0 0 0 command_block ["facing_direction"=|');
+  assert.deepEqual(facing.labels, ['0', '1', '2', '3', '4', '5']);
+  assert.equal(facing.items[2].detail, 'north');
+  assert.deepEqual(at('/setblock 0 0 0 wooden_door ["door_hinge_bit"=true]|').labels, [], 'a finished states list offers nothing');
+});
+
+test('block states: other commands and the declarations use the same data', () => {
+  assert.ok(at('/testforblock 0 0 0 chest [|').labels.includes('minecraft:cardinal_direction'));
+  assert.ok(at('/execute if block ~ ~ ~ wooden_door [|').labels.includes('open_bit'));
+  assert.ok(at('/fill 0 0 0 1 1 1 wooden_door [|').labels.includes('open_bit'));
+  const decl = at('block(type=wooden_door, pos=(0, 0, 0), states=[|');
+  assert.ok(decl.labels.includes('open_bit'));
+  assert.deepEqual(at('block(type=wooden_door, pos=(0, 0, 0), states=["open_bit"=|').labels, ['true', 'false']);
+  assert.deepEqual(at('block(type=stone, pos=(0, 0, 0), states=[|').labels, []);
+  const open = at('block(type=wooden_door, pos=(0, 0, 0), states=|');
+  assert.ok(open.items.some((i) => i.label === '[' && i.insert === '[]'));
+});
