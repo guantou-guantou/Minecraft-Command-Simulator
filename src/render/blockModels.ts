@@ -29,6 +29,14 @@ const STANDING_SIGN = geo(64, 32, cube([-12, 12, -1], [24, 12, 2], [0, 0]), cube
 const WALL_SIGN = geo(64, 32, cube([-12, 6, 10], [24, 12, 2], [0, 0]));
 
 /**
+ * A bed leg is a 3 x 3 x 3 box that the game builds lying along the bed, so the texture's top and bottom regions (the end caps)
+ * go on the front and back of the leg and its front and back regions go on top and bottom: swapping them stands the grain up.
+ */
+function legUv(u: number, v: number): Cube['uv'] {
+  return { up: face(u + 3, v + 3, 3, 3), down: face(u + 9, v + 3, 3, 3), north: face(u + 3, v, 3, 3), south: face(u + 6, v, 3, 3), west: face(u, v + 3, 3, 3), east: face(u + 6, v + 3, 3, 3) };
+}
+
+/**
  * One half of a bed: the full bed is one 16 x 32 x 6 box in the texture (top at 6,6, underside at 28,6, headboard at 6,0, foot
  * end at 22,0, the long sides at 0,6 and 22,6), so a half uses the first or the second 16 rows of it. Legs are 3 x 3 x 3 boxes
  * at (0,38), (12,38), (0,44) and (12,44).
@@ -42,7 +50,7 @@ function bedHalf(head: boolean): Geometry {
     north: head ? end : face(6, 22, 16, 6), south: head ? face(6, 22, 16, 6) : end,
   };
   const z = head ? -8 : 5;
-  return geo(64, 64, cube([-8, 3, -8], [16, 6, 16], top), cube([-8, 0, z], [3, 3, 3], [head ? 0 : 0, head ? 38 : 44]), cube([5, 0, z], [3, 3, 3], [12, head ? 38 : 44]));
+  return geo(64, 64, cube([-8, 3, -8], [16, 6, 16], top), cube([-8, 0, z], [3, 3, 3], legUv(0, head ? 38 : 44)), cube([5, 0, z], [3, 3, 3], legUv(12, head ? 38 : 44)));
 }
 
 const BED_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'silver', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];

@@ -48,7 +48,7 @@ export function restAnimations(pack: PackData, client: ClientEntity): Animation[
       for (const r of (c && state && c.states[state]) || []) play(r, depth + 1);
       return;
     }
-    const a = pack.animations.get(id);
+    const a = /\.bob(\.|$)/.test(id) ? undefined : pack.animations.get(id);
     if (a && !seen.has(id)) {
       seen.add(id);
       out.push(a);
