@@ -258,6 +258,21 @@ test('completion inside the components of give offers the four components and th
   assert.deepEqual(modes.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['lock_in_slot', 'lock_in_inventory']);
 });
 
+test('completion inside the nbt of a block offers the block entity keys and item ids', async () => {
+  const doc = await untitled('block(type=command_block, pos=(0, 0, 0), nbt={');
+  await vscode.window.showTextDocument(doc);
+  const list = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, new vscode.Position(0, doc.getText().length));
+  const labels = list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+  assert.ok(labels.includes('Command') && labels.includes('TickDelay') && labels.includes('LPCommandMode'));
+  const command = list.items.find((i) => (typeof i.label === 'string' ? i.label : i.label.label) === 'Command')!;
+  const snippet = (command.insertText as vscode.SnippetString | undefined)?.value ?? (command.textEdit as vscode.TextEdit).newText;
+  assert.equal(snippet, 'Command:"$0"');
+  const chest = await untitled('block(type=chest, pos=(0, 0, 0), nbt={Items:[{Name:"minecraft:dia');
+  await vscode.window.showTextDocument(chest);
+  const names = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', chest.uri, new vscode.Position(0, chest.getText().length));
+  assert.ok(names.items.some((i) => (typeof i.label === 'string' ? i.label : i.label.label) === 'minecraft:diamond'));
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

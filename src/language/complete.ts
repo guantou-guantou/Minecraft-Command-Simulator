@@ -10,6 +10,7 @@ import { splitTop, stripComment } from './parser.ts';
 import { RAWTEXT_TEMPLATE, rawtextCandidates } from './rawtext.ts';
 import { stateCandidates, statesOpener } from './block-states.ts';
 import { COMPONENTS_OPENER, componentCandidates } from './components.ts';
+import { NBT_OPENER, nbtCandidates, nbtKindOf } from './nbt-complete.ts';
 import type { Program } from './types.ts';
 
 export type Kind = 'command' | 'keyword' | 'value' | 'variable' | 'param';
@@ -221,6 +222,11 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
   }
   const key = CANON[piece.slice(0, eq).trim()] ?? piece.slice(0, eq).trim();
   const value = piece.slice(eq + 1).trimStart();
+  if (key === 'nbt' && decl === 'block' && value.startsWith('{')) {
+    const type = parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? null;
+    const r = nbtCandidates(value, type, [...scene.items, ...COMMON_ITEMS]);
+    return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : null;
+  }
   if (key === 'comp' && decl === 'item' && value.startsWith('{')) {
     const r = componentCandidates(value, after, [...scene.blocks, ...COMMON_BLOCKS]);
     return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : null;
@@ -249,6 +255,7 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
     difficulty: ['peaceful', 'easy', 'normal', 'hard'].map((v) => c(v, 'keyword')),
     spawn: scene.positions.map((p) => c(p, 'variable', 'position')),
     comp: decl === 'item' && value === '' ? [COMPONENTS_OPENER] : [],
+    nbt: decl === 'block' && value === '' && nbtKindOf(parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? '') !== 'other' ? [NBT_OPENER] : [],
     states: (decl === 'block' || decl === 'fill') && value === '' ? ((t) => (t ? [{ ...t, insert: '[]', caret: 1, label: '[' }] : []))(statesOpener(parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? '')) : [],
   };
   void partialOffset;

@@ -10,7 +10,7 @@ import { byte, compound, float, int, list, long, readNbt, short, string, writeNb
 export const BLOCK_VERSION = 18168865;
 const CB_VERSION = 45;
 
-const CONTAINERS: Record<string, string> = {
+export const CONTAINERS: Record<string, string> = {
   'minecraft:chest': 'Chest', 'minecraft:trapped_chest': 'Chest', 'minecraft:barrel': 'Barrel', 'minecraft:hopper': 'Hopper',
   'minecraft:dispenser': 'Dispenser', 'minecraft:dropper': 'Dropper', 'minecraft:shulker_box': 'ShulkerBox', 'minecraft:undyed_shulker_box': 'ShulkerBox',
 };

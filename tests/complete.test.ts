@@ -269,3 +269,41 @@ test('item components: the declaration item(components=...) and unrelated places
   assert.deepEqual(at('/say {|').labels, []);
   assert.deepEqual(at('/tellraw @a {|').labels, ['rawtext'], 'tellraw still gets its own JSON completion');
 });
+
+test('block nbt: the opener is offered for blocks that have block entity data, not for plain blocks', () => {
+  const r = at('block(type=chest, pos=(0, 0, 0), nbt=|');
+  const opener = r.items.find((i) => i.label === '{')!;
+  assert.ok(opener);
+  assert.deepEqual([opener.insert, opener.caret], ['{}', 1]);
+  assert.ok(at('block(type=command_block, pos=(0, 0, 0), nbt=|').items.some((i) => i.label === '{'));
+  assert.ok(!at('block(type=stone, pos=(0, 0, 0), nbt=|').items.some((i) => i.label === '{'));
+});
+
+test('block nbt: the keys of a command block, a container and a structure block, typed as the simulator writes them', () => {
+  const cb = at('block(type=command_block, pos=(0, 0, 0), nbt={|');
+  assert.ok(cb.labels.includes('Command') && cb.labels.includes('TickDelay') && cb.labels.includes('LPCommandMode'));
+  assert.equal(cb.items.find((i) => i.label === 'Command')!.insert, 'Command:""');
+  assert.equal(cb.items.find((i) => i.label === 'Command')!.caret, 'Command:"'.length);
+  assert.equal(cb.items.find((i) => i.label === 'auto')!.insert, 'auto:1b');
+  assert.equal(cb.items.find((i) => i.label === 'TickDelay')!.insert, 'TickDelay:0');
+  assert.deepEqual(at('block(type=chest, pos=(0, 0, 0), nbt={|').labels.sort(), ['CustomName', 'Findable', 'IsIgnoreShuffle', 'IsOpened', 'Items', 'id', 'isMovable']);
+  assert.ok(at('block(type=structure_block, pos=(0, 0, 0), nbt={|').labels.includes('structureName'));
+  assert.deepEqual(at('block(type=oak_sign, pos=(0, 0, 0), nbt={|').labels.sort(), ['CustomName', 'id', 'isMovable']);
+});
+
+test('block nbt: a typed start narrows the keys, written keys are left out, and the data of a chest goes deeper', () => {
+  assert.deepEqual(at('block(type=command_block, pos=(0, 0, 0), nbt={Com|').labels, ['Command']);
+  assert.deepEqual(at('block(type=command_block, pos=(0, 0, 0), nbt={Co|').labels, ['Command', 'conditionalMode', 'conditionMet'], 'the match ignores case');
+  assert.ok(!at('block(type=command_block, pos=(0, 0, 0), nbt={Command:"say hi",|').labels.includes('Command'));
+  assert.ok(at('block(type=command_block, pos=(0, 0, 0), nbt={Command:"say hi",|').labels.includes('TickDelay'));
+  const items = at('block(type=chest, pos=(0, 0, 0), nbt={Items:[|');
+  assert.deepEqual(items.labels, ['{item}']);
+  assert.equal(items.items[0].insert.slice(0, items.items[0].caret), '{Count:1b,Damage:0s,Name:"');
+  assert.deepEqual(at('block(type=chest, pos=(0, 0, 0), nbt={Items:[{|').labels.sort(), ['Count', 'Damage', 'Name', 'Slot', 'WasPickedUp']);
+  const names = at('block(type=chest, pos=(0, 0, 0), nbt={Items:[{Name:"minecraft:dia|');
+  assert.ok(names.labels.includes('minecraft:diamond'));
+  assert.ok(names.labels.every((l) => l.startsWith('minecraft:dia')));
+  assert.deepEqual(at('block(type=command_block, pos=(0, 0, 0), nbt={LPCommandMode:|').labels, ['0', '1', '2']);
+  assert.deepEqual(at('block(type=command_block, pos=(0, 0, 0), nbt={Command:"x"}|').labels, [], 'a finished nbt offers nothing');
+  assert.deepEqual(at('block(type=command_block, pos=(0, 0, 0), nbt={Command:"a,b{c",|').labels.includes('TickDelay'), true, 'commas and braces inside a string do not count');
+});

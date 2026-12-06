@@ -12,6 +12,7 @@
 - **`tellraw` / `titleraw` 的 JSON 补全**(issue #4 的第二步):按基岩版 rawtext 的结构提示键(`rawtext`、`text`、`translate`、`with`、`score`、`selector`、`name`、`objective`)、数组里的成分、选择器和脚本里的计分项,选中后光标直接停在引号里。补全项多了一个可选的"光标落点"(`caret`);应用和 VS Code 扩展共用。逻辑在 `src/language/rawtext.ts`。
 - **方块状态 `[...]` 补全**(issue #4 的第三步):方块后面提示 `[`,括号里提示这个方块的状态名(`"名字"=`),`=` 之后提示取值(布尔是 true/false,常见状态有列表,文字取值自动加引号)。命令和声明里的 `states=` 都支持。状态名来自官方 `@minecraft/vanilla-data`(`scripts/gen-block-states.mjs`,`npm run ids:gen` 会一起生成 `src/language/block-states.generated.ts`),取值列表是手写的,没有在网易版核对。
 - **物品组件 `{...}` 补全**(issue #4 的第四步):`give`、`replaceitem` 和 `item(components=...)` 里提示 `minecraft:can_place_on`、`minecraft:can_destroy`、`minecraft:item_lock`、`minecraft:keep_on_death`,以及它们里面的 `blocks`(提示方块 id)和 `mode`(`lock_in_slot`、`lock_in_inventory`),光标直接停在要填的位置。逻辑在 `src/language/components.ts`,结构没有在网易版核对。
+- **方块实体数据 `nbt={...}` 补全**(issue #4 的第五步,也是最后一步):`block(type=..., nbt=...)` 里按方块种类提示命令块、容器(含 `Items` 里的物品和物品 id)、结构方块的键,值按类型带好后缀,光标停在要填的位置。逻辑在 `src/language/nbt-complete.ts`,键和类型取自 `src/nbt/mcstructure.ts`(`CONTAINERS` 现在导出),没有在网易版核对。
 - **缺少 `/` 的指令提示**:有 4 行或更多看起来是指令却没有 `/` 的行(粘贴或输入都算)时,编辑器上方出现提示条,**一键补上 `/`**,也可以忽略。VS Code 扩展里是一条信息级提示加快速修复(补当前行 / 补全部)。检测在 `src/language/missing-slash.ts`:第一个词是已知指令,且不是声明、块头、注释或续行。
 
 ### 修复
