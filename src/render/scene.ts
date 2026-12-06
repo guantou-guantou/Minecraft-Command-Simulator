@@ -2,6 +2,7 @@ import type { World } from '../engine/world.ts';
 import type { Vec3 } from '../language/types.ts';
 import type { FaceName } from '../resources/geometry.ts';
 import type { PackData } from '../resources/pack.ts';
+import { blockModelBatches } from './blockModels.ts';
 import { boxBatches, crossBatches, type Batches } from './mesh.ts';
 import { GRASS_TOP, orientFaces, orientFront, shapeOf, type Neighbour, type Shape } from './shapes.ts';
 
@@ -40,7 +41,7 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
     stats.blocks++;
     if (stats.drawn >= limit) continue;
     const near: Neighbour = (dx, dy, dz) => get(x + dx, y + dy, z + dz);
-    const dynamic = /_fence$|^fence$|_pane$|iron_bars|_bars$|water|lava|_stairs$/.test(block.id);
+    const dynamic = /_fence$|^fence$|_pane$|iron_bars|_bars$|water|lava|_stairs$|_wall$/.test(block.id);
     const memo = `${block.id}|${JSON.stringify(block.states)}`;
     let shape = dynamic ? undefined : shapes.get(memo);
     if (!shape) {
@@ -48,7 +49,13 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
       if (!dynamic) shapes.set(memo, shape);
     }
     if (shape.kind === 'none') continue;
-    let faces = pack.blockFaces(block.id);
+    const cellPos: Vec3 = [x, y, z];
+    if (blockModelBatches(block, cellPos, pack, out)) {
+      stats.drawn++;
+      continue;
+    }
+    const lowerDoor = /(^|_)door$/.test(block.id) && !(block.states.upper_block_bit === true || block.states.upper_block_bit === 1);
+    let faces = pack.blockFaces(block.id, lowerDoor);
     if (!faces) {
       stats.untextured.set(block.id, (stats.untextured.get(block.id) ?? 0) + 1);
       const missing = 'textures/blocks/__missing__';
@@ -71,6 +78,12 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
       boxBatches(cell, [0, 0, 0], [1, 1, 1], faces, skip, out, shape.tint ?? (/^grass_block$|^minecraft:grass_block$/.test(block.id) ? GRASS_TOP : undefined), shape.alpha);
       continue;
     }
+    let edge: string | undefined;
+    if (shape.edge) {
+      const wide = faces.north;
+      edge = (['east', 'west', 'south', 'up'] as FaceName[]).map((f) => faces![f]).find((t) => t !== wide) ?? wide;
+      faces = { north: wide, south: wide, east: wide, west: wide, up: edge, down: edge };
+    }
     for (const b of shape.boxes) {
       const skip = new Set<FaceName>();
       for (const [f, d] of NEIGHBOURS) {
@@ -80,7 +93,7 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
         const n = get(x + d[0], y + d[1], z + d[2]);
         if (n && shapeOpaque(n.id, n.states, near, shapes)) skip.add(f);
       }
-      boxBatches(cell, b.lo, b.hi, faces, skip, out, shape.tint, shape.alpha);
+      boxBatches(cell, b.lo, b.hi, faces, skip, out, shape.tint, shape.alpha, edge);
     }
   }
   return stats;

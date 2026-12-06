@@ -113,3 +113,44 @@ test('chests, beds and signs have boxes; a chest shows its front on the side it 
   assert.deepEqual(orientFront(f, 'south'), f);
   assert.deepEqual(orientFront(f, 'east'), { north: 'side', south: 'side', east: 'front', west: 'back', up: 'top', down: 'bottom' });
 });
+
+test('walls connect to walls and solid blocks, and have a post unless they run straight', () => {
+  const at = (cells: Record<string, string>) => (dx: number, dy: number, dz: number) => (cells[`${dx},${dy},${dz}`] ? { id: cells[`${dx},${dy},${dz}`], states: {} } : null);
+  assert.deepEqual(boxes(shapeOf('cobblestone_wall', {}, none)), [[4, 0, 4, 12, 16, 12]], 'alone: the post');
+  const straight = boxes(shapeOf('cobblestone_wall', {}, at({ '1,0,0': 'cobblestone_wall', '-1,0,0': 'cobblestone_wall' })))!;
+  assert.deepEqual(straight, [[11, 0, 5, 16, 14, 11], [0, 0, 5, 5, 14, 11]], 'a straight run has no post');
+  const corner = boxes(shapeOf('cobblestone_wall', {}, at({ '1,0,0': 'cobblestone_wall', '0,0,1': 'stone' })))!;
+  assert.equal(corner.length, 3, 'a corner: two arms and the post');
+  const tall = boxes(shapeOf('cobblestone_wall', {}, at({ '1,0,0': 'stone', '0,1,0': 'cobblestone_wall' })))!;
+  assert.deepEqual(tall[0], [11, 0, 5, 16, 16, 11], 'a wall above makes the arms tall');
+});
+
+test('panes: wide faces use the glass, thin faces and the top use the edge texture; the lower half of a door uses the lower texture', async () => {
+  const pack = await PackData.load(reader);
+  const out = new Map();
+  sceneBatches(world([[0, 0, 0, 'glass_pane'], [1, 0, 0, 'glass_pane']]), pack, {}, out);
+  const by = (m: Map<string, { texture: string; positions: number[] }>, t: string) => [...m.values()].filter((b) => b.texture === t).reduce((n, b) => n + b.positions.length / 9, 0);
+  const wide = by(out, 'textures/blocks/glass');
+  const thin = by(out, 'textures/blocks/glass_pane_top');
+  assert.ok(wide > 0 && thin > 0, 'both textures are used');
+  assert.ok(wide <= 4 * 2 * 2, 'the glass only covers the wide faces: two arms, two faces each');
+  const lower = new Map();
+  sceneBatches(world([[0, 0, 0, 'wooden_door', { upper_block_bit: false }], [0, 1, 0, 'wooden_door', { upper_block_bit: true }]]), pack, {}, lower);
+  assert.ok(lower.has('textures/blocks/door_wood_lower') && lower.has('textures/blocks/door_wood_upper'));
+  const sidesOfLower = [...lower.keys()].filter((k) => k.includes('door_wood_upper'));
+  assert.equal(sidesOfLower.length, 1, 'the upper texture is used by the upper block only');
+});
+
+test('chests, signs and beds are drawn from the entity textures of the pack', async () => {
+  const pack = await PackData.load(reader);
+  const out = new Map();
+  const st = sceneBatches(world([[0, 0, 0, 'chest', { 'minecraft:cardinal_direction': 'north' }], [2, 0, 0, 'ender_chest'], [4, 0, 0, 'standing_sign', { ground_sign_direction: 4 }], [6, 0, 0, 'spruce_wall_sign', { facing_direction: 3 }], [8, 0, 0, 'bed', { direction: 1, head_piece_bit: true }]]), pack, {}, out);
+  assert.deepEqual([...out.keys()].sort(), ['textures/entity/bed/red', 'textures/entity/chest/ender', 'textures/entity/chest/normal', 'textures/entity/sign', 'textures/entity/sign_spruce']);
+  assert.equal(st.drawn, 5);
+  const bounds = (k: string) => [0, 1, 2].map((i) => { const v = out.get(k)!.positions.filter((_: number, j: number) => j % 3 === i); return [Math.min(...v), Math.max(...v)].map((x) => Math.round(x * 1e4) / 1e4); });
+  assert.deepEqual(bounds('textures/entity/chest/normal'), [[0.0625, 0.9375], [0, 0.875], [0.0625 - 0.0625, 0.9375]], 'a chest is 14 wide and 14 tall, its lock sticks out the front');
+  const sign = bounds('textures/entity/sign');
+  assert.ok(sign[1][1] <= 1.0001 && sign[1][0] === 0, 'a standing sign is one block tall');
+  const bed = bounds('textures/entity/bed/red');
+  assert.deepEqual([bed[0][0], bed[0][1], bed[2][0], bed[2][1], bed[1][1]], [8, 9, 0, 1, 0.5625], 'one bed half fills its cell and is 9 pixels high');
+});

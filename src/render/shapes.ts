@@ -11,7 +11,7 @@ export interface Box {
 export type Shape =
   | { kind: 'none' }
   | { kind: 'cube'; opaque: boolean; tint?: Tint; alpha?: number }
-  | { kind: 'boxes'; boxes: Box[]; tint?: Tint; alpha?: number }
+  | { kind: 'boxes'; boxes: Box[]; tint?: Tint; alpha?: number; /** Panes and bars: the thin faces use the edge texture, the wide ones the face texture. */ edge?: boolean }
   | { kind: 'cross'; tint?: Tint };
 
 export type Tint = [number, number, number];
@@ -128,20 +128,19 @@ export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape
     if (w) boxes.push(px(0, 0, 7, 7, 16, 9));
     if (n) boxes.push(px(7, 0, 0, 9, 16, 7));
     if (s) boxes.push(px(7, 0, 9, 9, 16, 16));
-    return { kind: 'boxes', boxes, alpha };
+    return { kind: 'boxes', boxes, alpha, edge: true };
   }
   if (/_wall$/.test(name)) {
-    const conn = [['east', [11, 16, 5, 11]], ['west', [0, 5, 5, 11]], ['north', [5, 11, 0, 5]], ['south', [5, 11, 11, 16]]] as const;
+    const [e, n, s, w] = connections(near, /_wall$|_fence_gate$/);
+    const tall = sameFamily(near(0, 1, 0), /_wall$/);
+    const h = tall ? 16 : 14;
     const boxes: Box[] = [];
-    let any = 0;
-    for (const [dir, a] of conn) {
-      const v = st(states, `wall_connection_type_${dir}`);
-      if (v === 'short' || v === 'tall') {
-        any++;
-        boxes.push(px(a[0], 0, a[2], a[1], v === 'tall' ? 16 : 14, a[3]));
-      }
-    }
-    if (st(states, 'wall_post_bit') !== false && st(states, 'wall_post_bit') !== 0 || any === 0) boxes.push(px(4, 0, 4, 12, 16, 12));
+    if (e) boxes.push(px(11, 0, 5, 16, h, 11));
+    if (w) boxes.push(px(0, 0, 5, 5, h, 11));
+    if (n) boxes.push(px(5, 0, 0, 11, h, 5));
+    if (s) boxes.push(px(5, 0, 11, 11, h, 16));
+    const straight = (e && w && !n && !s) || (n && s && !e && !w);
+    if (!straight || tall) boxes.push(px(4, 0, 4, 12, 16, 12));
     return { kind: 'boxes', boxes };
   }
   if (/_trapdoor$/.test(name) || name === 'trapdoor') {

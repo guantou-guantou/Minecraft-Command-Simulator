@@ -133,11 +133,12 @@ const UV_OF: Record<FaceName, (p: Vec3) => [number, number]> = {
  * A box (cell coordinates 0..1) of the block at `cell`, with the texture of each face cut out the way the game does it: the
  * face shows the part of the texture its position inside the cell covers. `skip` leaves faces out.
  */
-export function boxBatches(cell: Vec3, lo: Vec3, hi: Vec3, faces: Record<FaceName, string>, skip: Set<FaceName>, out: Batches, tint?: [number, number, number], alpha?: number): void {
+export function boxBatches(cell: Vec3, lo: Vec3, hi: Vec3, faces: Record<FaceName, string>, skip: Set<FaceName>, out: Batches, tint?: [number, number, number], alpha?: number, edge?: string): void {
   const corners = faceCorners(lo, hi);
   for (const f of Object.keys(corners) as FaceName[]) {
     if (skip.has(f)) continue;
-    const b = batch(out, faces[f], f === 'up' ? tint : undefined, alpha);
+    const thin = f === 'up' || f === 'down' || (f === 'north' || f === 'south' ? hi[0] - lo[0] : hi[2] - lo[2]) <= 3 / 16 + 1e-9;
+    const b = batch(out, edge && thin ? edge : faces[f], f === 'up' ? tint : undefined, alpha);
     for (const i of [0, 1, 2, 0, 2, 3]) {
       const p = corners[f][i];
       b.positions.push(p[0] + cell[0], p[1] + cell[1], p[2] + cell[2]);
