@@ -17,11 +17,25 @@ export interface ClientEntity {
   /** Short name to animation or animation-controller id. */
   animations: Record<string, string>;
   animate: string[];
+  /** The `scripts.animate` entries with their conditions, and the short names of the entity's `animation_controllers` (name to controller id). */
+  animateRefs: AnimRef[];
+  controllers: Record<string, string>;
   renderControllers: string[];
   /** `min_engine_version` as numbers (empty when missing): files for newer engines replace older ones with the same identifier. */
   minEngine: number[];
   /** The `scripts.scale` expression (a number or Molang), or null. */
   scale: string | null;
+}
+
+/** An animation (or animation controller) named in a client entity or a controller state, with the Molang condition that switches it on. */
+export interface AnimRef {
+  name: string;
+  cond?: string;
+}
+
+export interface AnimController {
+  initial: string;
+  states: Record<string, AnimRef[]>;
 }
 
 export interface RenderController {
@@ -60,6 +74,10 @@ function texturePath(entry: unknown): string | null {
   return null;
 }
 
+function animRefs(list: unknown): AnimRef[] {
+  return (Array.isArray(list) ? list : []).flatMap((a): AnimRef[] => (typeof a === 'string' ? [{ name: a }] : isObj(a) ? Object.entries(a).map(([name, cond]) => ({ name, cond: String(cond) })) : []));
+}
+
 /** Compares dotted version numbers: negative when a is older than b. */
 export function compareVersions(a: number[], b: number[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -75,6 +93,7 @@ export class PackData {
   animations = new Map<string, Animation>();
   entities = new Map<string, ClientEntity>();
   renderControllers = new Map<string, RenderController>();
+  animationControllers = new Map<string, AnimController>();
   blocks: Obj = {};
   terrain: Obj = {};
   items: Obj = {};
@@ -91,8 +110,8 @@ export class PackData {
 
   static async load(r: PackReader): Promise<PackData> {
     const p = new PackData();
-    const [geos, anims, ents, rcs, blocks, terrain, items, itemFiles, flips, entityFiles, bedFiles, chestFiles] = await Promise.all([
-      eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'),
+    const [geos, anims, ents, rcs, acs, blocks, terrain, items, itemFiles, flips, entityFiles, bedFiles, chestFiles] = await Promise.all([
+      eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'), eachJson(r, 'animation_controllers'),
       json(r, 'blocks.json'), json(r, 'textures/terrain_texture.json'), json(r, 'textures/item_texture.json'),
       r.list('textures/items'),
       json(r, 'textures/flipbook_textures.json'),
@@ -123,9 +142,20 @@ export class PackData {
       p.entities.set(d.identifier, {
         id: d.identifier, minEngine, textures: rec(d.textures), geometry: rec(d.geometry), animations: rec(d.animations),
         animate: (Array.isArray(scripts.animate) ? scripts.animate : []).flatMap((a) => (typeof a === 'string' ? [a] : isObj(a) ? Object.keys(a) : [])),
+        animateRefs: animRefs(scripts.animate),
+        controllers: Object.assign({}, ...(Array.isArray(d.animation_controllers) ? d.animation_controllers : []).filter(isObj).map((o) => rec(o))),
         scale: typeof scripts.scale === 'number' || typeof scripts.scale === 'string' ? String(scripts.scale) : null,
         renderControllers: (Array.isArray(d.render_controllers) ? d.render_controllers : []).flatMap((c) => (typeof c === 'string' ? [c] : isObj(c) ? Object.keys(c) : [])),
       });
+    }
+    for (const f of acs) {
+      const all = isObj(f) && isObj(f.animation_controllers) ? f.animation_controllers : {};
+      for (const [id, c] of Object.entries(all)) {
+        if (!isObj(c) || !isObj(c.states)) continue;
+        const states: Record<string, AnimRef[]> = {};
+        for (const [name, st] of Object.entries(c.states)) states[name] = isObj(st) ? animRefs(st.animations) : [];
+        p.animationControllers.set(id, { initial: typeof c.initial_state === 'string' ? c.initial_state : 'default', states });
+      }
     }
     for (const f of rcs) {
       const all = isObj(f) && isObj(f.render_controllers) ? f.render_controllers : {};

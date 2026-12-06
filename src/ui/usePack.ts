@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { desktop, type PackStatus } from './desktop.ts';
 import { PackData, type PackReader } from '../resources/pack.ts';
-import { decodeTga, frameOf, tintByMask } from '../resources/tga.ts';
+import { cornerOf, decodeTga, frameOf, opaque, tintByMask } from '../resources/tga.ts';
 import { GRASS_TOP } from '../render/shapes.ts';
 
 export interface PackState {
@@ -58,7 +58,8 @@ export function packImage(path: string): Promise<ImageBitmap | null> {
           const bmp = await createImageBitmap(new Blob([bytesOf(png)], { type: 'image/png' }));
           const first = state.data?.flipbooks.get(path);
           if (first === undefined || bmp.height <= bmp.width || (first + 1) * bmp.width > bmp.height) return bmp;
-          return await createImageBitmap(bmp, 0, first * bmp.width, bmp.width, bmp.width);
+          const half = /_flow/.test(path) && bmp.width >= 32 ? bmp.width / 2 : bmp.width;
+          return await createImageBitmap(bmp, 0, first * bmp.width, half, half);
         } catch {
           return null;
         }
@@ -67,8 +68,10 @@ export function packImage(path: string): Promise<ImageBitmap | null> {
       let img = tga ? decodeTga(bytesOf(tga)) : null;
       if (!img) return null;
       if (state.data?.overlays.has(path)) img = tintByMask(img, GRASS_TOP);
+      else img = opaque(img);
       const first = state.data?.flipbooks.get(path);
       if (first !== undefined) img = frameOf(img, first);
+      if (/_flow/.test(path) && img.width >= 32) img = cornerOf(img, img.width / 2);
       return createImageBitmap(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height));
     })();
     images.set(path, p);

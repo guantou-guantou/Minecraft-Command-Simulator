@@ -36,7 +36,7 @@ export function foxPose(rig: FoxRig, pack: PackData, e: Pick<Entity, 'anims' | '
   const missing = ids.filter((id) => !pack.animations.has(id));
   const anims = [...rig.base, ...ids.flatMap((id) => pack.animations.get(id) ?? [])];
   const bind = new Map(rig.geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
-  const bones = boneMatrices(rig.geo, poseBones(anims, { bind, vars: e.molang, query: queryFor(e) }));
+  const bones = boneMatrices(rig.geo, poseBones(anims, { bind, pivots: new Map(rig.geo.bones.map((b) => [b.name.toLowerCase(), b.pivot])), vars: e.molang, query: queryFor(e) }));
   const world = entityMatrix(e.pos, e.rot[0]);
   return { bones, world, held: mul(world, bones.get(HELD_BONE)!), missing };
 }

@@ -11,7 +11,7 @@ export interface Box {
 export type Shape =
   | { kind: 'none' }
   | { kind: 'cube'; opaque: boolean; tint?: Tint; alpha?: number }
-  | { kind: 'boxes'; boxes: Box[]; tint?: Tint; alpha?: number; /** Panes and bars: the thin faces use the edge texture, the wide ones the face texture. */ edge?: boolean }
+  | { kind: 'boxes'; boxes: Box[]; tint?: Tint; alpha?: number; /** Liquids: the colour applies to every face, not only the top. */ tintAll?: boolean; /** Panes and bars: the thin faces use the edge texture, the wide ones the face texture. */ edge?: boolean }
   | { kind: 'cross'; tint?: Tint };
 
 export type Tint = [number, number, number];
@@ -99,7 +99,7 @@ export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape
     const depth = Number(st(states, 'liquid_depth') ?? 0);
     const h = depth >= 8 ? 1 : depth === 0 ? 14 / 16 : (8 - depth) / 9;
     const above = near(0, 1, 0);
-    return { kind: 'boxes', boxes: [{ lo: [0, 0, 0], hi: [1, above && /water|lava/.test(bare(above.id)) ? 1 : h, 1] }], tint: name.includes('water') ? WATER : undefined, alpha: name.includes('water') ? 0.7 : undefined };
+    return { kind: 'boxes', boxes: [{ lo: [0, 0, 0], hi: [1, above && /water|lava/.test(bare(above.id)) ? 1 : h, 1] }], tint: name.includes('water') ? WATER : undefined, alpha: name.includes('water') ? 0.7 : undefined, tintAll: true };
   }
   if (CROSS.test(name)) return { kind: 'cross', tint: /grass|fern|sugar_cane|reeds/.test(name) ? GRASS : undefined };
   if (/_double_slab$/.test(name)) return { kind: 'cube', opaque: true };

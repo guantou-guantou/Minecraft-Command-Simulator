@@ -72,3 +72,18 @@ export function frameOf(img: Rgba, index: number): Rgba {
   if (img.height <= size || (index + 1) * size > img.height) return img;
   return { width: size, height: size, data: img.data.slice(index * size * size * 4, (index + 1) * size * size * 4) as Uint8ClampedArray };
 }
+
+/** The image with every pixel opaque: the alpha channel of the .tga entity textures is a material mask (glowing eyes), not transparency. */
+export function opaque(img: Rgba): Rgba {
+  const data = new Uint8ClampedArray(img.data);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return { ...img, data };
+}
+
+/** The top-left `size` x `size` part of an image (the texture of a flowing liquid is drawn at twice the size). */
+export function cornerOf(img: Rgba, size: number): Rgba {
+  if (img.width <= size || img.height < size) return img;
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) data.set(img.data.subarray(y * img.width * 4, (y * img.width + size) * 4), y * size * 4);
+  return { width: size, height: size, data };
+}
