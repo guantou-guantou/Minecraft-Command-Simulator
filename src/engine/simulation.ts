@@ -229,7 +229,7 @@ export class Simulation {
   private origin(node: ChainNode): Vec3 {
     if (!node.pos) return [0, 0, 0];
     const [x, y, z] = node.pos;
-    return [x + 0.5, y, z + 0.5];
+    return [x + 0.5, y + 0.5, z + 0.5];
   }
 
   private note(line: number, status: 'condition_false' | 'unimplemented', message: string): void {
@@ -513,7 +513,7 @@ export class Simulation {
       rt.last = false;
     } else if (cb.command) {
       this.executed++;
-      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1], pos[2] + 0.5], cb.line, cb.rotation, 'block');
+      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5], cb.line, cb.rotation, 'block');
     } else {
       rt.last = false;
     }

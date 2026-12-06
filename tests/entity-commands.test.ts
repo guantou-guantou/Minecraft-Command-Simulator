@@ -16,7 +16,7 @@ function run(entities: SavedEntity[], base: [number, number, number]) {
   const s = new Simulation(parse('region(from=(-1000,-1000,-1000), to=(1000,1000,1000))'));
   const cmds = r.cells.filter((c) => c.block.cb).map((c) => ({ pos: c.pos, cmd: c.block.cb!.command }));
   for (const c of cmds) {
-    const ok = s.runCommand(`/${c.cmd}`, null, [base[0] + c.pos[0] + 0.5, base[1] + c.pos[1], base[2] + c.pos[2] + 0.5]);
+    const ok = s.runCommand(`/${c.cmd}`, null, [base[0] + c.pos[0] + 0.5, base[1] + c.pos[1] + 0.5, base[2] + c.pos[2] + 0.5]);
     if (!c.cmd.startsWith('fill')) assert.equal(ok, true, c.cmd);
   }
   return { r, s, cmds };

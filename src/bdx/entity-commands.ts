@@ -78,7 +78,7 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     if (e.raw) extras++;
     const event = babyEvent ?? (e.name ? 'minecraft:entity_spawned' : '');
     const [px, py, pz] = e.pos;
-    const here = (bp: Vec3) => `${rel(px - (bp[0] + 0.5))} ${rel(py - bp[1])} ${rel(pz - (bp[2] + 0.5))}`;
+    const here = (bp: Vec3) => `${rel(px - (bp[0] + 0.5))} ${rel(py - (bp[1] + 0.5))} ${rel(pz - (bp[2] + 0.5))}`;
     steps.push({
       make: (bp) => `summon ${type} ${here(bp)} ${round(e.rot[0], 3)} ${round(e.rot[1], 3)}${event ? ` ${event}` : ''}${e.name ? ` "${nameArg(e.name)}"` : ''}`,
     });

@@ -45,7 +45,7 @@ chain a(position=(0, 5, 0), facing=east, rotation=rot(90, 0)):
   assert.deepEqual(p.diagnostics, []);
   const s = new Simulation(p);
   s.runChain('a');
-  assert.deepEqual(traces(s).filter((t) => t.startsWith('positioned')), ['positioned (-0.5, 5, 0.5)', 'positioned (1.5, 5, 0.5)']);
+  assert.deepEqual(traces(s).filter((t) => t.startsWith('positioned')), ['positioned (-0.5, 5.5, 0.5)', 'positioned (1.5, 5.5, 0.5)']);
 });
 
 test('command blocks are real blocks in the world; layout is validated', () => {
@@ -181,4 +181,14 @@ test('a first block declared cha does not start by itself', () => {
   const sim = new Simulation(parse('chain x(position=(0,0,0)):\n cb(mode=cha)\n /say x'));
   sim.advance(3);
   assert.deepEqual(says(sim), []);
+});
+
+test('a command block runs at the centre of its block: x, y and z all get 0.5', () => {
+  const placed = new Simulation(parse('chain a at (3, 64, -2):\n    /execute positioned ~ ~ ~ run say hi\n'));
+  placed.runChain('a');
+  assert.deepEqual(traces(placed).filter((t) => t.startsWith('positioned')), ['positioned (3.5, 64.5, -1.5)']);
+  const live = new Simulation(parse('chain a at (3, 64, -2):\n    cb(mode=imp, power=always_on)\n    /execute positioned ~ ~ ~ run say hi\n'));
+  live.activate('a');
+  live.advance(1);
+  assert.ok(traces(live).some((t) => t === 'positioned (3.5, 64.5, -1.5)'), traces(live).join('\n'));
 });
