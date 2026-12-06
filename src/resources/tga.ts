@@ -65,3 +65,10 @@ export function tintByMask(img: Rgba, tint: [number, number, number]): Rgba {
   }
   return { ...img, data };
 }
+
+/** The `index`-th square frame (counted from the top) of an image that is a column of frames; the image itself when it is not taller than wide or has fewer frames. */
+export function frameOf(img: Rgba, index: number): Rgba {
+  const size = img.width;
+  if (img.height <= size || (index + 1) * size > img.height) return img;
+  return { width: size, height: size, data: img.data.slice(index * size * size * 4, (index + 1) * size * size * 4) as Uint8ClampedArray };
+}

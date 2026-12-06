@@ -123,3 +123,14 @@ test('legacy bind_pose_rotation turns only the bone\'s own cubes, not its childr
   assert.ok(Math.max(...ys(1)) === 2 && Math.max(...ys(0)) <= 1 + 1e-9, 'the body lies on its side, the head stands');
   assert.ok(Math.max(...xs(0).map(Math.abs)) > 1.9, 'the body now extends along x');
 });
+
+test('animated textures show their first frame: a column of square frames is cut', async () => {
+  const { frameOf } = await import('../src/resources/tga.ts');
+  const col = { width: 2, height: 6, data: new Uint8ClampedArray(Array.from({ length: 2 * 6 * 4 }, (_, i) => Math.floor(i / 8))) };
+  assert.deepEqual([...frameOf(col, 0).data.slice(0, 4)], [0, 0, 0, 0]);
+  const third = frameOf(col, 2);
+  assert.deepEqual([third.width, third.height, third.data[0]], [2, 2, 4]);
+  assert.equal(frameOf(col, 5), col, 'no such frame: unchanged');
+  const square = { width: 2, height: 2, data: new Uint8ClampedArray(16) };
+  assert.equal(frameOf(square, 0), square);
+});

@@ -3,7 +3,7 @@ import type { Vec3 } from '../language/types.ts';
 import type { FaceName } from '../resources/geometry.ts';
 import type { PackData } from '../resources/pack.ts';
 import { boxBatches, crossBatches, type Batches } from './mesh.ts';
-import { GRASS_TOP, orientFaces, shapeOf, type Neighbour, type Shape } from './shapes.ts';
+import { GRASS_TOP, orientFaces, orientFront, shapeOf, type Neighbour, type Shape } from './shapes.ts';
 
 const NEIGHBOURS: [FaceName, Vec3][] = [['east', [1, 0, 0]], ['west', [-1, 0, 0]], ['up', [0, 1, 0]], ['down', [0, -1, 0]], ['south', [0, 0, 1]], ['north', [0, 0, -1]]];
 
@@ -40,7 +40,7 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
     stats.blocks++;
     if (stats.drawn >= limit) continue;
     const near: Neighbour = (dx, dy, dz) => get(x + dx, y + dy, z + dz);
-    const dynamic = /_fence$|^fence$|_pane$|iron_bars|_bars$|water|lava/.test(block.id);
+    const dynamic = /_fence$|^fence$|_pane$|iron_bars|_bars$|water|lava|_stairs$/.test(block.id);
     const memo = `${block.id}|${JSON.stringify(block.states)}`;
     let shape = dynamic ? undefined : shapes.get(memo);
     if (!shape) {
@@ -55,6 +55,7 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
       faces = { north: missing, south: missing, east: missing, west: missing, up: missing, down: missing };
     }
     if (/command_block$/.test(block.id)) faces = orientFaces(Number(block.states.facing_direction ?? 0), faces);
+    else if (/(^|_)chest$/.test(block.id) && !/minecart/.test(block.id)) faces = orientFront(faces, (['north', 'south', 'east', 'west'].includes(String(block.states['minecraft:cardinal_direction'])) ? block.states['minecraft:cardinal_direction'] : 'south') as FaceName);
     const cell: Vec3 = [x, y, z];
     stats.drawn++;
     if (shape.kind === 'cross') {

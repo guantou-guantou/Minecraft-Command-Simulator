@@ -1,6 +1,6 @@
-import { mul, toGl } from '../resources/mat4.ts';
-import type { Batch } from './mesh.ts';
-import { perspective, viewMatrix, type Orbit } from './camera.ts';
+import { toGl } from '../resources/mat4.ts';
+import { sortFarToNear, type Batch } from './mesh.ts';
+import { eyeOf, viewProjection, type Orbit } from './camera.ts';
 
 const TRI_VS = `#version 300 es
 uniform mat4 uMvp;
@@ -144,7 +144,7 @@ export class GlView {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
-    const mvp = toGl(mul(perspective(2 * Math.atan(tanHalf), c.width / Math.max(1, c.height), 0.05, Math.max(500, camera.distance * 4)), viewMatrix(camera)));
+    const mvp = toGl(viewProjection(camera, tanHalf, c.width / Math.max(1, c.height)));
 
     gl.useProgram(this.line);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.line, 'uMvp'), false, mvp);
@@ -168,9 +168,8 @@ export class GlView {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
-      for (const b of all) {
-        const kind = b.overlay ? 2 : b.alpha !== undefined && b.alpha < 1 ? 1 : 0;
-        if (kind !== pass) continue;
+      const todo = all.filter((b) => (b.overlay ? 2 : b.alpha !== undefined && b.alpha < 1 ? 1 : 0) === pass);
+      for (const b of pass === 1 ? sortFarToNear(todo, eyeOf(camera)) : todo) {
         const t = b.tint ?? [1, 1, 1];
         gl.uniform4f(tint, t[0], t[1], t[2], b.alpha ?? 1);
         gl.bindTexture(gl.TEXTURE_2D, this.textures.get(b.texture) ?? this.missing);

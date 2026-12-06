@@ -135,3 +135,9 @@ test('number labels appear only for blocks that are big enough on screen, in fro
   const both = new Map(two.map((b, i) => [b.key, i + 1]));
   assert.deepEqual([...numberBatches(two, both, front, th, 400, 300).keys()], ['num:1|||o'], 'seen from the front the block behind the other one gets no number');
 });
+
+test('outlines can be drawn without the cubes, to lie on blocks that something else draws', () => {
+  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n'));
+  const out = chainBatches(blocks, { links: null, ran: new Set([blocks[0].key]), selected: null, step: null, cubes: false });
+  assert.deepEqual([...out.keys()], ['solid:#ffd34a']);
+});

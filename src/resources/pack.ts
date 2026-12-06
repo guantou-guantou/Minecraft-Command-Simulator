@@ -82,14 +82,22 @@ export class PackData {
   itemFiles = new Set<string>();
   /** Texture paths whose terrain_texture.json entry has an overlay_color: their alpha channel marks the part the biome colour tints (grass sides). */
   overlays = new Set<string>();
+  /** Animated textures (texture path without extension) and the index of their first frame; the image is a column of square frames. */
+  flipbooks = new Map<string, number>();
 
   static async load(r: PackReader): Promise<PackData> {
     const p = new PackData();
-    const [geos, anims, ents, rcs, blocks, terrain, items, itemFiles] = await Promise.all([
+    const [geos, anims, ents, rcs, blocks, terrain, items, itemFiles, flips] = await Promise.all([
       eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'),
       json(r, 'blocks.json'), json(r, 'textures/terrain_texture.json'), json(r, 'textures/item_texture.json'),
       r.list('textures/items'),
+      json(r, 'textures/flipbook_textures.json'),
     ]);
+    for (const f of Array.isArray(flips) ? flips : []) {
+      if (!isObj(f) || typeof f.flipbook_texture !== 'string') continue;
+      const first = Array.isArray(f.frames) && typeof f.frames[0] === 'number' ? f.frames[0] : 0;
+      p.flipbooks.set(f.flipbook_texture, first);
+    }
     p.itemFiles = new Set(itemFiles.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)));
     for (const g of geos) for (const [k, v] of parseGeometryFile(g, p.geometries)) p.geometries.set(k, v);
     for (const a of anims) for (const [k, v] of parseAnimationFile(a)) p.animations.set(k, v);
@@ -129,7 +137,7 @@ export class PackData {
   /** The texture path of every face of a block, or null when the pack has no textures for it. */
   blockFaces(id: string): Record<FaceName, string> | null {
     const name = strip(id);
-    const entry = this.blocks[name] ?? this.blocks[BLOCK_ALIASES[name] ?? ''];
+    const entry = this.blocks[name] ?? this.blocks[BLOCK_ALIASES[name] ?? ''] ?? this.blocks[name.replace(/^hard_/, '')];
     const tex = isObj(entry) ? entry.textures : undefined;
     const path = (key: unknown) => (typeof key === 'string' ? texturePath(this.terrain[key]) : null);
     if (typeof tex === 'string') {

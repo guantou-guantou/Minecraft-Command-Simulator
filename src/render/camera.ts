@@ -91,3 +91,25 @@ export function toScreen(o: Orbit, tanHalf: number, w: number, h: number, p: Vec
   const k = depth > 1e-9 ? 1 / (depth * tanHalf) : 0;
   return { x: w / 2 + (dot(d, right) * k * h) / 2, y: h / 2 - (dot(d, up) * k * h) / 2, depth };
 }
+
+/** The projection times the view (row-major, OpenGL clip space) of an orbit camera. */
+export function viewProjection(o: Orbit, tanHalf: number, aspect: number): Mat4 {
+  const n = 4;
+  const proj = perspective(2 * Math.atan(tanHalf), aspect, 0.05, Math.max(500, o.distance * 4));
+  const v = viewMatrix(o);
+  const out = new Array<number>(16).fill(0);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) out[i * 4 + j] += proj[i * 4 + k] * v[k * 4 + j];
+  return out;
+}
+
+/** The six planes (a, b, c, d: a point is inside when a x + b y + c z + d >= 0) of the view frustum of a view-projection matrix. */
+export function frustumPlanes(m: Mat4): number[][] {
+  const row = (i: number) => [m[i * 4], m[i * 4 + 1], m[i * 4 + 2], m[i * 4 + 3]];
+  const [r0, r1, r2, r3] = [row(0), row(1), row(2), row(3)];
+  return [0, 1, 2].flatMap((i) => [r3.map((v, k) => v + [r0, r1, r2][i][k]), r3.map((v, k) => v - [r0, r1, r2][i][k])]);
+}
+
+/** False only when the box lies completely outside one plane. */
+export function boxInFrustum(planes: number[][], lo: Vec3, hi: Vec3): boolean {
+  return planes.every(([a, b, c, d]) => a * (a > 0 ? hi[0] : lo[0]) + b * (b > 0 ? hi[1] : lo[1]) + c * (c > 0 ? hi[2] : lo[2]) + d >= 0);
+}

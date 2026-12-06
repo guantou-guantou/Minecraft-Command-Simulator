@@ -98,3 +98,38 @@ test('batch bounds and the selection frame', () => {
   assert.equal([...out.values()][0].positions.length / 9, 6 * 4 * 2);
   assert.equal(batchBounds(new Map()), null);
 });
+
+test('blended triangles are sorted far to near and cut into runs of one texture', async () => {
+  const { sortFarToNear } = await import('../src/render/mesh.ts');
+  const tri = (z: number) => [0, 0, z, 1, 0, z, 0, 1, z];
+  const a = { texture: 'a', positions: [...tri(1), ...tri(5)], uvs: new Array(12).fill(0), alpha: 0.5 };
+  const b = { texture: 'b', positions: [...tri(3)], uvs: new Array(6).fill(0), alpha: 0.5 };
+  const runs = sortFarToNear([a, b], [0, 0, 0]);
+  assert.deepEqual(runs.map((r) => [r.texture, r.positions[2]]), [['a', 5], ['b', 3], ['a', 1]]);
+  assert.equal(sortFarToNear([a, b], [0, 0, 0], 2)[0], a, 'too many triangles: left alone');
+});
+
+test('the view frustum keeps what is in front and drops what is behind or far to the side', async () => {
+  const { frustumPlanes, viewProjection, boxInFrustum } = await import('../src/render/camera.ts');
+  const cam = { target: [0, 0, 0] as [number, number, number], yaw: 0, pitch: 0, distance: 10 };
+  const planes = frustumPlanes(viewProjection(cam, Math.tan(Math.PI / 8), 4 / 3));
+  const box = (x: number, y: number, z: number) => boxInFrustum(planes, [x, y, z], [x + 1, y + 1, z + 1]);
+  assert.equal(box(0, 0, 0), true, 'the target');
+  assert.equal(box(0, 0, 30), false, 'behind the camera (it is at +z, looking towards -z)');
+  assert.equal(box(0, 0, -400), true, 'far ahead, inside the far plane');
+  assert.equal(box(0, 0, -2000), false, 'beyond the far plane');
+  assert.equal(box(200, 0, 0), false, 'far to the side');
+  assert.equal(box(0, 200, 0), false, 'far above');
+});
+
+test('the chunked scene can leave out chunks that are outside the view', async () => {
+  const pack = await PackData.load(reader);
+  const { frustumPlanes, viewProjection } = await import('../src/render/camera.ts');
+  const w = new World(null);
+  w.setBlock([0, 0, 0], 'minecraft:stone');
+  w.setBlock([48, 0, 0], 'minecraft:stone');
+  const scene = new ChunkedScene();
+  scene.update(w, pack);
+  const planes = frustumPlanes(viewProjection({ target: [0.5, 0.5, 0.5], yaw: 0, pitch: 0, distance: 6 }, Math.tan(Math.PI / 8), 4 / 3));
+  assert.deepEqual([scene.batches.length, scene.visibleBatches(planes).length], [2, 1]);
+});

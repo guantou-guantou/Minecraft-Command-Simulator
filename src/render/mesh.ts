@@ -179,3 +179,36 @@ export function boxFrame(out: Batches, lo: Vec3, hi: Vec3, texture: string, widt
     }
   }
 }
+
+/**
+ * The blended triangles of several batches in one list ordered far to near from `eye`, cut into runs that share a texture and
+ * tint, so blending looks right where translucent faces overlap. With more than `max` triangles the order is left as it is.
+ */
+export function sortFarToNear(batches: Batch[], eye: Vec3, max = 30000): Batch[] {
+  const total = batches.reduce((n, b) => n + b.positions.length / 9, 0);
+  if (total > max) return batches;
+  const tris: { b: Batch; i: number; d: number }[] = [];
+  for (const b of batches) {
+    for (let i = 0; i < b.positions.length / 9; i++) {
+      const o = i * 9;
+      const cx = (b.positions[o] + b.positions[o + 3] + b.positions[o + 6]) / 3 - eye[0];
+      const cy = (b.positions[o + 1] + b.positions[o + 4] + b.positions[o + 7]) / 3 - eye[1];
+      const cz = (b.positions[o + 2] + b.positions[o + 5] + b.positions[o + 8]) / 3 - eye[2];
+      tris.push({ b, i, d: cx * cx + cy * cy + cz * cz });
+    }
+  }
+  tris.sort((p, q) => q.d - p.d);
+  const out: Batch[] = [];
+  let src: Batch | null = null;
+  let cur: Batch | null = null;
+  for (const t of tris) {
+    if (!cur || src !== t.b) {
+      cur = { texture: t.b.texture, positions: [], uvs: [], tint: t.b.tint, alpha: t.b.alpha, overlay: t.b.overlay };
+      src = t.b;
+      out.push(cur);
+    }
+    cur.positions.push(...t.b.positions.slice(t.i * 9, t.i * 9 + 9));
+    cur.uvs.push(...t.b.uvs.slice(t.i * 6, t.i * 6 + 6));
+  }
+  return out;
+}

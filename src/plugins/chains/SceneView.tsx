@@ -8,9 +8,11 @@ import { GlView, gridAndAxes } from '../../render/gl.ts';
 import { dragOrbit, panOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
 import { ChunkedScene } from '../../render/chunks.ts';
 import { batchBounds, pickBlockRay } from '../../render/pick.ts';
-import { rayBox, rayThrough, tanHalfFov } from '../../render/camera.ts';
+import { frustumPlanes, rayBox, rayThrough, viewProjection } from '../../render/camera.ts';
 import { fmtBlock } from '../../engine/world.ts';
 import { textureCanvas } from './glTextures.ts';
+import { collectBlocks, linksOf } from './model.ts';
+import { chainBatches, numberBatches } from './scene3d.ts';
 import { entityBatches } from '../../render/entities.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { FOX, foxBatches, foxRig } from '../fmbe/forward.ts';
@@ -41,6 +43,7 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   const stats = data ? chunked.current.update(world, data, BLOCK_LIMIT) : null;
   const [picked, setPicked] = useState<(Picked & { lo?: Vec3; hi?: Vec3 }) | null>(null);
   const [revision, setRevision] = useState(0);
+  const [marks, setMarks] = useState(true);
   void revision;
 
   const rig = useMemo(() => (data ? foxRig(data) : null), [data]);
@@ -126,13 +129,22 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   const sel = selectionBox();
   const extra: Batches = new Map();
   if (sel) boxFrame(extra, sel.lo, sel.hi, SOLID_WHITE);
-  const drawList = [...chunked.current.batches, ...entities.values(), ...extra.values()];
+  if (marks) {
+    const cbs = collectBlocks(ctx.sim);
+    if (cbs.length) {
+      const overlay = chainBatches(cbs, { links: linksOf(cbs), ran: ctx.sim.ranLastTick(), selected: null, step: ctx.sim.lastStep?.pos?.join(',') ?? null, cubes: false });
+      numberBatches(cbs, new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])), cam, THA, width, H, overlay);
+      for (const [k, v] of overlay) extra.set(k, v);
+    }
+  }
+  const planes = frustumPlanes(viewProjection(cam, THA, width / H));
+  const drawList = [...chunked.current.visibleBatches(planes), ...entities.values(), ...extra.values()];
   useEffect(() => {
     const v = view.current;
     if (!v) return;
     for (const b of drawList) {
       if (v.hasTexture(b.texture) || b.texture.endsWith('__missing__')) continue;
-      if (b.texture.startsWith('solid:')) {
+      if (b.texture.startsWith('solid:') || b.texture.startsWith('num:')) {
         const c = textureCanvas(b.texture);
         if (c) v.setTexture(b.texture, c);
         continue;
@@ -175,6 +187,7 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
     <div className="nx" ref={box}>
       <div className="nxrow">
         <button onClick={() => setOrbit(null)}>{t('ch.reset')}</button>
+        <label><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> {t('sc.marks')}</label>
         <span className="muted">{t('sc.hint')}</span>
       </div>
       <canvas

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PackData, type PackReader } from '../src/resources/pack.ts';
 import { sceneBatches } from '../src/render/scene.ts';
-import { orientFaces, shapeOf, type Shape } from '../src/render/shapes.ts';
+import { orientFaces, orientFront, shapeOf, type Shape } from '../src/render/shapes.ts';
 import { World } from '../src/engine/world.ts';
 
 const MINI = path.join(import.meta.dirname, 'fixtures', 'mini-pack');
@@ -84,4 +84,32 @@ test('water is blended, command blocks put their front on the facing side', asyn
   assert.deepEqual(orientFaces(2, f), f);
   assert.deepEqual(orientFaces(5, f), { east: 'front', west: 'back', north: 'side', south: 'side', up: 'cond', down: 'cond' });
   assert.deepEqual(orientFaces(1, f), { up: 'front', down: 'back', north: 'side', south: 'side', east: 'side', west: 'side' });
+});
+
+test('stairs join their neighbours like the Java edition: straight, outer and inner corners, only with the same half', () => {
+  const stair = (dir: number, up = false) => ({ id: 'minecraft:oak_stairs', states: { weirdo_direction: dir, upside_down_bit: up } });
+  const near = (cells: Record<string, ReturnType<typeof stair>>) => (dx: number, dy: number, dz: number) => cells[`${dx},${dy},${dz}`] ?? null;
+  const shape = (n: ReturnType<typeof near>, dir = 0, up = false) => boxes(shapeOf('oak_stairs', stair(dir, up).states, n));
+  const slab = [0, 0, 0, 16, 8, 16];
+  assert.deepEqual(shape(near({})), [slab, [8, 8, 0, 16, 16, 16]], 'straight, facing east: the tall part is on the east');
+  assert.deepEqual(shape(near({ '1,0,0': stair(2) })), [slab, [8, 8, 8, 16, 16, 16]], 'a stair to the east facing south: outer corner on the right (south)');
+  assert.deepEqual(shape(near({ '1,0,0': stair(3) })), [slab, [8, 8, 0, 16, 16, 8]], 'facing north: outer corner on the left (north)');
+  assert.deepEqual(shape(near({ '-1,0,0': stair(2) })), [slab, [8, 8, 0, 16, 16, 16], [0, 8, 8, 8, 16, 16]], 'a stair behind facing south: inner corner on the right');
+  assert.deepEqual(shape(near({ '-1,0,0': stair(3) })), [slab, [8, 8, 0, 16, 16, 16], [0, 8, 0, 8, 16, 8]], 'facing north: inner corner on the left');
+  assert.deepEqual(shape(near({ '1,0,0': stair(2, true) })), [slab, [8, 8, 0, 16, 16, 16]], 'an upside-down neighbour is ignored');
+  assert.deepEqual(shape(near({ '1,0,0': stair(0) })), [slab, [8, 8, 0, 16, 16, 16]], 'a neighbour on the same axis does not join');
+  assert.deepEqual(shape(near({}), 2, true), [[0, 8, 0, 16, 16, 16], [0, 0, 8, 16, 8, 16]], 'upside down, facing south: the tall part hangs from the top, south side');
+});
+
+test('chests, beds and signs have boxes; a chest shows its front on the side it faces', () => {
+  assert.deepEqual(boxes(shapeOf('chest', { 'minecraft:cardinal_direction': 'north' }, none)), [[1, 0, 1, 15, 14, 15]]);
+  assert.deepEqual(boxes(shapeOf('minecraft:ender_chest', {}, none)), [[1, 0, 1, 15, 14, 15]]);
+  assert.equal(boxes(shapeOf('minecart_chest', {}, none)), null, 'not a chest block');
+  assert.equal(boxes(shapeOf('bed', {}, none))!.length, 3);
+  assert.deepEqual(boxes(shapeOf('oak_standing_sign', { ground_sign_direction: 0 }, none)), [[0, 8, 7, 16, 16, 9], [7, 0, 7, 9, 8, 9]]);
+  assert.deepEqual(boxes(shapeOf('oak_standing_sign', { ground_sign_direction: 4 }, none))![0], [7, 8, 0, 9, 16, 16]);
+  assert.deepEqual(boxes(shapeOf('oak_wall_sign', { facing_direction: 2 }, none)), [[0, 4, 14, 16, 12, 16]], 'facing north: the board is on the south side of the cell');
+  const f = { north: 'back', south: 'front', east: 'side', west: 'side', up: 'top', down: 'bottom' };
+  assert.deepEqual(orientFront(f, 'south'), f);
+  assert.deepEqual(orientFront(f, 'east'), { north: 'side', south: 'side', east: 'front', west: 'back', up: 'top', down: 'bottom' });
 });

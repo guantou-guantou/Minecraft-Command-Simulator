@@ -49,6 +49,7 @@ test('PackData indexes geometry, animations, entities, render controllers, block
   assert.equal(p.blockFaces('minecraft:stone')?.north, 'textures/blocks/stone', 'the first variation');
   assert.deepEqual(p.blockFaces('grass_block'), { up: 'textures/blocks/grass_top', down: 'textures/blocks/dirt', north: 'textures/blocks/grass_side', south: 'textures/blocks/grass_side', east: 'textures/blocks/grass_side', west: 'textures/blocks/grass_side' }, 'the alias grass_block -> grass');
   assert.equal(p.blockFaces('diamond_ore'), null);
+  assert.equal(p.blockFaces('hard_stone')?.north, 'textures/blocks/stone', 'the Education edition blocks use the textures of the plain ones');
   assert.deepEqual([p.itemTexture('apple'), p.itemTexture('minecraft:stick'), p.itemTexture('bow')], ['textures/items/apple', 'textures/items/stick', null]);
   const fox = p.entities.get('minecraft:fox')!;
   const geo = p.geometries.get('geometry.fox')!;
@@ -120,4 +121,17 @@ test('with the Basic Edition prerequisite the block turns and shrinks about its 
   assert.deepEqual(fox('v.xpos=8;v.zpos=8;v.xrot=90;'), [[0, 1], [2, 3], [0, 1]], 'a quarter turn about x leaves a full block in place');
   assert.deepEqual(fox('v.xpos=8;v.zpos=8;v.scale=0.5;'), [[0.25, 0.75], [2.25, 2.75], [0.25, 0.75]], 'half size about the centre: it floats a quarter block');
   assert.deepEqual(fox('v.xpos=8;v.zpos=8;v.xbasepos=8;'), [[0.5, 1.5], [2, 3], [0, 1]], 'half a block to the east');
+});
+
+test('flipbook textures: the first frame is the first of the frames list', async () => {
+  const fs2 = await import('node:fs');
+  const dir = fs2.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'fb-'));
+  try {
+    fs2.cpSync(MINI, dir, { recursive: true });
+    fs2.writeFileSync(path.join(dir, 'textures', 'flipbook_textures.json'), '// c\n[{"flipbook_texture":"textures/blocks/fire_0","frames":[16,17,0]},{"flipbook_texture":"textures/blocks/lava"}]');
+    const p = await PackData.load(reader(dir));
+    assert.deepEqual([...p.flipbooks], [['textures/blocks/fire_0', 16], ['textures/blocks/lava', 0]]);
+  } finally {
+    fs2.rmSync(dir, { recursive: true, force: true });
+  }
 });

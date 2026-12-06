@@ -13,6 +13,8 @@ export interface ChainSceneOptions {
   ran: Set<string> | null;
   selected: string | null;
   step: string | null;
+  /** False to draw only the outlines (on top of blocks that something else draws). */
+  cubes?: boolean;
 }
 
 const LINK = { trigger: '#59e07a', blocked: '#ff9a3c' } as const;
@@ -41,8 +43,10 @@ export function chainBatches(blocks: BlockInfo[], o: ChainSceneOptions): Batches
   for (const l of o.links ?? []) linkOf.set(l.from.join(','), l.kind);
   blocks.forEach((blk, i) => {
     for (const f of blockFaces(blk, i)) {
-      const b = batch(out, cbTexture(blk.kind, blk.conditional && f.role === 'side', f.role));
-      quadUv(b, f.corners, f.uv.map(([u, v]) => [u / 16, v / 16] as [number, number]));
+      if (o.cubes !== false) {
+        const b = batch(out, cbTexture(blk.kind, blk.conditional && f.role === 'side', f.role));
+        quadUv(b, f.corners, f.uv.map(([u, v]) => [u / 16, v / 16] as [number, number]));
+      }
       const kind = f.role === 'front' ? linkOf.get(blk.key) : undefined;
       if (kind) frame(out, f.corners, f.normal, LINK[kind], 0.12);
       if (o.ran?.has(blk.key)) frame(out, f.corners, f.normal, '#ffd34a', 0.08);

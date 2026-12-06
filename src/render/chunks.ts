@@ -1,6 +1,8 @@
 import type { World } from '../engine/world.ts';
 import type { PackData } from '../resources/pack.ts';
 import type { Batch, Batches } from './mesh.ts';
+import type { Vec3 } from '../language/types.ts';
+import { boxInFrustum } from './camera.ts';
 import { sceneBatches } from './scene.ts';
 
 export const CHUNK = 16;
@@ -11,6 +13,8 @@ interface Chunk {
   batches: Batch[];
   drawn: number;
   untextured: Map<string, number>;
+  lo: Vec3;
+  hi: Vec3;
 }
 
 export interface ChunkStats {
@@ -43,6 +47,11 @@ export class ChunkedScene {
   private pack: PackData | null = null;
   batches: Batch[] = [];
   stats: ChunkStats = { blocks: 0, drawn: 0, untextured: new Map(), rebuilt: 0, chunks: 0, skipped: 0 };
+
+  /** The batches of the chunks that are at least partly inside the view frustum (planes from `frustumPlanes`). */
+  visibleBatches(planes: number[][]): Batch[] {
+    return [...this.chunks.values()].filter((c) => boxInFrustum(planes, c.lo, c.hi)).flatMap((c) => c.batches);
+  }
 
   update(world: World, pack: PackData, limit = Infinity): ChunkStats {
     if (this.world === world && this.pack === pack && this.version === world.version) return this.stats;
@@ -80,7 +89,8 @@ export class ChunkedScene {
       } else if (drawnTotal + c.keys.length <= limit || drawnTotal === 0) {
         const out: Batches = new Map();
         const st = sceneBatches(world, pack, { keys: c.keys }, out);
-        next.set(ck, { sig: c.sig, keys: c.keys, batches: [...out.values()], drawn: st.drawn, untextured: st.untextured });
+        const [cx, cy, cz] = ck.split(',').map(Number);
+        next.set(ck, { sig: c.sig, keys: c.keys, batches: [...out.values()], drawn: st.drawn, untextured: st.untextured, lo: [cx * CHUNK, cy * CHUNK, cz * CHUNK], hi: [(cx + 1) * CHUNK, (cy + 1) * CHUNK, (cz + 1) * CHUNK] });
         rebuilt++;
       } else {
         skipped += c.keys.length;
