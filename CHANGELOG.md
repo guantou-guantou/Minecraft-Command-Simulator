@@ -9,6 +9,7 @@
 - **帮助菜单里有教程了**(issue #2):**帮助 → 语法教学**(`F1`)和 **AI 提示词** 在系统浏览器里打开,**示例脚本** 作为新的、没保存的标签页打开。文档随安装包发布,离线可读:构建时 `npm run docs:html` 把 `docs/语法教学.md` 和 `docs/AI提示词.md` 渲染成不带脚本的单个 HTML 页面(`dist-docs/`,目录里的链接可以跳转),`examples/` 也一起打包。`npm run desktop`、`desktop:dir`、`desktop:dist` 和 Windows 构建工作流都会先做这一步。
 
 - **括号和引号自动闭合**(issue #4 的第一步):输入 `(`、`[`、`{`、`"` 自动补上另一半,输入收尾字符时越过它,空括号里退格一起删。
+- **`tellraw` / `titleraw` 的 JSON 补全**(issue #4 的第二步):按基岩版 rawtext 的结构提示键(`rawtext`、`text`、`translate`、`with`、`score`、`selector`、`name`、`objective`)、数组里的成分、选择器和脚本里的计分项,选中后光标直接停在引号里。补全项多了一个可选的"光标落点"(`caret`);应用和 VS Code 扩展共用。逻辑在 `src/language/rawtext.ts`。
 - **缺少 `/` 的指令提示**:有 4 行或更多看起来是指令却没有 `/` 的行(粘贴或输入都算)时,编辑器上方出现提示条,**一键补上 `/`**,也可以忽略。VS Code 扩展里是一条信息级提示加快速修复(补当前行 / 补全部)。检测在 `src/language/missing-slash.ts`:第一个词是已知指令,且不是声明、块头、注释或续行。
 
 ### 修复

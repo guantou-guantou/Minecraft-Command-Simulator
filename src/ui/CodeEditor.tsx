@@ -200,7 +200,7 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
       const lineStart = text.lastIndexOf('\n', ctx.pos - 1) + 1;
       const lineEmpty = text.slice(lineStart, r.to).trim() === '';
       const typed = text.slice(ctx.pos - 1, ctx.pos);
-      if (!ctx.explicit && r.from === r.to && (lineEmpty || ![' ', '(', '[', ',', '=', '/'].includes(typed))) return null;
+      if (!ctx.explicit && r.from === r.to && (lineEmpty || ![' ', '(', '[', ',', '=', '/', '{', '"', ':'].includes(typed))) return null;
       if (!ctx.explicit && r.items.length === 1 && text.slice(r.from, r.to) === r.items[0].label) return null;
       return {
         from: r.from,
@@ -213,7 +213,7 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
           apply: (v, _c, from, to) => {
             history$.current[it.label] = (history$.current[it.label] ?? 0) + 1;
             saveHistory(history$.current);
-            v.dispatch({ changes: { from, to, insert: it.insert }, selection: { anchor: from + it.insert.length }, userEvent: 'input.complete' });
+            v.dispatch({ changes: { from, to, insert: it.insert }, selection: { anchor: from + (it.caret ?? it.insert.length) }, userEvent: 'input.complete' });
             setTimeout(() => startCompletion(v), 0);
           },
         })),

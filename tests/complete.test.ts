@@ -129,3 +129,52 @@ test('test blocks complete their own steps', () => {
   assert.ok(at('te|').labels.includes('test '));
   assert.ok(!at('    ru|', 'chain a:\n').labels.includes('run'));
 });
+
+const RAW = 'scoreboard objectives add timer dummy\n';
+
+test('rawtext: an empty message argument offers the whole message with the caret inside the text', () => {
+  const r = at('/tellraw @a |');
+  const item = r.items.find((i) => i.label === '{"rawtext":[...]}')!;
+  assert.ok(item);
+  assert.equal(item.insert, '{"rawtext":[{"text":""}]}');
+  assert.equal(item.insert.slice(0, item.caret), '{"rawtext":[{"text":"');
+});
+
+test('rawtext: the keys of each level, without the ones already written', () => {
+  assert.deepEqual(at('/tellraw @a {|').labels, ['rawtext']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[|').labels, ['{"text":""}', '{"translate":""}', '{"score":{...}}', '{"selector":""}']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{|').labels, ['text', 'translate', 'with', 'score', 'selector']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"text":"a",|').labels, ['translate', 'with', 'score', 'selector']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"score":{|').labels, ['name', 'objective']);
+  assert.deepEqual(at('/titleraw @a title {"rawtext":[{|').labels, ['text', 'translate', 'with', 'score', 'selector']);
+});
+
+test('rawtext: a key typed inside quotes is completed, and a quote the editor already closed is replaced', () => {
+  const open = at('/tellraw @a {"ra|', '');
+  assert.equal(open.labels[0], 'rawtext');
+  assert.equal(open.items[0].insert, 'rawtext":[{"text":""}]');
+  const closed = at('/tellraw @a {"ra|"}', '');
+  assert.equal(closed.items[0].insert, 'rawtext":[{"text":""}]');
+  assert.equal(closed.to - closed.from, 3, 'ra and the closing quote');
+  const keyOnly = at('/tellraw @a {"rawtext":[{"te|":""}]}');
+  assert.deepEqual(keyOnly.labels, ['text']);
+  assert.equal(keyOnly.items[0].insert, 'text"', 'the colon is already there, so only the key is completed');
+});
+
+test('rawtext: values with a known set come from the script', () => {
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"score":{"name":"@s","objective":"|').labels, [], 'no objective in the script, nothing to offer');
+  const obj = at(`/tellraw @a {"rawtext":[{"score":{"name":"@s","objective":"|`, RAW);
+  assert.deepEqual(obj.labels, ['timer']);
+  assert.ok(at('/tellraw @a {"rawtext":[{"selector":"|').labels.includes('@a'));
+  assert.ok(at('/tellraw @a {"rawtext":[{"score":{"name":"|').labels.includes('*'));
+  const args = at('/tellraw @a {"rawtext":[{"selector":"@e[|');
+  assert.ok(args.labels.includes('type='));
+});
+
+test('rawtext: with takes a list or a nested rawtext, and a finished message offers nothing', () => {
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"translate":"x","with":|').labels, ['[""]', '{"rawtext":[...]}']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"translate":"x","with":{"rawtext":[{|').labels, ['text', 'translate', 'with', 'score', 'selector']);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"text":"x"}]}|').labels, []);
+  assert.deepEqual(at('/tellraw @a {"rawtext":[{"text":"|').labels, []);
+  assert.deepEqual(at('/say {|').labels, []);
+});

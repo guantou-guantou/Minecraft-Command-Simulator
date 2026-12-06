@@ -213,6 +213,23 @@ test('four commands without a slash raise a hint with a quick fix that adds them
   await until('the hint to go away', () => !vscode.languages.getDiagnostics(doc.uri).some((d) => d.code === 'missing-slash'));
 });
 
+test('completion inside the rawtext of tellraw offers keys and puts the caret inside the quotes', async () => {
+  const doc = await untitled('/tellraw @a {"rawtext":[{');
+  await vscode.window.showTextDocument(doc);
+  const list = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, new vscode.Position(0, doc.getText().length));
+  const labels = list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+  assert.deepEqual(labels.slice(0, 5), ['text', 'translate', 'with', 'score', 'selector']);
+  const text = list.items.find((i) => (typeof i.label === 'string' ? i.label : i.label.label) === 'text')!;
+  const edit = text.textEdit as vscode.TextEdit;
+  const snippet = (text.insertText as vscode.SnippetString | undefined)?.value ?? edit?.newText;
+  assert.equal(snippet, '"text":"$0"');
+  const objective = await untitled('/scoreboard objectives add timer dummy\n/tellraw @a {"rawtext":[{"score":{"name":"@s","objective":"');
+  await vscode.window.showTextDocument(objective);
+  const at = new vscode.Position(1, objective.lineAt(1).text.length);
+  const values = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', objective.uri, at);
+  assert.deepEqual(values.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['timer']);
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

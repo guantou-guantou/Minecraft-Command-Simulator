@@ -63,6 +63,8 @@ export interface Item {
   insert: string;
   kind: Candidate['kind'];
   detail?: string;
+  /** Where the caret goes after the insertion, counted from the start of `insert`. */
+  caret?: number;
 }
 
 export interface Completions extends Span {

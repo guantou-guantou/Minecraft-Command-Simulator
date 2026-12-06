@@ -641,6 +641,17 @@ function runSmoke() {
         view().querySelector('.slashbar button')?.click();
         await wait(300);
         const slashFixed = cm.state.doc.toString() === ['chain a at (0, 0, 0):', '    /say 1', '    /say 2', '    /say 3', '    /say 4'].join('\\n') && !view().querySelector('.slashbar');
+        setDoc('/tellraw @a {"rawtext":[{');
+        cm.focus();
+        cm.dispatch({ selection: { anchor: cm.state.doc.length } });
+        key(' ', { ctrlKey: true });
+        await wait(500);
+        const rawLabels = [...document.querySelectorAll('.cm-tooltip-autocomplete li')].map((li) => li.textContent);
+        key('Tab');
+        await wait(300);
+        const rawDoc = cm.state.doc.toString();
+        const rawCaret = cm.state.selection.main.head === rawDoc.length - 1 && rawDoc.endsWith('"text":""');
+        const rawtext = rawLabels.some((t) => t.startsWith('text')) && rawLabels.some((t) => t.startsWith('selector')) && rawCaret;
         const langSel = document.querySelector('.langsel');
         const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
         selSetter.call(langSel, 'zh');
@@ -652,7 +663,7 @@ function runSmoke() {
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -662,7 +673,7 @@ function runSmoke() {
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
         ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.layoutBefore && ui.layoutAfter &&
-        ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets;
+        ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext;
       app.exit(ok ? 0 : 1);
     } catch (e) {
       console.log('SMOKE_FAIL ' + e.message);
@@ -672,7 +683,7 @@ function runSmoke() {
   setTimeout(() => {
     console.log('SMOKE_FAIL timeout');
     app.exit(2);
-  }, 20000);
+  }, 45000);
 }
 
 if (!SMOKE && !app.requestSingleInstanceLock()) {

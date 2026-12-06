@@ -1,5 +1,5 @@
 import {
-  CompletionItemKind, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, SemanticTokensBuilder, SymbolKind, TextDocuments, TextDocumentSyncKind,
+  CompletionItemKind, InsertTextFormat, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, SemanticTokensBuilder, SymbolKind, TextDocuments, TextDocumentSyncKind,
   CodeActionKind, type CodeAction, type Diagnostic, type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -27,7 +27,7 @@ const SYMBOL_KINDS = { chain: SymbolKind.Class, function: SymbolKind.Function, t
 connection.onInitialize((): InitializeResult => ({
   capabilities: {
     textDocumentSync: TextDocumentSyncKind.Incremental,
-    completionProvider: { triggerCharacters: ['/', ' ', '@', '[', '(', ',', '='] },
+    completionProvider: { triggerCharacters: ['/', ' ', '@', '[', '(', ',', '=', '{', '"', ':'] },
     hoverProvider: true,
     signatureHelpProvider: { triggerCharacters: [' ', '(', ','], retriggerCharacters: [' ', ','] },
     documentFormattingProvider: true,
@@ -74,6 +74,9 @@ documents.onDidClose((e) => {
   connection.sendDiagnostics({ uri: e.document.uri, diagnostics: [] });
 });
 
+/** Escapes the characters that mean something in a snippet. */
+const esc = (t: string) => t.replace(/[\\$}]/g, '\\$&');
+
 connection.onCompletion((p) => {
   const doc = documents.get(p.textDocument.uri);
   if (!doc) return [];
@@ -85,7 +88,9 @@ connection.onCompletion((p) => {
     detail: it.detail,
     sortText: String(i).padStart(5, '0'),
     filterText: it.insert,
-    textEdit: { range, newText: it.insert },
+    ...(it.caret !== undefined && it.caret !== it.insert.length
+      ? { insertTextFormat: InsertTextFormat.Snippet, textEdit: { range, newText: `${esc(it.insert.slice(0, it.caret))}$0${esc(it.insert.slice(it.caret))}` } }
+      : { textEdit: { range, newText: it.insert } }),
   }));
 });
 

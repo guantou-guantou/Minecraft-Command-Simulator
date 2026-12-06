@@ -7,6 +7,7 @@ import { COMMANDS, grammarOf, matchCommand, matchTest, type Leaf } from './gramm
 import { COMMON_BLOCKS, COMMON_ITEMS, ENTITY_TYPES, GAME_MODES, PARTICLES } from './ids.ts';
 import { SLOT_NAMES } from './items.ts';
 import { splitTop, stripComment } from './parser.ts';
+import { RAWTEXT_TEMPLATE, rawtextCandidates } from './rawtext.ts';
 import type { Program } from './types.ts';
 
 export type Kind = 'command' | 'keyword' | 'value' | 'variable' | 'param';
@@ -16,6 +17,8 @@ export interface Candidate {
   insert: string;
   kind: Kind;
   detail?: string;
+  /** Where the caret goes after the insertion, counted from the start of `insert` (default: the end). */
+  caret?: number;
 }
 
 export interface Scene {
@@ -145,7 +148,7 @@ function selectorCandidates(partial: string, scene: Scene): { cut: number; items
 
 function leafCandidates(leaf: Leaf, scene: Scene): Candidate[] {
   if (leaf.k === 'lit') return [c(leaf.v, 'keyword')];
-  if (leaf.k === 'rest') return [];
+  if (leaf.k === 'rest') return leaf.name === 'json message' ? [{ label: '{"rawtext":[...]}', kind: 'param', detail: 'a rawtext message', ...RAWTEXT_TEMPLATE }] : [];
   if (leaf.k === 'kw') {
     if (Array.isArray(leaf.values)) return leaf.values.map((v) => c(v, 'keyword'));
     switch (leaf.values) {
@@ -290,6 +293,14 @@ export function complete(text: string, cursor: number, scene: Scene): Completion
   });
 
   if (head.startsWith('/')) {
+    if (partial.startsWith('{')) {
+      const words = splitTop(head.slice(0, head.length - partial.length).replace(/^\//, ''), (ch) => /\s/.test(ch)).map((t) => t.text);
+      if ((words[0] === 'tellraw' || words[0] === 'titleraw') && matchCommand(words).expected.some((l) => l.k === 'rest' && l.name === 'json message')) {
+        const after = text.slice(cursor, text.indexOf('\n', cursor) < 0 ? undefined : text.indexOf('\n', cursor));
+        const r = rawtextCandidates(partial, after, scene, (p) => selectorCandidates(p, scene));
+        return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : none;
+      }
+    }
     if (partial.includes('"') && !partial.startsWith('"')) return none;
     const before = head.slice(0, head.length - partial.length).replace(/^\//, '');
     const words = splitTop(before, (ch) => /\s/.test(ch)).map((t) => t.text);
