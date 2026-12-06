@@ -5,6 +5,7 @@ release/
 .DS_Store
 Thumbs.db
 dist-cli/
+dist-docs/
 scripts/music2struct.ts
 *.vsix
 dist-test/

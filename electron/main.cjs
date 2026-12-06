@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -80,6 +80,26 @@ async function exportDiagnostics() {
 
 const send = (channel, payload) => win && !win.isDestroyed() && win.webContents.send(channel, payload);
 
+/** The offline docs the installer carries (dist-docs/, made by `npm run docs:html`): they open in the system browser, where the table of contents and search work. */
+function openDoc(name) {
+  const file = path.join(app.getAppPath(), 'dist-docs', name);
+  if (!fs.existsSync(file)) {
+    dialog.showMessageBox(win, { type: 'warning', title: T('docMissing'), message: T('docMissing'), detail: T('docMissingDetail', { file: path.join('dist-docs', name) }) });
+    return;
+  }
+  shell.openPath(file).then((err) => err && dialog.showMessageBox(win, { type: 'warning', title: T('docMissing'), message: err }));
+}
+
+/** The example script opens as a new, unsaved tab, so editing it can never touch the installed copy. */
+function openExample() {
+  const file = path.join(app.getAppPath(), 'examples', 'demo.mcsim');
+  try {
+    send('menu:open-text', fs.readFileSync(file, 'utf8'));
+  } catch {
+    dialog.showMessageBox(win, { type: 'warning', title: T('docMissing'), message: T('docMissing'), detail: T('docMissingDetail', { file: path.join('examples', 'demo.mcsim') }) });
+  }
+}
+
 function buildMenu() {
   const action = (name) => () => send('menu:action', name);
   const template = [
@@ -134,6 +154,10 @@ function buildMenu() {
     {
       label: T('help'),
       submenu: [
+        { label: T('tutorial'), accelerator: 'F1', click: () => openDoc('tutorial.html') },
+        { label: T('aiPromptDoc'), click: () => openDoc('ai-prompt.html') },
+        { label: T('exampleScript'), click: openExample },
+        { type: 'separator' },
         {
           label: T('about'),
           click: () =>

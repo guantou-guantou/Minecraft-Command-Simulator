@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('desktop', {
   setLanguage: (lang) => ipcRenderer.invoke('app:set-language', lang),
   onMenu: listen('menu:action'),
   onOpenRecent: listen('menu:open-recent'),
+  onOpenText: listen('menu:open-text'),
   onSaveAndClose: listen('app:save-and-close'),
   onOpenExternal: listen('file:open-external'),
 });

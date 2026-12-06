@@ -70,6 +70,8 @@ export interface DesktopApi {
   setLanguage(lang: string): Promise<void>;
   onMenu(cb: (action: string) => void): () => void;
   onOpenRecent(cb: (path: string) => void): () => void;
+  /** A script the menu hands over as text (the example): it opens as a new unsaved tab. */
+  onOpenText(cb: (text: string) => void): () => void;
   onSaveAndClose(cb: () => void): () => void;
   onOpenExternal(cb: (path: string) => void): () => void;
 }

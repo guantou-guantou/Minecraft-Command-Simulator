@@ -109,6 +109,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     const offs = [
       d.onMenu((a) => void latest.current.actions[a]?.()),
       d.onOpenRecent((p) => void latest.current.openExternal(p)),
+      d.onOpenText((text) => setS((prev) => addScriptDoc(prev, text))),
       d.onOpenExternal((p) => void latest.current.openExternal(p)),
       d.onSaveAndClose(async () => {
         for (const doc of sRef.current.docs.filter(isUnsaved)) {
