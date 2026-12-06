@@ -228,3 +228,44 @@ test('block states: other commands and the declarations use the same data', () =
   const open = at('block(type=wooden_door, pos=(0, 0, 0), states=|');
   assert.ok(open.items.some((i) => i.label === '[' && i.insert === '[]'));
 });
+
+test('item components: the opener after the data value, with the caret between the braces', () => {
+  const r = at('/give @s diamond_sword 1 0 |');
+  const opener = r.items.find((i) => i.label === '{')!;
+  assert.ok(opener);
+  assert.deepEqual([opener.insert, opener.caret], ['{}', 1]);
+  assert.ok(at('/replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0 |').items.some((i) => i.label === '{'));
+});
+
+test('item components: the four components, then what is inside each of them', () => {
+  assert.deepEqual(at('/give @s stick 1 0 {|').labels, ['minecraft:can_place_on', 'minecraft:can_destroy', 'minecraft:item_lock', 'minecraft:keep_on_death']);
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:item_lock":{},|').labels.includes('minecraft:item_lock'), false);
+  const place = at('/give @s stick 1 0 {|');
+  assert.equal(place.items[0].insert, '"minecraft:can_place_on":{"blocks":[""]}');
+  assert.equal(place.items[0].insert.slice(0, place.items[0].caret), '"minecraft:can_place_on":{"blocks":["');
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:can_place_on":{|').labels, ['blocks']);
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:item_lock":{|').labels, ['mode']);
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:keep_on_death":{|').labels, []);
+});
+
+test('item components: a key typed in quotes, lock modes and block ids', () => {
+  const key = at('/give @s stick 1 0 {"minecraft:it|"}');
+  assert.deepEqual(key.labels, ['minecraft:item_lock']);
+  assert.equal(key.items[0].insert, 'minecraft:item_lock":{"mode":""}');
+  assert.equal(key.to - key.from, 'minecraft:it"'.length);
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:keep|":{}}').items[0].insert, 'minecraft:keep_on_death"');
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:item_lock":{"mode":"|').labels, ['lock_in_slot', 'lock_in_inventory']);
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:item_lock":{"mode":"lock_in_s|').labels, ['lock_in_slot']);
+  const blocks = at('/give @s stick 1 0 {"minecraft:can_destroy":{"blocks":["gra|');
+  assert.ok(blocks.labels.includes('grass_block'));
+  assert.ok(blocks.labels.every((l) => l.startsWith('gra')));
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:can_destroy":{"blocks":[|').labels, ['""']);
+});
+
+test('item components: the declaration item(components=...) and unrelated places offer nothing wrong', () => {
+  assert.ok(at('item(target=alice, slot=slot.weapon.mainhand, type=stick, components={|').labels.includes('minecraft:keep_on_death'));
+  assert.ok(at('item(target=alice, type=stick, comp=|').items.some((i) => i.label === '{'));
+  assert.deepEqual(at('/give @s stick 1 0 {"minecraft:keep_on_death":{}}|').labels, []);
+  assert.deepEqual(at('/say {|').labels, []);
+  assert.deepEqual(at('/tellraw @a {|').labels, ['rawtext'], 'tellraw still gets its own JSON completion');
+});

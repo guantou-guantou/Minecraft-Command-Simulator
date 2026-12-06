@@ -244,6 +244,20 @@ test('completion inside the states of a block offers its state names and values,
   assert.deepEqual(list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['0', '1', '2', '3', '4', '5']);
 });
 
+test('completion inside the components of give offers the four components and the lock modes', async () => {
+  const doc = await untitled('/give @s stick 1 0 {');
+  await vscode.window.showTextDocument(doc);
+  const list = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, new vscode.Position(0, doc.getText().length));
+  const labels = list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+  assert.deepEqual(labels, ['minecraft:can_place_on', 'minecraft:can_destroy', 'minecraft:item_lock', 'minecraft:keep_on_death']);
+  const snippet = (list.items[0].insertText as vscode.SnippetString | undefined)?.value ?? (list.items[0].textEdit as vscode.TextEdit).newText;
+  assert.equal(snippet.replace(/\\(.)/g, '$1'), '"minecraft:can_place_on":{"blocks":["$0"]}', 'a } in the template is escaped for the snippet and comes back as one');
+  const lock = await untitled('/give @s stick 1 0 {"minecraft:item_lock":{"mode":"');
+  await vscode.window.showTextDocument(lock);
+  const modes = await run<vscode.CompletionList>('vscode.executeCompletionItemProvider', lock.uri, new vscode.Position(0, lock.getText().length));
+  assert.deepEqual(modes.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)), ['lock_in_slot', 'lock_in_inventory']);
+});
+
 test('log lines that say "line N" become links to the file named in the header', async () => {
   await open('a.mcsim');
   await run('mcsim.reset');

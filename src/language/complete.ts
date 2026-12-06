@@ -9,6 +9,7 @@ import { SLOT_NAMES } from './items.ts';
 import { splitTop, stripComment } from './parser.ts';
 import { RAWTEXT_TEMPLATE, rawtextCandidates } from './rawtext.ts';
 import { stateCandidates, statesOpener } from './block-states.ts';
+import { COMPONENTS_OPENER, componentCandidates } from './components.ts';
 import type { Program } from './types.ts';
 
 export type Kind = 'command' | 'keyword' | 'value' | 'variable' | 'param';
@@ -149,6 +150,7 @@ function selectorCandidates(partial: string, scene: Scene): { cut: number; items
 
 function leafCandidates(leaf: Leaf, scene: Scene): Candidate[] {
   if (leaf.k === 'lit') return [c(leaf.v, 'keyword')];
+  if (leaf.k === 'rest' && leaf.name === 'components') return [COMPONENTS_OPENER];
   if (leaf.k === 'rest') return leaf.name === 'json message' ? [{ label: '{"rawtext":[...]}', kind: 'param', detail: 'a rawtext message', ...RAWTEXT_TEMPLATE }] : [];
   if (leaf.k === 'kw') {
     if (Array.isArray(leaf.values)) return leaf.values.map((v) => c(v, 'keyword'));
@@ -219,6 +221,10 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
   }
   const key = CANON[piece.slice(0, eq).trim()] ?? piece.slice(0, eq).trim();
   const value = piece.slice(eq + 1).trimStart();
+  if (key === 'comp' && decl === 'item' && value.startsWith('{')) {
+    const r = componentCandidates(value, after, [...scene.blocks, ...COMMON_BLOCKS]);
+    return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : null;
+  }
   if (key === 'states' && (decl === 'block' || decl === 'fill') && value.startsWith('[')) {
     const type = parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? null;
     const r = stateCandidates(type, value, after);
@@ -242,6 +248,7 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
     weather: ['clear', 'rain', 'thunder'].map((v) => c(v, 'keyword')),
     difficulty: ['peaceful', 'easy', 'normal', 'hard'].map((v) => c(v, 'keyword')),
     spawn: scene.positions.map((p) => c(p, 'variable', 'position')),
+    comp: decl === 'item' && value === '' ? [COMPONENTS_OPENER] : [],
     states: (decl === 'block' || decl === 'fill') && value === '' ? ((t) => (t ? [{ ...t, insert: '[]', caret: 1, label: '[' }] : []))(statesOpener(parts.find((p) => /^\s*type\s*=/.test(p))?.split('=')[1]?.trim() ?? '')) : [],
   };
   void partialOffset;
@@ -306,6 +313,14 @@ export function complete(text: string, cursor: number, scene: Scene): Completion
         const after = text.slice(cursor, text.indexOf('\n', cursor) < 0 ? undefined : text.indexOf('\n', cursor));
         const r = stateCandidates(words[words.length - 1], partial, after);
         if (r) return { from: cursor - r.cut, to: cursor + r.extend, items: r.items };
+      }
+    }
+    if (partial.startsWith('{')) {
+      const cw = splitTop(head.slice(0, head.length - partial.length).replace(/^\//, ''), (ch) => /\s/.test(ch)).map((t) => t.text);
+      if (cw.length && grammarOf(cw[0]) && matchCommand(cw).expected.some((l) => l.k === 'rest' && l.name === 'components')) {
+        const after = text.slice(cursor, text.indexOf('\n', cursor) < 0 ? undefined : text.indexOf('\n', cursor));
+        const r = componentCandidates(partial, after, [...scene.blocks, ...COMMON_BLOCKS]);
+        return r ? { from: cursor - r.cut, to: cursor + r.extend, items: r.items } : none;
       }
     }
     if (partial.startsWith('{')) {
