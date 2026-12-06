@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/language/parser.ts';
 import { Simulation } from '../src/engine/simulation.ts';
 import { AXIS_VIEWS } from '../src/plugins/particles/project.ts';
-import { HOME_VIEW, blockFaces, collectBlocks, linksOf, pickBlock, visibleFaces } from '../src/plugins/chains/model.ts';
+import { HOME_VIEW, blockFaces, collectBlocks, linksOf } from '../src/plugins/chains/model.ts';
+import { chainBatches, numberBatches, pickBlockAt } from '../src/plugins/chains/scene3d.ts';
+import { eyeOf, tanHalfFov, toScreen, type Orbit } from '../src/render/camera.ts';
 import { commandBlockTextures } from '../src/plugins/chains/textures.ts';
 
 const sim = (src: string) => new Simulation(parse(src));
@@ -39,20 +41,22 @@ test('a block has six faces: front and back along the facing, the arrow on the f
   }
 });
 
-test('a single block shows exactly three faces from the default view, and a click finds the nearest block', () => {
+const orbitOf = (view: { yaw: number; pitch: number }, target: [number, number, number], distance: number): Orbit => ({ target, yaw: view.yaw + Math.PI, pitch: -view.pitch, distance });
+
+test('a click finds the nearest block along the ray', () => {
   const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\nchain b(pos=(0, 0, 3)):\n    /say b\n'));
-  const one = visibleFaces([blocks[0]], [0.5, 0.5, 0.5], HOME_VIEW, 400, 360, 2);
-  assert.equal(one.length, 3);
-  assert.equal(new Set(one.map((d) => d.face.normal.join(','))).size, 3);
-  assert.ok(one.some((d) => d.face.normal[1] === 1), 'the top is seen from the home view');
-  assert.ok(!one.some((d) => d.face.normal[1] === -1), 'the bottom is not');
-  const drawn = visibleFaces(blocks, [0.5, 0.5, 2], HOME_VIEW, 400, 360, 4);
-  assert.equal(drawn.length, 6);
-  const mid = drawn[drawn.length - 1];
-  const cx = mid.pts.reduce((s, p) => s + p.x / 4, 0);
-  const cy = mid.pts.reduce((s, p) => s + p.y / 4, 0);
-  assert.equal(pickBlock(drawn, cx, cy), mid.face.block);
-  assert.equal(pickBlock(drawn, -50, -50), null);
+  const cam = orbitOf({ ...HOME_VIEW, ...AXIS_VIEWS.front }, [0.5, 0.5, 2], 12);
+  const th = tanHalfFov(400, 300, 4, 1);
+  const at = (p: [number, number, number]) => toScreen(cam, th, 400, 300, p);
+  const a = at([0.5, 0.5, 0.5]);
+  const b = at([0.5, 0.5, 3.5]);
+  assert.equal(blocks[pickBlockAt(blocks, cam, th, 400, 300, a.x, a.y)!].pos.join(','), '0,0,0', 'the near block hides the far one behind it');
+  const far = at([0.5, 0.5, 3.5]);
+  assert.equal(far.x === b.x, true);
+  assert.equal(pickBlockAt(blocks, cam, th, 400, 300, 2, 2), null);
+  const side = orbitOf({ ...HOME_VIEW, ...AXIS_VIEWS.left }, [0.5, 0.5, 2], 12);
+  const s3 = toScreen(side, th, 400, 300, [0.5, 0.5, 3.5]);
+  assert.equal(blocks[pickBlockAt(blocks, side, th, 400, 300, s3.x, s3.y)!].pos.join(','), '0,0,3', 'from the side the second block is separate');
 });
 
 test('conditional blocks get a hollow arrow, every texture is 16 x 16', () => {
@@ -64,15 +68,14 @@ test('conditional blocks get a hollow arrow, every texture is 16 x 16', () => {
     assert.deepEqual(plain.front, cond.front);
   }
 });
-test('from each of the six straight views a single block shows only its face toward the camera', () => {
-  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n'));
-  const normals = (v: keyof typeof AXIS_VIEWS) => visibleFaces(blocks, [0.5, 0.5, 0.5], { ...HOME_VIEW, ...AXIS_VIEWS[v] }, 400, 300, 2).map((d) => d.face.normal.join(','));
-  assert.deepEqual(normals('front'), ['0,0,-1']);
-  assert.deepEqual(normals('back'), ['0,0,1']);
-  assert.deepEqual(normals('left'), ['1,0,0']);
-  assert.deepEqual(normals('right'), ['-1,0,0']);
-  assert.deepEqual(normals('top'), ['0,1,0']);
-  assert.deepEqual(normals('bottom'), ['0,-1,0']);
+test('each of the six straight views looks from the side of the face it shows', () => {
+  const eye = (v: keyof typeof AXIS_VIEWS) => eyeOf(orbitOf({ ...HOME_VIEW, ...AXIS_VIEWS[v] }, [0, 0, 0], 1)).map((x) => Math.round(x * 1e6) / 1e6 + 0);
+  assert.deepEqual(eye('front'), [0, 0, -1]);
+  assert.deepEqual(eye('back'), [0, 0, 1]);
+  assert.deepEqual(eye('left'), [1, 0, 0]);
+  assert.deepEqual(eye('right'), [-1, 0, 0]);
+  assert.deepEqual(eye('top'), [0, 1, 0]);
+  assert.deepEqual(eye('bottom'), [0, -1, 0]);
 });
 test('the drawing size follows the panel in steps and ignores a scroll bar that comes and goes', async () => {
   const { canvasSize, PERSPECTIVE } = await import('../src/plugins/chains/model.ts');
@@ -91,11 +94,44 @@ test('the drawing size follows the panel in steps and ignores a scroll bar that 
 });
 
 test('a weaker perspective makes the near and far faces of a cube more alike', () => {
-  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n'));
   const spread = (cam: number) => {
-    const q = visibleFaces(blocks, [0.5, 0.5, 0.5], HOME_VIEW, 400, 300, 2, cam).map((d) => d.pts);
-    const widths = q.map((p) => Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) + 0.001);
-    return Math.max(...widths) / Math.min(...widths);
+    const o = orbitOf(HOME_VIEW, [0.5, 0.5, 0.5], 2 * cam);
+    const th = tanHalfFov(400, 300, cam, 1);
+    const size = (p: [number, number, number], q: [number, number, number]) => Math.hypot(toScreen(o, th, 400, 300, p).x - toScreen(o, th, 400, 300, q).x, toScreen(o, th, 400, 300, p).y - toScreen(o, th, 400, 300, q).y);
+    return size([0, 0, 0], [1, 0, 0]) / size([0, 1, 1], [1, 1, 1]);
   };
-  assert.ok(spread(16) <= spread(4) + 1e-9);
+  assert.ok(Math.abs(spread(16) - 1) <= Math.abs(spread(4) - 1) + 1e-9);
+});
+
+test('the 3D scene: six textured faces per block, outlines for links, ran, step and the selection (on top)', () => {
+  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n    cb(mode=cha)\n    /say b\n'));
+  const plain = chainBatches(blocks, { links: null, ran: null, selected: null, step: null });
+  assert.equal([...plain.values()].reduce((n, b) => n + b.positions.length / 9, 0), 2 * 6 * 2, 'two blocks, six faces, two triangles each');
+  assert.ok([...plain.keys()].every((k) => k.startsWith('cb:')));
+  const rich = chainBatches(blocks, { links: linksOf(blocks), ran: new Set([blocks[0].key]), selected: blocks[1].key, step: blocks[0].key });
+  const tris = (k: string) => rich.get(k)!.positions.length / 9;
+  assert.deepEqual([tris('solid:#59e07a'), tris('solid:#ffd34a'), tris('solid:#4aa3ff')], [8, 6 * 8, 6 * 8], 'the link outlines only the front face; ran and step outline every face');
+  const white = [...rich.values()].find((b) => b.texture === 'solid:#ffffff')!;
+  assert.equal(white.overlay, true);
+  assert.equal(white.positions.length / 9, 6 * 8, 'a frame of four strips on each of the six faces');
+});
+
+test('number labels appear only for blocks that are big enough on screen, in front of the block', () => {
+  const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n'));
+  const order = new Map([[blocks[0].key, 3]]);
+  const near = orbitOf(HOME_VIEW, [0.5, 0.5, 0.5], 6);
+  const th = tanHalfFov(400, 300, 4, 1);
+  const out = numberBatches(blocks, order, near, th, 400, 300);
+  const q = out.get('num:3|||o')!;
+  assert.equal(q.overlay, true);
+  assert.equal(q.positions.length, 18);
+  const centre = [0, 1, 2].map((i) => (q.positions[i] + q.positions[9 + i]) / 2);
+  const toCam = Math.hypot(...eyeOf(near).map((v, i) => v - 0.5));
+  const toLabel = Math.hypot(...eyeOf(near).map((v, i) => v - centre[i]));
+  assert.ok(toLabel < toCam, 'the label is between the block and the camera');
+  assert.equal(numberBatches(blocks, order, orbitOf(HOME_VIEW, [0.5, 0.5, 0.5], 600), th, 400, 300).size, 0, 'a tiny block gets no number');
+  const two = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\nchain b(pos=(0, 0, 1)):\n    /say b\n'));
+  const front = orbitOf({ ...HOME_VIEW, ...AXIS_VIEWS.front }, [0.5, 0.5, 1], 6);
+  const both = new Map(two.map((b, i) => [b.key, i + 1]));
+  assert.deepEqual([...numberBatches(two, both, front, th, 400, 300).keys()], ['num:1|||o'], 'seen from the front the block behind the other one gets no number');
 });
