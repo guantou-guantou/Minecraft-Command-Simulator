@@ -227,8 +227,7 @@ export class Simulation {
   }
 
   private origin(node: ChainNode): Vec3 {
-    if (!node.pos) return [0, 0, 0];
-    const [x, y, z] = node.pos;
+    const [x, y, z] = node.pos ?? [0, 0, 0];
     return [x + 0.5, y + 0.5, z + 0.5];
   }
 

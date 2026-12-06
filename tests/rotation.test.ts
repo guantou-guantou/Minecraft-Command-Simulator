@@ -22,7 +22,7 @@ ent(type=armor_stand,position=(0,0,1),name="a")
   s.runChain('main');
   assert.deepEqual(errors(s), []);
   assert.deepEqual(s.world.entities.map((e) => e.rot), [[90, 0], [0, 0]]);
-  assert.deepEqual(s.world.entities.map((e) => e.pos), [[0, 0, 0], [0.5, 0, 1.5]]);
+  assert.deepEqual(s.world.entities.map((e) => e.pos), [[0.5, 0.5, 0.5], [0.5, 0, 1.5]]);
   assert.equal(s.events.filter((e) => e.type === 'chat' && e.kind === 'say').length, 2);
   const t = traces(s);
   assert.ok(t.includes('positioned (-0.5, 100, 0)'), t.join('\n'));

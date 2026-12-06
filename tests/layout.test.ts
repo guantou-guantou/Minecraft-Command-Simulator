@@ -192,3 +192,15 @@ test('a command block runs at the centre of its block: x, y and z all get 0.5', 
   live.advance(1);
   assert.ok(traces(live).some((t) => t === 'positioned (3.5, 64.5, -1.5)'), traces(live).join('\n'));
 });
+
+test('a chain without a position runs as if its block stood at (0, 0, 0): at the block centre (0.5, 0.5, 0.5)', () => {
+  const s = new Simulation(parse('chain a:\n    /execute positioned ~ ~ ~ run say hi\n'));
+  s.runChain('a');
+  assert.deepEqual(traces(s).filter((t) => t.startsWith('positioned')), ['positioned (0.5, 0.5, 0.5)']);
+  const top = new Simulation(parse('/execute positioned ~ ~ ~ run say hi\n'));
+  top.runChain('main');
+  assert.deepEqual(traces(top).filter((t) => t.startsWith('positioned')), ['positioned (0.5, 0.5, 0.5)']);
+  const console = new Simulation(parse('chain a:\n    /say x\n'));
+  console.runCommand('/execute positioned ~ ~ ~ run say hi', null, [0, 0, 0]);
+  assert.deepEqual(traces(console).filter((t) => t.startsWith('positioned')), ['positioned (0, 0, 0)'], 'the terminal still runs at the origin');
+});
