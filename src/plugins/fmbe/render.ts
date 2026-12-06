@@ -45,7 +45,7 @@ export const FMBE_DEFAULTS: Record<string, number> = {
 
 /**
  * Model matrix of the Basic Edition FMBE, in the order the prerequisite applies its variables: base position, then scale,
- * then X, Z and Y rotation, then position. Positions are in 1/16 block; the unit cube is centred on the entity when
+ * then X, Z and Y rotation, then position. Positions are in 1/16 block; the unit cube is centred on the entity's x and z and sits on its y (the caller adds 0.5 to y; seen in game) when
  * everything is zero.
  */
 export function modelMatrix(vars: Record<string, number | string | null>): Mat {
@@ -129,6 +129,13 @@ export const GAME_OUTPUTS = ['body_x_rot', 'body_z_rot', 'attack_body_rot_y', 's
  * the head position is the base position times the scale, and so on), so renaming v.xrot or v.scale in a prerequisite does not matter.
  * Otherwise the custom variables are used as they are.
  */
+/** Whether the game-side outputs of the Basic Edition prerequisite are all there, so the formula model below describes the entity. */
+export function hasStandardOutputs(vars: Record<string, number | string | null>): boolean {
+  const g = (k: string) => (typeof vars[k] === 'number' ? (vars[k] as number) : null);
+  const v = GAME_OUTPUTS.map(g);
+  return v.every((x) => x !== null) && !!v[3] && !!v[4];
+}
+
 export function effectiveVars(vars: Record<string, number | string | null>): Record<string, number | string | null> {
   const g = (k: string) => (typeof vars[k] === 'number' ? (vars[k] as number) : null);
   const [bx, bz, ay, s1, s2, hx, hy, hz, wf, ry, dx] = GAME_OUTPUTS.map(g);

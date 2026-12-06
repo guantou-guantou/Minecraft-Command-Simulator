@@ -1,0 +1,141 @@
+import type { Vec3 } from '../language/types.ts';
+import type { BlockStates } from '../language/types.ts';
+import type { FaceName } from '../resources/geometry.ts';
+
+/** A box inside one block cell, in 0..1 cell coordinates. */
+export interface Box {
+  lo: Vec3;
+  hi: Vec3;
+}
+
+export type Shape =
+  | { kind: 'none' }
+  | { kind: 'cube'; opaque: boolean; tint?: Tint; alpha?: number }
+  | { kind: 'boxes'; boxes: Box[]; tint?: Tint; alpha?: number }
+  | { kind: 'cross'; tint?: Tint };
+
+export type Tint = [number, number, number];
+
+/** Looks up the block at a neighbouring cell (null for air or outside the world). */
+export type Neighbour = (dx: number, dy: number, dz: number) => { id: string; states: BlockStates } | null;
+
+const px = (a: number, b: number, c: number, d: number, e: number, f: number): Box => ({ lo: [a / 16, b / 16, c / 16], hi: [d / 16, e / 16, f / 16] });
+const bare = (id: string) => id.replace(/^minecraft:/, '');
+const st = (s: BlockStates, ...keys: string[]) => keys.map((k) => s[k]).find((v) => v !== undefined);
+
+/** Directions as Bedrock numbers them in `weirdo_direction` and `direction`: 0 east, 1 west, 2 south, 3 north. */
+const DIR4: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+/** `minecraft:cardinal_direction` values. */
+const CARDINAL: Record<string, Vec3> = { east: [1, 0, 0], west: [-1, 0, 0], south: [0, 0, 1], north: [0, 0, -1] };
+
+const GRASS: Tint = [0.57, 0.74, 0.35];
+const FOLIAGE: Tint = [0.47, 0.68, 0.19];
+const WATER: Tint = [0.25, 0.45, 0.9];
+
+/** Blocks a neighbour face can be hidden behind: full cubes you cannot see through. */
+const SEE_THROUGH = /(glass|leaves|^ice$|slime|honey|barrier|^air$|water|lava|portal|^light|^structure_void|^allow|^deny|^border|sapling|flower|tulip|orchid|allium|bluet|dandelion|poppy|cornflower|lily|fern|grass$|^tall_|deadbush|mushroom$|^vine|torch|rail|^web$|^fire|^soul_fire|^bamboo$|^sugar_cane|^reeds|^kelp|seagrass|lantern|chain|^iron_bars|_pane$|^carpet|_carpet)/;
+
+const CROSS = /^(short_grass|tall_grass|fern|large_fern|deadbush|yellow_flower|red_flower|brown_mushroom|red_mushroom|[a-z_]*sapling|[a-z_]*tulip|allium|azure_bluet|blue_orchid|cornflower|dandelion|poppy|oxeye_daisy|lily_of_the_valley|wither_rose|torchflower|pink_petals|reeds|sugar_cane|web)$/;
+
+const sameFamily = (n: { id: string } | null, test: RegExp) => !!n && test.test(bare(n.id));
+const solid = (n: { id: string } | null) => !!n && !SEE_THROUGH.test(bare(n.id)) && !/(_slab|_stairs|_door|trapdoor|_wall|_fence|button|pressure_plate|snow_layer|chest|bed$|sign|skull|head)/.test(bare(n.id)) || (!!n && /_double_slab$/.test(bare(n.id)));
+
+/** The arms of a post (fence, wall, pane): which of east, north, south, west connect, from the neighbours. */
+function connections(near: Neighbour, same: RegExp): boolean[] {
+  return ([[1, 0], [0, -1], [0, 1], [-1, 0]] as const).map(([dx, dz]) => {
+    const n = near(dx, 0, dz);
+    return sameFamily(n, same) || solid(n);
+  });
+}
+
+export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape {
+  const name = bare(id);
+  if (name === 'air' || name === 'cave_air' || name === 'void_air' || name === 'structure_void' || name === 'light_block' || /^light_block_/.test(name) || name === 'barrier' || name === 'allow' || name === 'deny' || name === 'border_block') return { kind: 'none' };
+  if (name === 'water' || name === 'flowing_water' || name === 'lava' || name === 'flowing_lava') {
+    const depth = Number(st(states, 'liquid_depth') ?? 0);
+    const h = depth >= 8 ? 1 : depth === 0 ? 14 / 16 : (8 - depth) / 9;
+    const above = near(0, 1, 0);
+    return { kind: 'boxes', boxes: [{ lo: [0, 0, 0], hi: [1, above && /water|lava/.test(bare(above.id)) ? 1 : h, 1] }], tint: name.includes('water') ? WATER : undefined, alpha: name.includes('water') ? 0.7 : undefined };
+  }
+  if (CROSS.test(name)) return { kind: 'cross', tint: /grass|fern|sugar_cane|reeds/.test(name) ? GRASS : undefined };
+  if (/_double_slab$/.test(name)) return { kind: 'cube', opaque: true };
+  if (/_slab$/.test(name)) {
+    const top = st(states, 'minecraft:vertical_half') === 'top';
+    return { kind: 'boxes', boxes: [top ? px(0, 8, 0, 16, 16, 16) : px(0, 0, 0, 16, 8, 16)] };
+  }
+  if (/_stairs$/.test(name)) {
+    const up = st(states, 'upside_down_bit') === true || st(states, 'upside_down_bit') === 1;
+    const d = DIR4[Number(st(states, 'weirdo_direction') ?? 0) & 3];
+    const base = up ? px(0, 8, 0, 16, 16, 16) : px(0, 0, 0, 16, 8, 16);
+    const [y0, y1] = up ? [0, 8] : [8, 16];
+    const back: Box = d[0] > 0 ? px(8, y0, 0, 16, y1, 16) : d[0] < 0 ? px(0, y0, 0, 8, y1, 16) : d[2] > 0 ? px(0, y0, 8, 16, y1, 16) : px(0, y0, 0, 16, y1, 8);
+    return { kind: 'boxes', boxes: [base, back] };
+  }
+  if (/_carpet$/.test(name) || name === 'carpet' || name === 'moss_carpet') return { kind: 'boxes', boxes: [px(0, 0, 0, 16, 1, 16)] };
+  if (/_pressure_plate$/.test(name)) return { kind: 'boxes', boxes: [px(1, 0, 1, 15, 1, 15)] };
+  if (name === 'snow_layer') return { kind: 'boxes', boxes: [px(0, 0, 0, 16, (Number(st(states, 'height') ?? 0) + 1) * 2, 16)] };
+  if (/torch$/.test(name) && !/redstone_torch_unlit/.test(name)) return { kind: 'boxes', boxes: [px(7, 0, 7, 9, 10, 9)] };
+  if (/_fence$/.test(name) || name === 'fence') {
+    const [e, n, s, w] = connections(near, /_fence$|^fence$|_fence_gate$/);
+    const boxes = [px(6, 0, 6, 10, 16, 10)];
+    for (const [on, a] of [[e, [10, 16, 7, 9]], [w, [0, 6, 7, 9]], [n, [7, 9, 0, 6]], [s, [7, 9, 10, 16]]] as const) {
+      if (on) for (const [y0, y1] of [[6, 9], [12, 15]]) boxes.push(px(a[0], y0, a[2], a[1], y1, a[3]));
+    }
+    return { kind: 'boxes', boxes };
+  }
+  if (/_pane$/.test(name) || name === 'iron_bars' || /_bars$/.test(name)) {
+    const [e, n, s, w] = connections(near, /_pane$|^iron_bars$|_bars$/);
+    const boxes = [px(7, 0, 7, 9, 16, 9)];
+    if (e) boxes.push(px(9, 0, 7, 16, 16, 9));
+    if (w) boxes.push(px(0, 0, 7, 7, 16, 9));
+    if (n) boxes.push(px(7, 0, 0, 9, 16, 7));
+    if (s) boxes.push(px(7, 0, 9, 9, 16, 16));
+    return { kind: 'boxes', boxes };
+  }
+  if (/_wall$/.test(name)) {
+    const conn = [['east', [11, 16, 5, 11]], ['west', [0, 5, 5, 11]], ['north', [5, 11, 0, 5]], ['south', [5, 11, 11, 16]]] as const;
+    const boxes: Box[] = [];
+    let any = 0;
+    for (const [dir, a] of conn) {
+      const v = st(states, `wall_connection_type_${dir}`);
+      if (v === 'short' || v === 'tall') {
+        any++;
+        boxes.push(px(a[0], 0, a[2], a[1], v === 'tall' ? 16 : 14, a[3]));
+      }
+    }
+    if (st(states, 'wall_post_bit') !== false && st(states, 'wall_post_bit') !== 0 || any === 0) boxes.push(px(4, 0, 4, 12, 16, 12));
+    return { kind: 'boxes', boxes };
+  }
+  if (/_trapdoor$/.test(name) || name === 'trapdoor') {
+    const open = st(states, 'open_bit') === true || st(states, 'open_bit') === 1;
+    const up = st(states, 'upside_down_bit') === true || st(states, 'upside_down_bit') === 1;
+    if (!open) return { kind: 'boxes', boxes: [up ? px(0, 13, 0, 16, 16, 16) : px(0, 0, 0, 16, 3, 16)] };
+    const d = DIR4[Number(st(states, 'direction') ?? 0) & 3];
+    return { kind: 'boxes', boxes: [d[0] > 0 ? px(13, 0, 0, 16, 16, 16) : d[0] < 0 ? px(0, 0, 0, 3, 16, 16) : d[2] > 0 ? px(0, 0, 13, 16, 16, 16) : px(0, 0, 0, 16, 16, 3)] };
+  }
+  if (/_door$/.test(name) || name === 'wooden_door') {
+    const d = CARDINAL[String(st(states, 'minecraft:cardinal_direction') ?? 'north')] ?? CARDINAL.north;
+    const open = st(states, 'open_bit') === true || st(states, 'open_bit') === 1;
+    const hinge = st(states, 'door_hinge_bit') === true || st(states, 'door_hinge_bit') === 1;
+    const side = open ? (hinge ? [d[2], 0, -d[0]] : [-d[2], 0, d[0]]) : d;
+    return { kind: 'boxes', boxes: [side[0] > 0 ? px(13, 0, 0, 16, 16, 16) : side[0] < 0 ? px(0, 0, 0, 3, 16, 16) : side[2] > 0 ? px(0, 0, 13, 16, 16, 16) : px(0, 0, 0, 16, 16, 3)] };
+  }
+  if (/leaves$/.test(name)) return { kind: 'cube', opaque: false, tint: FOLIAGE };
+  return { kind: 'cube', opaque: !SEE_THROUGH.test(name) };
+}
+
+export const GRASS_TOP = GRASS;
+
+/** For a command block: which of the six faces shows the pack's `north` (front), `south` (back), and the sides, given facing_direction (0 down, 1 up, 2 north, 3 south, 4 west, 5 east). */
+export function orientFaces(facing: number, f: Record<FaceName, string>): Record<FaceName, string> {
+  const front: FaceName = (['down', 'up', 'north', 'south', 'west', 'east'] as FaceName[])[facing] ?? 'north';
+  const back: Record<FaceName, FaceName> = { down: 'up', up: 'down', north: 'south', south: 'north', west: 'east', east: 'west' };
+  const out = { ...f };
+  const side = f.east;
+  for (const k of Object.keys(out) as FaceName[]) out[k] = side;
+  out[front] = f.north;
+  out[back[front]] = f.south;
+  const rest = (['up', 'down'] as FaceName[]).filter((k) => k !== front && k !== back[front]);
+  for (const k of rest) out[k] = f.up;
+  return out;
+}

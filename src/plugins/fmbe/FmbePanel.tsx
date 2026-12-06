@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useT } from '../../ui/I18n.tsx';
 import type { Vec3 } from '../../language/types.ts';
 import { Fmbe3D } from './Fmbe3D.tsx';
+import { FmbeGL } from './FmbeGL.tsx';
+import { choosePack, usePack } from '../../ui/usePack.ts';
 import { evaluate, fmtValue, MolangError, parseMolang } from '../../engine/molang.ts';
 import type { PluginContext } from '../host.ts';
 import {
@@ -22,6 +24,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export function FmbePanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
+  const pack = usePack();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const report = (ok: boolean, text: string) => setMessage({ ok, text });
   const attempt = (f: () => string) => {
@@ -96,7 +99,20 @@ export function FmbePanel({ ctx }: { ctx: PluginContext }) {
       {message && <div className={`nxstatus ${message.ok ? 'ok' : 'bad'}`}>{message.text}</div>}
 
       <Section title={t('fm.preview')}>
-        <Fmbe3D sim={ctx.sim} label={t('fm.noModels')} axesLabel={t('fm.axes')} />
+        <div className="nxrow">
+          <span className="nxlabel">{t('fm.pack')}</span>
+          <span className="muted fmbe-pack" title={pack.status?.path}>
+            {pack.loading ? t('fm.packLoading') : pack.status?.ok ? `${pack.status.name} ${pack.status.minEngine}`.trim() : t('fm.packNone')}
+          </span>
+          <button onClick={() => void choosePack()}>{t('fm.packChoose')}</button>
+        </div>
+        {pack.error && <div className="nxstatus bad">{pack.error}</div>}
+        {pack.data ? <FmbeGL sim={ctx.sim} pack={pack.data} /> : (
+          <>
+            <Fmbe3D sim={ctx.sim} label={t('fm.noModels')} axesLabel={t('fm.axes')} />
+            <div className="muted">{t('fm.packFallback')}</div>
+          </>
+        )}
       </Section>
 
       <Section title={t('fm.s1')}>

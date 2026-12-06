@@ -72,7 +72,7 @@ export function Fmbe3D({ sim, label, axesLabel }: { sim: Simulation; label: stri
     }
     for (const e of models) {
       const hue = itemHue(e.items['slot.weapon.mainhand:0']?.id ?? e.type);
-      for (const f of cubeFaces(modelMatrix(effectiveVars(e.molang)), e.pos)) {
+      for (const f of cubeFaces(modelMatrix(effectiveVars(e.molang)), [e.pos[0], e.pos[1] + 0.5, e.pos[2]])) {
         if (!isFrontFacing(f.normal, view)) continue;
         const pts = f.corners.map(proj);
         items.push({
