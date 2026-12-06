@@ -6,7 +6,6 @@ import type { Geometry } from '../../resources/geometry.ts';
 import { invertAffine, mul, mulAll, translate, type Mat4 } from '../../resources/mat4.ts';
 import type { ClientEntity, PackData } from '../../resources/pack.ts';
 import { boneMatrices, entityMatrix } from '../../resources/skeleton.ts';
-import { restGeometry } from '../../render/entities.ts';
 import { blockBatches, geometryBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
 import { prerequisiteCommands } from './core.ts';
 import { effectiveVars, hasStandardOutputs, modelMatrix } from './render.ts';
@@ -17,7 +16,7 @@ export const HELD_BONE = 'held_item';
 export interface FoxRig {
   entity: ClientEntity;
   geo: Geometry;
-  /** The geometry to draw: the fox's tall body box laid down (the bones and their matrices come from `geo`). */
+  /** The geometry to draw. The body box is NOT laid down here: the prerequisite's `animation.warden.move` already turns the body by 90 degrees, which in game (user, 2026-12) leaves the body lying. */
   drawGeo: Geometry;
   texture: string;
   /** The animations the fox always plays (its `animate` list without the controllers). */
@@ -39,7 +38,7 @@ export function foxPose(rig: FoxRig, pack: PackData, e: Pick<Entity, 'anims' | '
   const missing = ids.filter((id) => !pack.animations.has(id));
   const anims = [...rig.base, ...ids.flatMap((id) => pack.animations.get(id) ?? [])];
   const bind = new Map(rig.geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
-  const bones = boneMatrices(rig.geo, poseBones(anims, { bind, pivots: new Map(rig.geo.bones.map((b) => [b.name.toLowerCase(), b.pivot])), vars: e.molang, query: queryFor(e) }));
+  const bones = boneMatrices(rig.geo, poseBones(anims, { bind, vars: e.molang, query: queryFor(e) }));
   const world = entityMatrix(e.pos, e.rot[0]);
   return { bones, world, held: mul(world, bones.get(HELD_BONE)!), missing };
 }
@@ -71,7 +70,7 @@ export function foxRig(pack: PackData): FoxRig | { error: string } {
   if (!texture) return { error: 'The fox has no texture in the resource pack' };
   const base = entity.animate.map((a) => entity.animations[a]).filter((id) => id && !id.startsWith('controller.')).flatMap((id) => pack.animations.get(id) ?? []);
   const hidden = pack.hiddenBones(entity, geo, () => 0);
-  const rig = { entity, geo, drawGeo: restGeometry(pack, entity, geo), texture, base, hidden };
+  const rig = { entity, geo, drawGeo: geo, texture, base, hidden };
   return { ...rig, itemOffset: provisionalItemOffset(rig, pack) };
 }
 
