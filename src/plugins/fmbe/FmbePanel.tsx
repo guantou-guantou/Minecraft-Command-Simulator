@@ -85,7 +85,7 @@ export function FmbePanel({ ctx }: { ctx: PluginContext }) {
     if (!target) return setResult('There is no entity to run it on.');
     try {
       const before = { ...target.molang };
-      const r = evaluate(parseMolang(expr), { vars: target.molang, temp: {}, query: (n, a) => (n === 'life_time' ? (ctx.sim.tick - target.born) / 20 : n === 'position' ? target.pos[Math.trunc(a[0]) % 3] : n === 'is_alive' ? 1 : 0) });
+      const r = evaluate(parseMolang(expr), { vars: target.molang, temp: ctx.sim.world.molangTemp, query: (n, a) => (n === 'life_time' ? (ctx.sim.tick - target.born) / 20 : n === 'position' ? target.pos[Math.trunc(a[0]) % 3] : n === 'is_alive' ? 1 : 0) });
       const changed = Object.keys(target.molang).filter((k) => target.molang[k] !== before[k]);
       setResult(`value ${fmtValue(r.value)}${r.returned ? ' (returned)' : ''}; ${changed.length} variable(s) changed${changed.length ? `: ${changed.map((k) => `${k}=${fmtValue(target.molang[k])}`).join(', ')}` : ''}`);
       ctx.refresh();

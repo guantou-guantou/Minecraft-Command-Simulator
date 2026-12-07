@@ -26,6 +26,8 @@ export const fmtBlock = (b: BlockData) => `${b.id}${fmtStates(b.states)}`;
 
 export class World {
   entities: Entity[] = [];
+  /** Molang temporary variables (`t.x`): one store shared by every expression and every entity, kept until the world is reset (as in game, user-confirmed 2026-12). */
+  molangTemp: Record<string, string | number | null> = {};
   blocks = new Map<string, BlockData>();
   /** How many times each cell was written: a command block that was written again is a new block (it has not run yet). */
   private writes = new Map<string, number>();

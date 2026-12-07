@@ -102,3 +102,17 @@ test('a unary "+" in a command expression is an error (the game drops the whole 
   assert.doesNotThrow(() => parseMolang('v.a=1+2;v.b=-3+4;'));
   assert.doesNotThrow(() => parseAnimationMolang('+1'), 'pack files keep their lenient reading');
 });
+
+test('Molang temporary variables are one store shared by every expression and every entity, until the world is reset', () => {
+  const src = 'a = ent(type=armor_stand, position=(0.5, 2, 0.5), name="a", tags=["t"])\nb = ent(type=armor_stand, position=(2.5, 2, 0.5), name="b", tags=["t"])\n';
+  const sim = new Simulation(parse(src));
+  const play = (sel: string, expr: string) => assert.ok(sim.runCommand(`/playanimation ${sel} animation.x none 0 "${expr}" c`, null, [0, 0, 0]));
+  play('@e[name=a]', 't.n=(t.n??0)+1;v.a=t.n;');
+  play('@e[name=b]', 't.n=(t.n??0)+1;v.b=t.n;');
+  const [a, b] = sim.world.entities;
+  assert.deepEqual([a.molang.a, b.molang.b], [1, 2], 'a temp variable written for one entity is read by the next, in another expression');
+  sim.advance();
+  assert.equal(sim.world.molangTemp.n, 4, 'the animations run again once per tick, each adding to the same variable');
+  sim.reset();
+  assert.equal(sim.world.molangTemp.n, undefined, 'a reset clears them');
+});

@@ -373,7 +373,7 @@ export class Simulation {
   private beginTick(): void {
     tickWorld(this.world);
     this.tickEffects();
-    tickAnimations(this.world.entities, this.tick + 1, this.emit, this.quiet);
+    tickAnimations(this.world.entities, this.tick + 1, this.emit, this.quiet, this.world.molangTemp);
     this.ran.clear();
     this.ranOrder = [];
     this.jobsDone = 0;

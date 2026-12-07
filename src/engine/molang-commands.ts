@@ -36,10 +36,10 @@ export function parseExpression(source: string): Script {
   }
 }
 
-function molangCtx(e: Entity, tick: number, since: number): MolangCtx {
+function molangCtx(e: Entity, tick: number, since: number, temp: MolangCtx['temp']): MolangCtx {
   return {
     vars: e.molang,
-    temp: {},
+    temp,
     name: e.name,
     query: (name, args) => {
       switch (name) {
@@ -55,8 +55,8 @@ function molangCtx(e: Entity, tick: number, since: number): MolangCtx {
 }
 
 /** Evaluates `script` on `e`; returns whether the animation asked to stop (its expression returned a true value). */
-export function runOnEntity(e: Entity, script: Script, tick: number, since: number): boolean {
-  const r = evaluate(script, molangCtx(e, tick, since));
+export function runOnEntity(e: Entity, script: Script, tick: number, since: number, temp: MolangCtx['temp']): boolean {
+  const r = evaluate(script, molangCtx(e, tick, since, temp));
   return r.returned && r.value !== 0 && r.value !== null && r.value !== '';
 }
 
@@ -73,7 +73,7 @@ export function playanimation({ tokens, ctx, env }: Cmd): number {
     const before = { ...e.molang };
     let stopped = false;
     try {
-      stopped = runOnEntity(e, script, env.tick, env.tick);
+      stopped = runOnEntity(e, script, env.tick, env.tick, env.world.molangTemp);
     } catch (err) {
       if (err instanceof MolangError) throw new CommandError('failed', `Molang runtime error: ${err.message}`);
       throw err;
@@ -102,11 +102,11 @@ export function stopsound({ tokens, ctx, env }: Cmd): number {
 }
 
 /** Runs every active animation once per game tick, in the order the animations were started. */
-export function tickAnimations(entities: Entity[], tick: number, emit: (e: SimEvent) => void, quiet: boolean): void {
+export function tickAnimations(entities: Entity[], tick: number, emit: (e: SimEvent) => void, quiet: boolean, temp: MolangCtx['temp']): void {
   for (const e of entities) {
     for (const [key, anim] of Object.entries(e.anims)) {
       try {
-        if (runOnEntity(e, anim.script, tick, anim.since)) delete e.anims[key];
+        if (runOnEntity(e, anim.script, tick, anim.since, temp)) delete e.anims[key];
       } catch (err) {
         if (!(err instanceof MolangError)) throw err;
         delete e.anims[key];
