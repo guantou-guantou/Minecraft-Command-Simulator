@@ -1,5 +1,5 @@
 import type { Vec3 } from '../language/types.ts';
-import { evaluate, parseAnimationMolang, type MolangCtx, type MolangValue, type Script } from '../engine/molang.ts';
+import { evaluate, MolangError, parseAnimationMolang, type MolangCtx, type MolangValue, type Script } from '../engine/molang.ts';
 
 /** One component of a channel: a constant or a Molang expression. */
 export type Component = number | Script;
@@ -107,7 +107,15 @@ export function poseBones(anims: Animation[], input: PoseInput): Map<string, Bon
           const pv = input.pivots?.get(bone);
           const base = ch === 'position' && pv ? pv[i] : 0;
           const ctx: MolangCtx = { vars: input.vars, temp: {}, query: input.query, this: base + target[i] };
-          const raw = typeof c[i] === 'number' ? (c[i] as number) : evaluate(c[i] as Script, ctx).value;
+          let raw: MolangValue | number = 0;
+          if (typeof c[i] === 'number') raw = c[i] as number;
+          else {
+            try {
+              raw = evaluate(c[i] as Script, ctx).value;
+            } catch (e) {
+              if (!(e instanceof MolangError)) throw e;
+            }
+          }
           const v = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
           target[i] = ch === 'scale' ? target[i] * v : target[i] + v;
         }

@@ -97,3 +97,9 @@ test('a wolf rests with its tail at 36 degrees, so it hangs back and down instea
   const z = [...out.values()][0].positions.filter((_: number, i: number) => i % 3 === 2);
   assert.ok(Math.min(...z) < -0.62, 'the tail reaches back (an entity at yaw 0 faces +z, so back is -z) beyond the end of the body, 9 pixels = 0.56');
 });
+
+test('an animation expression the Molang evaluator rejects leaves that channel alone instead of throwing', () => {
+  const anims = parseAnimationFile({ animations: { a: { bones: { b: { rotation: ["'x' + 1", 20, 0] } } } } }).get('a')!;
+  const pose = poseBones([anims], { bind: new Map([['b', [0, 0, 0] as [number, number, number]]]), pivots: new Map(), vars: {}, query: () => 0 });
+  assert.deepEqual(pose.get('b')!.rotation, [0, 20, 0]);
+});
