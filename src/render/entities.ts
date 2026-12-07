@@ -19,6 +19,9 @@ const scaleOf = (expr: string | null): number => {
   }
 };
 
+/** Queries answered when nothing is happening: 0, except a wolf's tail, which rests at 0.6283 radians (36 degrees) and so hangs back and down instead of straight into its body. */
+const restQuery = (name: string): number => (name === 'tail_angle' ? Math.PI / 5 : 0);
+
 const on = (cond?: string): boolean => {
   if (!cond) return true;
   try {
@@ -78,7 +81,7 @@ export function layDownBody(geo: Geometry, rest: Map<string, { rotation: number[
 /** The geometry to draw an entity with when it rests: a quadruped's tall body box laid down (see `layDownBody`). */
 export function restGeometry(pack: PackData, client: ClientEntity, geo: Geometry): Geometry {
   const bind = new Map(geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
-  const pose = poseBones(restAnimations(pack, client), { bind, pivots: positionBase(geo), vars: {}, query: () => 0 });
+  const pose = poseBones(restAnimations(pack, client), { bind, pivots: positionBase(geo), vars: {}, query: restQuery });
   return layDownBody(geo, pose);
 }
 
@@ -94,7 +97,7 @@ export function entityBatches(pack: PackData, e: Entity, out: Batches): EntityDr
   if (!geo || !texture) return 'no-model';
   const world: Mat4 = mul(entityMatrix(e.pos, e.rot[0]), scale([1, 1, 1].map(() => scaleOf(client.scale)) as [number, number, number]));
   const bind = new Map(geo.bones.map((b) => [b.name.toLowerCase(), b.rotation]));
-  const pose = poseBones(restAnimations(pack, client), { bind, pivots: positionBase(geo), vars: {}, query: () => 0 });
+  const pose = poseBones(restAnimations(pack, client), { bind, pivots: positionBase(geo), vars: {}, query: restQuery });
   const shown = layDownBody(geo, pose);
   geometryBatches(shown, boneMatrices(shown, pose), world, texture, pack.hiddenBones(client, geo, () => 0), out);
   return 'drawn';

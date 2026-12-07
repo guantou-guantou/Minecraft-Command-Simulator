@@ -81,3 +81,19 @@ test('a command block turns its side arrows to the front, the notched texture wh
   const top = side.positions.slice(0, 3);
   assert.equal(top[0], 1, 'north face of an east-facing block: the first corner (texture top left) is on the east edge, where the arrow points');
 });
+
+test('a wolf rests with its tail at 36 degrees, so it hangs back and down instead of inside the body', () => {
+  const p = new PackData();
+  for (const [k, v] of parseGeometryFile({ 'minecraft:geometry': [{ description: { identifier: 'geometry.wolf', texture_width: 64, texture_height: 32 }, bones: [
+    { name: 'body', pivot: [0, 10, 2], cubes: [{ origin: [-3, 3, -1], size: [6, 9, 6], uv: [18, 14] }] },
+    { name: 'tail', pivot: [-1, 12, 8], cubes: [{ origin: [-1, 4, 7], size: [2, 8, 2], uv: [9, 18] }] },
+    { name: 'leg0', pivot: [-2.5, 8, 7], cubes: [{ origin: [-2.5, 0, 6], size: [2, 8, 2], uv: [0, 18] }] },
+  ] }] })) p.geometries.set(k, v);
+  p.entities.set('minecraft:wolf', { id: 'minecraft:wolf', minEngine: [], textures: { default: 'textures/entity/wolf/wolf' }, geometry: { default: 'geometry.wolf' }, animations: { tail: 'animation.wolf.tail_default' }, animate: [], animateRefs: [{ name: 'tail' }], controllers: {}, renderControllers: [], scale: null });
+  for (const [k, v] of parseAnimationFile({ animations: { 'animation.wolf.tail_default': { bones: { tail: { rotation: ['query.tail_angle * 57.3 - this', 0, 0] } } } } })) p.animations.set(k, v);
+  const out = new Map();
+  const e = new World(null).addEntity('minecraft:wolf', null, [0, 0, 0]);
+  assert.equal(entityBatches(p, e, out), 'drawn');
+  const z = [...out.values()][0].positions.filter((_: number, i: number) => i % 3 === 2);
+  assert.ok(Math.min(...z) < -0.62, 'the tail reaches back (an entity at yaw 0 faces +z, so back is -z) beyond the end of the body, 9 pixels = 0.56');
+});
