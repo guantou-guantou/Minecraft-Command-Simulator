@@ -33,7 +33,7 @@ const on = (cond?: string): boolean => {
 };
 
 /** The states of a controller to try, best first: a resting state before the one it starts in (a cat starts lying down). */
-const REST = ['default', 'standing', 'walking', 'walk', 'idle', 'normal'];
+const REST = ['default', 'standing', 'walking', 'walk', 'idle', 'normal', 'third_person'];
 
 /**
  * The animations an entity plays when nothing is happening (every query is 0): its `scripts.animate` list, and for each animation

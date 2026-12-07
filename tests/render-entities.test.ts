@@ -103,3 +103,10 @@ test('an animation expression the Molang evaluator rejects leaves that channel a
   const pose = poseBones([anims], { bind: new Map([['b', [0, 0, 0] as [number, number, number]]]), pivots: new Map(), vars: {}, query: () => 0 });
   assert.deepEqual(pose.get('b')!.rotation, [0, 20, 0]);
 });
+
+test('rest animations: a controller that starts in a first-person state is drawn in its third-person state (the player)', () => {
+  const p = cat();
+  p.animations.set('animation.fp', { bones: { body: { rotation: [95, 0, 0] } } } as never);
+  p.animationControllers.set('controller.animation.cat.move', { initial: 'first_person', states: { first_person: [{ name: 'fp' }], third_person: [{ name: 'sit' }] } });
+  assert.deepEqual(restAnimations(p, p.entities.get('minecraft:cat')!).map((a) => a.id), ['animation.cat.sit']);
+});
