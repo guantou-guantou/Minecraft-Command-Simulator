@@ -95,3 +95,10 @@ test('a Molang expression with several statements must end its last statement wi
   const sim = new Simulation(parse(''));
   assert.equal(sim.runCommand('/playanimation @e animation.x none 0 "v.a=1;v.b=2" c', null, [0, 0, 0]), false);
 });
+
+test('a unary "+" in a command expression is an error (the game drops the whole expression silently)', () => {
+  assert.throws(() => parseMolang('v.a=+1;'), /unary "\+"/);
+  assert.throws(() => parseMolang('v.a=q.life_time>0?-2:+3;'), /unary "\+"/);
+  assert.doesNotThrow(() => parseMolang('v.a=1+2;v.b=-3+4;'));
+  assert.doesNotThrow(() => parseAnimationMolang('+1'), 'pack files keep their lenient reading');
+});

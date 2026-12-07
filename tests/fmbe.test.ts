@@ -93,7 +93,8 @@ test('transform command matches the wiki example and round-trips through readTra
   const r = readTransform(`/${cmd}`)!;
   assert.deepEqual(r.values, { xrot: 35, ypos: 16, scale: 1.5 });
   assert.deepEqual([r.selector, r.animation, r.controller], ['@e[tag=wiki:fmbe]', 'animation.player.attack.positions', 'wiki:setvariable']);
-  assert.deepEqual(readTransform('playanimation @e a none 0 "v.xpos=-4;v.zrot=+2;v.ypos=v.xpos;" c')!.values, { xpos: -4, zrot: 2 });
+  assert.deepEqual(readTransform('playanimation @e a none 0 "v.xpos=-4;v.zrot=2;v.ypos=v.xpos;" c')!.values, { xpos: -4, zrot: 2 });
+  assert.equal(readTransform('playanimation @e a none 0 "v.zrot=+2;" c'), null, 'a unary plus is not valid Molang');
   assert.equal(readTransform('/say hi'), null);
   assert.equal(readTransform('/playanimation @e a none 0 "v.a=(" c'), null);
   assert.throws(() => transformCommand({ selector: '', values: { xpos: 1 } }), /selector/);

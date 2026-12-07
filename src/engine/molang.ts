@@ -177,6 +177,7 @@ class Parser {
   unary(): Node {
     if (this.cur.t === 'op' && (this.cur.v === '-' || this.cur.v === '+' || this.cur.v === '!')) {
       const op = this.cur.v;
+      if (op === '+' && !this.anim) throw new MolangError('A unary "+" is not valid Molang: write the number without it (the game drops the whole expression)', this.cur.i);
       this.p++;
       return { k: 'un', op, e: this.unary() };
     }
