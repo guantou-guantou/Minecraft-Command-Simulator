@@ -78,7 +78,7 @@ const MATH_ARITY: Record<string, number> = {
   lerprotate: 3, ln: 1, max: 2, min: 2, min_angle: 1, mod: 2, pi: 0, pow: 2, round: 1, sign: 1, sin: 1, sqrt: 1, trunc: 1,
 };
 const MATH_RANDOM = ['random', 'die_roll', 'die_roll_integer', 'random_integer'];
-export const QUERY_ARITY: Record<string, number> = { life_time: 0, anim_time: 0, position: 1, is_alive: 0, is_baby: 0, modified_distance_moved: 0, modified_move_speed: 0, target_x_rotation: 0, body_y_rotation: 1 };
+export const QUERY_ARITY: Record<string, number> = { life_time: 0, anim_time: 0, position: 1, is_alive: 0, is_baby: 0, modified_distance_moved: 0, modified_move_speed: 0, target_x_rotation: 0, body_y_rotation: 1, is_name_any: -1 };
 const UNSUPPORTED_WORDS = ['loop', 'for_each', 'break', 'continue'];
 
 class Parser {
@@ -252,7 +252,7 @@ class Parser {
     if (prefix === 'q' || prefix === 'query') {
       if (!this.anim && !(name in QUERY_ARITY)) throw new MolangError(`Query q.${name} is not simulated`, t.i);
       const args = this.eat('(') ? this.args() : [];
-      if (!this.anim && args.length !== QUERY_ARITY[name]) throw new MolangError(`q.${name} takes ${QUERY_ARITY[name]} argument(s), got ${args.length}`, t.i);
+      if (!this.anim && (QUERY_ARITY[name] < 0 ? args.length < 1 : args.length !== QUERY_ARITY[name])) throw new MolangError(`q.${name} takes ${QUERY_ARITY[name] < 0 ? 'at least one' : QUERY_ARITY[name]} argument(s), got ${args.length}`, t.i);
       return { k: 'call', name: `q.${name}`, args, i: t.i };
     }
     throw new MolangError(`"${prefix}." is not supported`, t.i);
@@ -285,6 +285,8 @@ export interface MolangCtx {
   query(name: string, args: number[]): number;
   /** The value of `this` (animation expressions only). */
   this?: number;
+  /** The executor's name tag, for `q.is_name_any`. */
+  name?: string | null;
 }
 
 const RAD = Math.PI / 180;
@@ -335,6 +337,10 @@ function run(n: Node, ctx: MolangCtx): MolangValue {
     case 'this':
       return ctx.this ?? 0;
     case 'call': {
+      if (n.name === 'q.is_name_any') {
+        const names = n.args.map((a) => run(a, ctx));
+        return names.some((v) => typeof v === 'string' && v === ctx.name) ? 1 : 0;
+      }
       const args = n.args.map((a) => num(run(a, ctx)));
       if (n.name.startsWith('math.')) return MATH[n.name.slice(5)](...args);
       return ctx.query(n.name.slice(2), args);

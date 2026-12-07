@@ -57,3 +57,12 @@ test('the set command knows the SDBE variables and rejects others', () => {
   assert.throws(() => transformCommand({ selector: '@e', values: { bogus: 1 } }), /Unknown SDBE variable/);
   assert.equal(new Set(SDBE_VARIABLES.map((v) => v.name)).size, SDBE_VARIABLES.length);
 });
+
+test('q.is_name_any compares the executor\'s name tag with each string argument', () => {
+  const sim = new Simulation(parse('a = ent(type=armor_stand, position=(0.5, 2, 0.5), name="b", tags=["t"])\n'));
+  const cmd = `/playanimation @e[tag=t] animation.player.attack.positions none 0 "v.s=q.is_name_any('c')==1?0.01:2;v.k=q.is_name_any('a')==1?-3.5:q.is_name_any('x','b')==1?3:7;v.n=q.is_name_any('b')+q.is_name_any(0);v.y=-200*t.time;" c`;
+  assert.ok(sim.runCommand(cmd, null, [0, 0, 0]));
+  const m = sim.world.entities[0].molang;
+  assert.deepEqual([m.s, m.k, m.n, Number(m.y) + 0], [2, 3, 1, 0]);
+  assert.equal(sim.runCommand('/playanimation @e[tag=t] animation.player.attack.positions none 0 "v.a=q.is_name_any();" c', null, [0, 0, 0]), false);
+});

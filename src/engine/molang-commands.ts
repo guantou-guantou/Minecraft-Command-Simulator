@@ -40,6 +40,7 @@ function molangCtx(e: Entity, tick: number, since: number): MolangCtx {
   return {
     vars: e.molang,
     temp: {},
+    name: e.name,
     query: (name, args) => {
       switch (name) {
         case 'life_time': return (tick - e.born) / 20;
