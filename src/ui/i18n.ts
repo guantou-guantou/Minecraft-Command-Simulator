@@ -344,14 +344,14 @@ export const EN = {
   'sd.s2': '2. Armor stand with an item in each hand',
   'sd.s3': '3. Variables (EX FMBE units: positions in 1/16 block, rotations in degrees)',
   'sd.tag': 'Tag of the armor stands',
-  'sd.main': 'Main hand item',
-  'sd.off': 'Off hand item',
+  'sd.main': 'Main hand item (right hand: R* variables)',
+  'sd.off': 'Off hand item (left hand: L* variables)',
   'sd.packNeeded': 'The preview needs a resource pack (choose its folder above).',
   'sd.glShowStand': 'Show the armor stand (off by default; for testing)',
   'sd.glStands': '{n} armor stand(s).',
   'sd.glNoStand': 'No armor stand yet.',
   'sd.glNoTexture': 'The {hand} hand item has no texture in the resource pack.',
-  'sd.provisional': 'Only the default position (every block fills the cell the stand stands in; with both hands the main hand keeps the bottom, east and north faces) was compared with the game. The other variables follow the prerequisite\'s formulas and are not checked yet.',
+  'sd.provisional': 'Only the default position (every block fills the cell the stand stands in; with both hands the main hand keeps the bottom, east and north faces; the scale squashes in the body\'s axes, so a block turned against the body is skewed) was compared with the game. The other variables follow the prerequisite\'s formulas and are not checked yet.',
 } as const;
 
 export type Key = keyof typeof EN;
@@ -700,14 +700,14 @@ export const ZH: Record<Key, string> = {
   'sd.s2': '2. 两只手各拿一个物品的盔甲架',
   'sd.s3': '3. 变量(单位同 EX FMBE:位置 1/16 格,旋转角度)',
   'sd.tag': '盔甲架的标签',
-  'sd.main': '主手物品',
-  'sd.off': '副手物品',
+  'sd.main': '主手物品(右手:R* 变量)',
+  'sd.off': '副手物品(左手:L* 变量)',
   'sd.packNeeded': '预览需要资源包(在上面选择它的文件夹)。',
   'sd.glShowStand': '显示盔甲架本体(默认关闭,测试用)',
   'sd.glStands': '{n} 个盔甲架。',
   'sd.glNoStand': '还没有盔甲架。',
   'sd.glNoTexture': '{hand}手的物品在资源包里没有贴图。',
-  'sd.provisional': '只有默认位置(每个方块占满盔甲架所在的那一格;两只手时主手保留下、东、北三个面)和游戏核对过。其他变量按前置的公式算,还没核对。',
+  'sd.provisional': '只有默认位置(每个方块占满盔甲架所在的那一格;两只手时主手保留下、东、北三个面;缩放按身体的轴压,所以相对身体转过的方块会被斜着压)和游戏核对过。其他变量按前置的公式算,还没核对。',
 };
 
 export function format(template: string, vars: Record<string, string | number> = {}): string {

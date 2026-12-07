@@ -4,7 +4,7 @@ import { parse } from '../src/language/parser.ts';
 import { Simulation } from '../src/engine/simulation.ts';
 import { evaluate, parseAnimationMolang, parseMolang } from '../src/engine/molang.ts';
 import { SDBE_VARIABLES, prerequisiteCommands, standScript, transformCommand } from '../src/plugins/sdbe/core.ts';
-import { handMatrix, sdbeActive } from '../src/plugins/sdbe/forward.ts';
+import { MAIN_HAND, OFF_HAND, handMatrix, sdbeActive } from '../src/plugins/sdbe/forward.ts';
 
 const stand = (extra = '') => {
   const sim = new Simulation(parse(`${standScript({ name: 's1', tag: 'smoothie:mbe', handle: 's1', position: [0.5, 2, 0.5], main: 'minecraft:gold_block', off: 'minecraft:diamond_block', mode: 'scene' })}\n`));
@@ -65,4 +65,22 @@ test('q.is_name_any compares the executor\'s name tag with each string argument'
   const m = sim.world.entities[0].molang;
   assert.deepEqual([m.s, m.k, m.n, Number(m.y) + 0], [2, 3, 1, 0]);
   assert.equal(sim.runCommand('/playanimation @e[tag=t] animation.player.attack.positions none 0 "v.a=q.is_name_any();" c', null, [0, 0, 0]), false);
+});
+
+test('the scale acts in the body frame after the hand\'s turn: a hand turned against the body is squashed obliquely, the other is a plate', () => {
+  const e = stand('playanimation @e[tag=smoothie:mbe] animation.player.attack.positions none 0 "v.rt=1;v.yscale=0.01;v.scale=7;v.xrot=45;v.zrot=35;v.rxrot=-45;v.rzrot=-35;" c');
+  const cosines = (m: number[]) => {
+    const c = [0, 1, 2].map((j) => [m[j], m[4 + j], m[8 + j]]);
+    const d = (a: number[], b: number[]) => (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b));
+    return [d(c[0], c[1]), d(c[0], c[2]), d(c[1], c[2])].map(Math.abs);
+  };
+  assert.equal(MAIN_HAND, 'R');
+  assert.equal(OFF_HAND, 'L');
+  assert.ok(Math.max(...cosines(handMatrix(e, MAIN_HAND))) > 0.4, 'the main hand block is skewed');
+  assert.ok(Math.max(...cosines(handMatrix(e, OFF_HAND))) < 1e-9, 'the off hand block is a thin plate with square corners');
+});
+
+test('the base positions are scaled with the body (they sit inside the scale)', () => {
+  const e = stand('playanimation @e[tag=smoothie:mbe] animation.player.attack.positions none 0 "v.Lxbasepos=16;v.scale=2;v.yscale=0.5;v.xpos=8;" c');
+  assert.deepEqual(centre(handMatrix(e, 'L')), [0.5 + 0.5 + 2, 2.5, 0.5]);
 });

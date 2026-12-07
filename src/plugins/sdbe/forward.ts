@@ -8,6 +8,9 @@ import { mulMat, rotX, rotY, rotZ, scaleM, trans, type Mat } from '../fmbe/rende
 import { ARMOR_STAND, MAIN_SLOT, OFF_SLOT, SDBE_VARIABLES } from './core.ts';
 
 export type Hand = 'L' | 'R';
+/** The main hand's item hangs on the right arm and the off hand's on the left, as on a player (the thin plate and the oblique one in game fit only this way round). */
+export const MAIN_HAND: Hand = 'R';
+export const OFF_HAND: Hand = 'L';
 export type Shown = 'block' | 'sprite' | 'none' | 'empty';
 
 const DEG = Math.PI / 180;
@@ -30,11 +33,13 @@ function handRotation(v: (k: string) => number, hand: Hand): Mat {
 
 /**
  * Where the block of a hand is when the EX prerequisite of SDBE runs, in blocks relative to the entity: the variables of the
- * EX FMBE (positions in 1/16 block, rotations in degrees) applied in the order of the FMBE model (base position, then scale,
- * then X, Z, Y rotation, then position) with the hand's own turn about the block's centre and its own base position, plus the
- * shared offset `T*basepos` (added for the left hand, times sign(rt) for the right: "one positive, one negative").
- * Only the default (everything 0) was compared with the game (user, 2026-12): each block fills the cell the stand stands in.
- * The rest is the formula of the prerequisite and is NOT checked yet.
+ * EX FMBE (positions in 1/16 block, rotations in degrees) in the order of the armor stand's bones: the hand's own turn about the
+ * block's centre (the arm, a child of the body), its base position plus the shared offset `T*basepos` (added for the left hand,
+ * times sign(rt) for the right: "one positive, one negative"), then the body's scale (so a block the hand has turned relative to
+ * the body is squashed along the body's axes, not its own: a skewed block), then the body's X, Z, Y rotation, then the position.
+ * Seen in game (user, 2026-12): with everything at its default each block fills the cell the stand stands in; with the right
+ * hand turned against the body and yscale 0.01 the main hand's block is squashed obliquely (a hexagonal outline) and the off
+ * hand's block is a square thin plate. Everything else is the formula of the prerequisite and is NOT checked yet.
  */
 export function handMatrix(e: Pick<Entity, 'pos' | 'molang'>, hand: Hand): Mat4 {
   const v = (k: string) => (typeof e.molang[k.toLowerCase()] === 'number' ? (e.molang[k.toLowerCase()] as number) : DEFAULTS[k.toLowerCase()] ?? 0);
@@ -43,8 +48,8 @@ export function handMatrix(e: Pick<Entity, 'pos' | 'molang'>, hand: Hand): Mat4 
   const b = ['x', 'y', 'z'].map((a) => (v(`${hand}${a}basepos`) + t * v(`t${a}basepos`)) / 16);
   const xz = v('scale') * v('xzscale');
   const y = v('scale') * v('yscale');
-  let m = mulMat(handRotation(v, hand), scaleM(xz, y, xz));
-  m = mulMat(trans(b[0], b[1], b[2]), m);
+  let m = mulMat(trans(b[0], b[1], b[2]), handRotation(v, hand));
+  m = mulMat(scaleM(xz, y, xz), m);
   m = mulMat(rotX(v('xrot')), m);
   m = mulMat(rotZ(v('zrot')), m);
   m = mulMat(rotY(v('yrot')), m);
@@ -73,13 +78,13 @@ function drawItem(pack: PackData, id: string | undefined, m: Mat4, out: Batches,
   return 'none';
 }
 
-/** The triangles of an armor stand's two held items (main hand = left matrix, off hand = right matrix) and, when asked, the stand itself. */
+/** The triangles of an armor stand's two held items (main hand = right-hand matrix, off hand = left-hand matrix) and, when asked, the stand itself. */
 export function sdbeBatches(pack: PackData, e: Entity, out: Batches = new Map(), showStand = false): { main: Shown; off: Shown } {
   if (showStand && e.type === ARMOR_STAND) entityBatches(pack, e, out);
   const mainId = e.items[MAIN_SLOT]?.id;
   const offId = e.items[OFF_SLOT]?.id;
-  const ml = handMatrix(e, 'L');
-  const mr = handMatrix(e, 'R');
+  const ml = handMatrix(e, MAIN_HAND);
+  const mr = handMatrix(e, OFF_HAND);
   const split = !!mainId && !!offId && same(ml, mr);
   return { main: drawItem(pack, mainId, ml, out, split ? MAIN_FACES : undefined), off: drawItem(pack, offId, mr, out, split ? OFF_FACES : undefined) };
 }
