@@ -116,3 +116,18 @@ test('Molang temporary variables are one store shared by every expression and ev
   sim.reset();
   assert.equal(sim.world.molangTemp.n, undefined, 'a reset clears them');
 });
+
+test('a block shown in a hand is blended when it is glass or ice and opaque otherwise', async () => {
+  const { PackData } = await import('../src/resources/pack.ts');
+  const { sdbeBatches } = await import('../src/plugins/sdbe/forward.ts');
+  const p = new PackData();
+  p.blockFaces = (id: string) => ({ up: id, down: id, north: id, south: id, east: id, west: id });
+  const e = stand();
+  e.items['slot.weapon.mainhand:0'] = { id: 'minecraft:red_stained_glass', count: 1, data: 0, components: {} } as never;
+  e.items['slot.weapon.offhand:0'] = { id: 'minecraft:gold_block', count: 1, data: 0, components: {} } as never;
+  const out = new Map();
+  sdbeBatches(p, e, out);
+  const by = (t: string) => [...out.values()].find((b: { texture: string }) => b.texture.includes(t));
+  assert.ok(by('red_stained_glass').alpha < 1);
+  assert.equal(by('gold_block').alpha, undefined);
+});

@@ -8,6 +8,7 @@ import type { ClientEntity, PackData } from '../../resources/pack.ts';
 import { boneMatrices, entityMatrix } from '../../resources/skeleton.ts';
 import { restGeometry } from '../../render/entities.ts';
 import { blockBatches, geometryBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
+import { translucentAlpha } from '../../render/shapes.ts';
 import { prerequisiteCommands } from './core.ts';
 import { effectiveVars, hasStandardOutputs, modelMatrix } from './render.ts';
 
@@ -96,7 +97,7 @@ export function foxBatches(rig: FoxRig, pack: PackData, e: Entity, out: Batches 
   const m = hasStandardOutputs(e.molang) ? formulaMatrix(e) : mul(held, rig.itemOffset);
   const faces = pack.blockFaces(id);
   if (faces) {
-    blockBatches(m, faces, out);
+    blockBatches(m, faces, out, undefined, translucentAlpha(id));
     return { item: 'block', missing };
   }
   const icon = pack.itemTexture(id);

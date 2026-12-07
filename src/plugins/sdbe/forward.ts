@@ -4,6 +4,7 @@ import type { PackData } from '../../resources/pack.ts';
 import { entityBatches } from '../../render/entities.ts';
 import type { FaceName } from '../../resources/geometry.ts';
 import { blockBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
+import { translucentAlpha } from '../../render/shapes.ts';
 import { mulMat, rotX, rotY, rotZ, scaleM, trans, type Mat } from '../fmbe/render.ts';
 import { ARMOR_STAND, MAIN_SLOT, OFF_SLOT, SDBE_VARIABLES } from './core.ts';
 
@@ -67,7 +68,7 @@ function drawItem(pack: PackData, id: string | undefined, m: Mat4, out: Batches,
   if (!id) return 'empty';
   const faces = pack.blockFaces(id);
   if (faces) {
-    blockBatches(m, faces, out, only);
+    blockBatches(m, faces, out, only, translucentAlpha(id));
     return 'block';
   }
   const icon = pack.itemTexture(id);

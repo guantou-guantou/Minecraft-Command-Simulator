@@ -39,6 +39,9 @@ const SEE_THROUGH = /(glass|leaves|^ice$|slime|honey|barrier|^air$|water|lava|po
 const TRANSLUCENT = /glass|^ice$|frosted_ice|slime|honey_block/;
 const CLEAR = 0.999;
 
+/** The blend alpha a block is drawn with when it is held or displayed as an item (glass, ice, slime and honey are see-through, with the alpha of their texture), or undefined for an opaque one. */
+export const translucentAlpha = (id: string): number | undefined => (TRANSLUCENT.test(bare(id)) ? CLEAR : undefined);
+
 const CROSS = /^(short_grass|tall_grass|fern|large_fern|deadbush|yellow_flower|red_flower|brown_mushroom|red_mushroom|[a-z_]*sapling|[a-z_]*tulip|allium|azure_bluet|blue_orchid|cornflower|dandelion|poppy|oxeye_daisy|lily_of_the_valley|wither_rose|torchflower|pink_petals|reeds|sugar_cane|web)$/;
 
 const sameFamily = (n: { id: string } | null, test: RegExp) => !!n && test.test(bare(n.id));
