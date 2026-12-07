@@ -84,3 +84,14 @@ test('the base positions are scaled with the body (they sit inside the scale)', 
   const e = stand('playanimation @e[tag=smoothie:mbe] animation.player.attack.positions none 0 "v.Lxbasepos=16;v.scale=2;v.yscale=0.5;v.xpos=8;" c');
   assert.deepEqual(centre(handMatrix(e, 'L')), [0.5 + 0.5 + 2, 2.5, 0.5]);
 });
+
+test('a Molang expression with several statements must end its last statement with ";"', () => {
+  assert.throws(() => parseMolang('v.a=1;v.b=2'), /Expected ";" after the last statement/);
+  assert.throws(() => parseMolang('v.a=1;return v.a'), /Expected ";"/);
+  assert.doesNotThrow(() => parseMolang('v.a=1;v.b=2;'));
+  assert.doesNotThrow(() => parseMolang('v.a=1;'));
+  assert.doesNotThrow(() => parseMolang('v.a+1'));
+  assert.doesNotThrow(() => parseAnimationMolang('v.a=1;v.b'), 'pack files keep their lenient reading');
+  const sim = new Simulation(parse(''));
+  assert.equal(sim.runCommand('/playanimation @e animation.x none 0 "v.a=1;v.b=2" c', null, [0, 0, 0]), false);
+});

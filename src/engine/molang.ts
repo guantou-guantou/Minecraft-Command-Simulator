@@ -110,6 +110,7 @@ class Parser {
   script(): Script {
     const stmts: Node[] = [];
     let sawSemicolon = false;
+    let open = false;
     while (!this.atEnd()) {
       if (this.eat(';')) {
         sawSemicolon = true;
@@ -123,8 +124,9 @@ class Parser {
         if (this.isOp('[') || this.isOp('{')) throw new MolangError(`"${this.cur.v}" (arrays and scopes) is not supported`, this.cur.i);
         if (!this.isOp(';')) throw new MolangError(`Expected ";" but found "${this.cur.v}"`, this.cur.i);
         sawSemicolon = true;
-      }
+      } else open = true;
     }
+    if (open && stmts.length > 1 && !this.anim) throw new MolangError('Expected ";" after the last statement (with more than one statement, every statement ends with ";")', this.cur.i);
     return { stmts, single: stmts.length === 1 && !sawSemicolon };
   }
 
