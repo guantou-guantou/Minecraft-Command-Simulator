@@ -117,9 +117,9 @@ export function geometryBatches(geo: Geometry, bones: Map<string, Mat4>, world: 
 }
 
 /** A unit block (-0.5..0.5) moved by `m`, one texture per face (north is -z). */
-export function blockBatches(m: Mat4, faces: Record<FaceName, string>, out: Batches = new Map()): Batches {
+export function blockBatches(m: Mat4, faces: Record<FaceName, string>, out: Batches = new Map(), only?: ReadonlySet<FaceName>): Batches {
   const corners = faceCorners([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
-  for (const f of Object.keys(corners) as FaceName[]) quad(batch(out, faces[f]), corners[f].map((p) => apply(m, p)), [0, 0, 1, 1]);
+  for (const f of Object.keys(corners) as FaceName[]) if (!only || only.has(f)) quad(batch(out, faces[f]), corners[f].map((p) => apply(m, p)), [0, 0, 1, 1]);
   return out;
 }
 

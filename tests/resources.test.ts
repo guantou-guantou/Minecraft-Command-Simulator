@@ -17,7 +17,7 @@ test('animation Molang accepts this and any query; command Molang stays strict',
   const s = parseAnimationMolang('30.0 - this + q.body_y_rotation + math.cos(0)');
   assert.equal(evaluate(s, { vars: {}, temp: {}, query: (n) => (n === 'body_y_rotation' ? 10 : 0), this: 5 }).value, 36);
   assert.throws(() => parseMolang('this'));
-  assert.throws(() => parseMolang('q.body_y_rotation'), /not simulated/);
+  assert.throws(() => parseMolang('q.is_on_ground'), /not simulated/);
 });
 
 test('geometry: new format, and the old format with a parent whose bones are replaced by name', () => {

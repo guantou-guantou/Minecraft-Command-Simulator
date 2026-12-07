@@ -46,6 +46,7 @@ function molangCtx(e: Entity, tick: number, since: number): MolangCtx {
         case 'anim_time': return (tick - since) / 20;
         case 'position': return e.pos[Math.max(0, Math.min(2, Math.trunc(args[0])))];
         case 'is_alive': return 1;
+        case 'body_y_rotation': return e.rot[0];
         default: return 0;
       }
     },

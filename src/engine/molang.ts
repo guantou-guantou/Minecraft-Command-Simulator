@@ -64,7 +64,8 @@ export type Node =
   | { k: 'bin'; op: string; l: Node; r: Node }
   | { k: 'cond'; c: Node; a: Node; b: Node | null }
   | { k: 'assign'; scope: 'v' | 't'; name: string; e: Node }
-  | { k: 'return'; e: Node };
+  | { k: 'return'; e: Node }
+  | { k: 'block'; stmts: Node[] };
 
 export interface Script {
   stmts: Node[];
@@ -74,10 +75,10 @@ export interface Script {
 
 const MATH_ARITY: Record<string, number> = {
   abs: 1, acos: 1, asin: 1, atan: 1, atan2: 2, ceil: 1, clamp: 3, cos: 1, exp: 1, floor: 1, hermite_blend: 1, lerp: 3,
-  lerprotate: 3, ln: 1, max: 2, min: 2, min_angle: 1, mod: 2, pi: 0, pow: 2, round: 1, sin: 1, sqrt: 1, trunc: 1,
+  lerprotate: 3, ln: 1, max: 2, min: 2, min_angle: 1, mod: 2, pi: 0, pow: 2, round: 1, sign: 1, sin: 1, sqrt: 1, trunc: 1,
 };
 const MATH_RANDOM = ['random', 'die_roll', 'die_roll_integer', 'random_integer'];
-export const QUERY_ARITY: Record<string, number> = { life_time: 0, anim_time: 0, position: 1, is_alive: 0, is_baby: 0 };
+export const QUERY_ARITY: Record<string, number> = { life_time: 0, anim_time: 0, position: 1, is_alive: 0, is_baby: 0, modified_distance_moved: 0, modified_move_speed: 0, target_x_rotation: 0, body_y_rotation: 1 };
 const UNSUPPORTED_WORDS = ['loop', 'for_each', 'break', 'continue'];
 
 class Parser {
@@ -200,7 +201,22 @@ class Parser {
       this.p++;
       return this.identifier(t);
     }
-    if (t.t === 'op' && (t.v === '[' || t.v === '{')) throw new MolangError(`"${t.v}" (arrays and scopes) is not supported`, t.i);
+    if (t.t === 'op' && t.v === '{') {
+      this.p++;
+      const stmts: Node[] = [];
+      while (!this.isOp('}')) {
+        if (this.atEnd()) throw new MolangError('Expected "}" but found the end', t.i);
+        if (this.eat(';')) continue;
+        if (this.cur.t === 'id' && this.cur.v.toLowerCase() === 'return') {
+          this.p++;
+          stmts.push({ k: 'return', e: this.expr() });
+        } else stmts.push(this.expr());
+        if (!this.isOp('}') && !this.isOp(';')) throw new MolangError(`Expected ";" but found "${this.cur.v}"`, this.cur.i);
+      }
+      this.p++;
+      return { k: 'block', stmts };
+    }
+    if (t.t === 'op' && t.v === '[') throw new MolangError(`"${t.v}" (arrays) is not supported`, t.i);
     throw new MolangError(t.t === 'end' ? 'Unexpected end of expression' : `Unexpected "${t.v}"`, t.i);
   }
 
@@ -292,7 +308,7 @@ const MATH: Record<string, (...a: number[]) => number> = {
   cos: (x) => Math.cos(x * RAD), exp: Math.exp, floor: Math.floor, hermite_blend: (t) => 3 * t * t - 2 * t * t * t,
   lerp: (a, b, t) => a + (b - a) * t, lerprotate: (a, b, t) => wrap180(a + wrap180(b - a) * t), ln: Math.log, max: Math.max,
   min: Math.min, min_angle: wrap180, mod: (a, b) => (b === 0 ? 0 : a % b), pi: () => Math.PI, pow: Math.pow,
-  round: (x) => Math.round(x), sin: (x) => Math.sin(x * RAD), sqrt: Math.sqrt, trunc: Math.trunc,
+  round: (x) => Math.round(x), sign: Math.sign, sin: (x) => Math.sin(x * RAD), sqrt: Math.sqrt, trunc: Math.trunc,
 };
 
 function run(n: Node, ctx: MolangCtx): MolangValue {
@@ -325,6 +341,11 @@ function run(n: Node, ctx: MolangCtx): MolangValue {
     }
     case 'return':
       return run(n.e, ctx);
+    case 'block': {
+      let last: MolangValue = 0;
+      for (const st of n.stmts) last = run(st, ctx);
+      return last;
+    }
     case 'bin': {
       if (n.op === '??') {
         const l = run(n.l, ctx);

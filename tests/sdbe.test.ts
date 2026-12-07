@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from '../src/language/parser.ts';
+import { Simulation } from '../src/engine/simulation.ts';
+import { evaluate, parseAnimationMolang, parseMolang } from '../src/engine/molang.ts';
+import { SDBE_VARIABLES, prerequisiteCommands, standScript, transformCommand } from '../src/plugins/sdbe/core.ts';
+import { handMatrix, sdbeActive } from '../src/plugins/sdbe/forward.ts';
+
+const stand = (extra = '') => {
+  const sim = new Simulation(parse(`${standScript({ name: 's1', tag: 'smoothie:mbe', handle: 's1', position: [0.5, 2, 0.5], main: 'minecraft:gold_block', off: 'minecraft:diamond_block', mode: 'scene' })}\n`));
+  if (extra) assert.ok(sim.runCommand(`/${extra}`, null, [0, 0, 0]));
+  for (const c of prerequisiteCommands()) assert.ok(sim.runCommand(`/${c}`, null, [0, 0, 0]), c.slice(0, 80));
+  return sim.world.entities[0];
+};
+const centre = (m: number[]) => [m[3], m[7], m[11]];
+
+test('the 14 commands of the SDBE prerequisite all run, and mark the stand as active', () => {
+  assert.equal(prerequisiteCommands().length, 14);
+  assert.equal(sdbeActive({ molang: {} }), false);
+  assert.equal(sdbeActive(stand()), true);
+});
+
+test('the Molang evaluator reads scopes, math.sign and the queries the prerequisites use', () => {
+  const vars: Record<string, number | string | null> = { a: 3 };
+  evaluate(parseMolang('(v.a==3)?{v.b=1;v.c=2;}:{v.b=5;};v.d=math.sign(-7);'), { vars, temp: {}, query: () => 0 });
+  assert.deepEqual([vars.b, vars.c, vars.d], [1, 2, -1]);
+  const e = { molang: {} as Record<string, number | string | null> };
+  evaluate(parseAnimationMolang('v.x=q.body_y_rotation(0);'), { vars: e.molang, temp: {}, query: (n) => (n === 'body_y_rotation' ? 90 : 0) });
+  assert.equal(e.molang.x, 90);
+});
+
+test('by default each hand\'s block fills the cell the stand stands in (user, 2026-12), both in the same place', () => {
+  const e = stand();
+  const [l, r] = [handMatrix(e, 'L'), handMatrix(e, 'R')];
+  assert.deepEqual(centre(l), [0.5, 2.5, 0.5]);
+  assert.deepEqual(centre(r), [0.5, 2.5, 0.5]);
+  assert.ok(l.every((x, i) => Math.abs(x - r[i]) < 1e-9));
+});
+
+test('the base positions are per hand and the shared offset is added left and subtracted right (rt is -1 by default)', () => {
+  const e = stand('playanimation @e[tag=smoothie:mbe] animation.player.attack.positions none 0 "v.Lxbasepos=16;v.Rzbasepos=32;v.Txbasepos=8;" c');
+  assert.deepEqual(centre(handMatrix(e, 'L')), [0.5 + 1 + 0.5, 2.5, 0.5]);
+  assert.deepEqual(centre(handMatrix(e, 'R')), [0.5 - 0.5, 2.5, 0.5 + 2]);
+});
+
+test('a hand\'s rotation turns its block about its centre, and the positions are in 1/16 block', () => {
+  const e = stand('playanimation @e[tag=smoothie:mbe] animation.player.attack.positions none 0 "v.Lzrot=90;v.xpos=8;v.ypos=16;" c');
+  assert.deepEqual(centre(handMatrix(e, 'L')).map((x) => +x.toFixed(9)), [1, 3.5, 0.5]);
+  assert.deepEqual(centre(handMatrix(e, 'R')).map((x) => +x.toFixed(9)), [1, 3.5, 0.5]);
+  const m = handMatrix(e, 'L');
+  const r = handMatrix(e, 'R');
+  assert.ok(Math.abs(m[0] - r[0]) > 0.5, 'only the left block is turned');
+});
+
+test('the set command knows the SDBE variables and rejects others', () => {
+  assert.match(transformCommand({ selector: '@e[tag=a]', values: { Lxbasepos: 4, scale: 2 } }), /"v\.Lxbasepos=4;v\.scale=2;"/);
+  assert.throws(() => transformCommand({ selector: '@e', values: { bogus: 1 } }), /Unknown SDBE variable/);
+  assert.equal(new Set(SDBE_VARIABLES.map((v) => v.name)).size, SDBE_VARIABLES.length);
+});

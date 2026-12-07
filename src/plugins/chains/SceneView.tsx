@@ -16,6 +16,8 @@ import { chainBatches, numberBatches } from './scene3d.ts';
 import { entityBatches } from '../../render/entities.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { FOX, foxBatches, foxRig } from '../fmbe/forward.ts';
+import { ARMOR_STAND } from '../sdbe/core.ts';
+import { sdbeActive, sdbeBatches } from '../sdbe/forward.ts';
 import { hasStandardOutputs } from '../fmbe/render.ts';
 
 const H = 420;
@@ -55,7 +57,8 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
     for (const e of world.entities) {
       const own: Batches = new Map();
       try {
-      if (e.type === FOX && rig && !('error' in rig) && (hasStandardOutputs(e.molang) || Object.keys(e.anims).length)) foxBatches(rig, data, e, own);
+      if (e.type === ARMOR_STAND && sdbeActive(e)) sdbeBatches(data, e, own);
+      else if (e.type === FOX && rig && !('error' in rig) && (hasStandardOutputs(e.molang) || Object.keys(e.anims).length)) foxBatches(rig, data, e, own);
       else {
         if (entityBatches(data, e, own) === 'no-model') noModel++;
         else if (e.type === FOX && rig && !('error' in rig)) foxBatches(rig, data, e, own, false);
