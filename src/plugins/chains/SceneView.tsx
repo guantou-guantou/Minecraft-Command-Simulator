@@ -56,7 +56,10 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
       const own: Batches = new Map();
       try {
       if (e.type === FOX && rig && !('error' in rig) && (hasStandardOutputs(e.molang) || Object.keys(e.anims).length)) foxBatches(rig, data, e, own);
-      else if (entityBatches(data, e, own) === 'no-model') noModel++;
+      else {
+        if (entityBatches(data, e, own) === 'no-model') noModel++;
+        else if (e.type === FOX && rig && !('error' in rig)) foxBatches(rig, data, e, own, false);
+      }
       } catch {
         noModel++;
         own.clear();
