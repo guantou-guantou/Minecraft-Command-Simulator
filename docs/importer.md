@@ -104,8 +104,9 @@ needed (`POST /mpay/games/<game id>/devices`, `registerDevice`), the child repor
 process stores it encrypted. No device identity is shipped. `NC_DEVICE_ID` + `NC_DEVICE_UDID` + `NC_DEVICE_KEY` override it for debugging.
 `NC_CLIENT_IP` sets the address the client reports (empty by default).
 
-**Not yet confirmed against the live service** (the offline tests only lock the request shape): which parameters the
-registration endpoint requires for the Android client flavour, and whether login accepts an empty reported address.
+**Confirmed against the live service (2026-12-09):** the registration needs `system_version` (without it mpay answers 400, code 1003); with it a fresh device registers, signs in by SMS and imports. Login works with an empty reported address.
+
+**Uplink SMS.** When `get_sms` answers with `reply_sms` (code 1373), the user texts the given content to the given number and then signs in with an **empty code**; `verify_sms` is sent with `smscode=` empty and `up_content=<the content NetEase gave>`. Requesting the code again only repeats the request.
 
 ## Link handshake key
 
@@ -262,6 +263,10 @@ The project is MIT. The parts of this module that were ported from public MIT pr
 file by file, in `THIRD-PARTY-NOTICES.md` at the repository root — update that table when you port
 more code, and keep the MIT notice with it. Credentials, captures and session files never belong in
 git (`.gitignore` covers `session*.json`, `*.hexlog`, `dist-importer/`).
+
+## Verified end to end
+
+On 2026-12-09 the whole flow ran on a live rental server with the default settings (none of the `NC_AI_*` / `NC_JOIN_*` switches set): device registration, uplink-SMS sign-in, the link handshake with a user-imported key, chain, join, blocks, command-block contents and command execution. So the leading `e` message, the capitalised module names and the `execute run` prefix are known to work; whether each one is *required* is still untested.
 
 ## Still open
 
