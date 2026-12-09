@@ -49,7 +49,8 @@ export interface CommandBlockSpec {
 // 第一次测 y=-40 用的是 zigzag3，命令方块毫无反应（testforblock 判据 false），所以默认改成 y_u32。
 const posStyleOf = (v?: string): PosStyle => (v === 'zigzag3' ? 'zigzag3' : 'y_u32');
 
-export function buildCommandBlockUpdate(spec: CommandBlockSpec, o: { posStyle?: PosStyle; includeFilteredName?: boolean } = {}): Uint8Array {
+/** `maxPacket` replaces the default size limit (CLIENT_PACKET_BUDGET); the importer sends oversize ones last and on their own. */
+export function buildCommandBlockUpdate(spec: CommandBlockSpec, o: { posStyle?: PosStyle; includeFilteredName?: boolean; maxPacket?: number } = {}): Uint8Array {
   const posStyle = posStyleOf(o.posStyle);
   const includeFiltered = o.includeFilteredName !== false;
   const w = new Writer();
@@ -71,13 +72,14 @@ export function buildCommandBlockUpdate(spec: CommandBlockSpec, o: { posStyle?: 
   w.u32le((spec.tickDelay ?? 0) >>> 0); // i32 小端定长，不是 varint
   w.u8(spec.executeOnFirstTick ? 1 : 0);
   const packet = w.end();
-  if (packet.length > CLIENT_PACKET_BUDGET) {
+  const budget = o.maxPacket ?? CLIENT_PACKET_BUDGET;
+  if (packet.length > budget) {
     throw new RangeError(
-      `CommandBlockUpdate 整包 ${packet.length}B 超过客户端包预算 ${CLIENT_PACKET_BUDGET}B（command ${spec.command.length} 字符）。` +
+      `CommandBlockUpdate 整包 ${packet.length}B 超过客户端包预算 ${budget}B（command ${spec.command.length} 字符）。` +
         '真服对这种包是静默丢弃。',
     );
   }
-  if (spec.command.length > MAX_COMMAND_CHARS) {
+  if (o.maxPacket === undefined && spec.command.length > MAX_COMMAND_CHARS) {
     throw new RangeError(`command ${spec.command.length} 字符超过 ${MAX_COMMAND_CHARS} 上限`);
   }
   return packet;

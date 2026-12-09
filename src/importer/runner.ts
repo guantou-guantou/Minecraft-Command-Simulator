@@ -87,6 +87,8 @@ export interface RunSummary {
   reason: string | null;
   ms: number;
   rejectedCommands: { command: string; message?: string }[];
+  /** Command blocks whose command was too long for the default packet budget and were sent on their own at the end. */
+  longCommandBlocks: { pos: [number, number, number]; chars: number; bytes: number }[];
 }
 
 export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOptions = {}): Promise<RunSummary> {
@@ -151,6 +153,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     reason: null,
     ms: 0,
     rejectedCommands: [],
+    longCommandBlocks: [],
   };
   const pacer = new CommandPacer(o.commandRatePerSecond ?? 2400);
   const resumeFrom = Math.max(0, o.resumeFrom ?? 0);
@@ -207,16 +210,54 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     if (typeof sender.sendRawPacket !== 'function') {
       summary.rejectedCommands.push({ command: 'command-block', message: 'the transport cannot send raw packets' });
     } else {
+      // 不能一口气全发出去：服务端对客户端包有限流，超出的会被静默丢掉（实测：方块都在，大量命令方块里的指令是空的）。
+      // 所以分块发，每块之后等发送队列清空再歇一会儿；块大小和间隔可用 NC_CMDBLOCK_CHUNK / NC_CMDBLOCK_GAP_MS 调。
+      const chunk = Math.max(1, Number(process.env.NC_CMDBLOCK_CHUNK ?? 16));
+      const gap = Number(process.env.NC_CMDBLOCK_GAP_MS ?? 300);
+      const flusher = transport as unknown as { flush?: () => Promise<void> };
+      const settleQueue = async () => {
+        try {
+          await flusher.flush?.();
+        } catch {
+          /* 最后还会再 flush 一次 */
+        }
+        if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+      };
+      // 超过默认包长预算（512B）的长指令不是错误的数据：留到最后、一条一条单独发，
+      // 它们万一被服务端丢掉，也不会连累前面的。NC_CMDBLOCK_LONG=0 则跳过它们（并在结果里列出）。
+      const normal: { cb: (typeof plan.commandBlocks)[number]; pkt: Uint8Array }[] = [];
+      const oversize: typeof plan.commandBlocks = [];
       for (const cb of plan.commandBlocks) {
         try {
-          const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec });
-          sender.sendRawPacket(pkt);
-          // 静默失败是这条路的常态，所以每次都要留痕：位置、命令、包长。
-          process.stderr.write(
-            `[cmdblock] → ${cb.pos.join(',')} mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command)} 包长=${pkt.length}B\n`,
-          );
+          normal.push({ cb, pkt: buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }) });
         } catch (err) {
-          summary.rejectedCommands.push({ command: `command-block @${cb.pos.join(',')}`, message: (err as Error).message });
+          if (err instanceof RangeError) oversize.push(cb);
+          else summary.rejectedCommands.push({ command: `command-block @${cb.pos.join(',')}`, message: (err as Error).message });
+        }
+      }
+      const trace = (cb: (typeof plan.commandBlocks)[number], pkt: Uint8Array, note = '') =>
+        process.stderr.write(`[cmdblock] → ${cb.pos.join(',')} mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command.slice(0, 80))}${cb.spec.command.length > 80 ? `…(共 ${cb.spec.command.length} 字符)` : ''} 包长=${pkt.length}B${note}\n`);
+      let sent = 0;
+      for (const { cb, pkt } of normal) {
+        if (sent > 0 && sent % chunk === 0) await settleQueue();
+        sent += 1;
+        sender.sendRawPacket(pkt);
+        trace(cb, pkt);
+      }
+      for (const cb of oversize) {
+        const where = cb.pos.join(',');
+        if (process.env.NC_CMDBLOCK_LONG === '0') {
+          summary.rejectedCommands.push({ command: `command-block @${where}`, message: `指令 ${cb.spec.command.length} 字符，超过默认包长预算，已按 NC_CMDBLOCK_LONG=0 跳过` });
+          continue;
+        }
+        await settleQueue();
+        try {
+          const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }, { maxPacket: Number.MAX_SAFE_INTEGER });
+          sender.sendRawPacket(pkt);
+          trace(cb, pkt, '（长指令，单独发送，服务端是否接受要看游戏里）');
+          summary.longCommandBlocks.push({ pos: cb.pos, chars: cb.spec.command.length, bytes: pkt.length });
+        } catch (err) {
+          summary.rejectedCommands.push({ command: `command-block @${where}`, message: (err as Error).message });
         }
       }
     }

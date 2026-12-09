@@ -259,6 +259,14 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
       // 判据：没有超时、没被中断，且没有被拒的命令（"无变化"也会算 rejected，所以只提示不算失败）
       const ok = summary.timeouts === 0 && !summary.stopped;
       emit({ type: 'result', ok, summary: summary as unknown as Record<string, unknown> });
+      const longBlocks = summary.longCommandBlocks ?? [];
+      if (longBlocks.length) {
+        emit({ type: 'log', level: 'warn', message: `${longBlocks.length} 个命令方块的指令很长（${longBlocks.map((b) => `${b.pos.join(',')}:${b.chars}字`).slice(0, 8).join('、')}），已单独发送；服务端是否接受要在游戏里确认` });
+      }
+      const lostBlocks = summary.rejectedCommands.filter((r) => r.command.startsWith('command-block'));
+      if (lostBlocks.length) {
+        emit({ type: 'log', level: 'warn', message: `${lostBlocks.length} 个命令方块的内容没有写：${lostBlocks.map((r) => `${r.command.replace('command-block @', '')}（${r.message ?? ''}）`).slice(0, 6).join('；')}` });
+      }
       if (summary.rejected > 0) {
         emit({ type: 'log', level: 'warn', message: `${summary.rejected} 条命令被拒（多为"无变化"）` });
       }

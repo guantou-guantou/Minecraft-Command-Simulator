@@ -167,6 +167,8 @@ These were measured against a live rental server; do not "clean them up".
 - **Teleport first.** The server only loads chunks around the player; a `fill` in an unloaded chunk
   is rejected. `runPlan` sends `execute run tp @a[name="<bot>"] …` (option `teleport`) and waits
   `NC_TP_SETTLE_MS` before the first batch. Skipping this made every command fail once.
+- **Command-block packets are sent in chunks** (`NC_CMDBLOCK_CHUNK`, default 16, then flush and `NC_CMDBLOCK_GAP_MS`, default 300). Sending them all at once lost most of the contents (blocks were all there, commands empty). A command whose packet is over 512 B is no longer dropped: it is sent last and alone (`NC_CMDBLOCK_LONG=0` skips it); both cases are listed in the log. Whether the server accepts a long one is **untested**.
+- **Ordered delivery must hand buffered packets to `this.onPayload`** (the handler `BedrockLink` installs), not `this.o.onPayload`, and must mark them delivered; otherwise a reordered batch is lost or delivered twice and the continuous CTR stream desyncs (`decrypt checksum mismatch`). Locked by `tests/importer-session-order.test.ts`.
 - **Flush before returning.** The cipher/compressor is asynchronous. `runPlan` writes the
   command-block packets and then must `flush()` and linger (`NC_CMDBLOCK_LINGER_MS`); returning
   immediately loses them while the log still shows them as sent.

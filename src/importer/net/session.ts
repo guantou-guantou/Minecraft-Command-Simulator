@@ -389,7 +389,11 @@ export class RaknetSession {
       let next = expected + 1;
       const buffer = this.orderBuffer.get(channel);
       while (buffer?.has(next)) {
-        this.o.onPayload(buffer.get(next)!, channel);
+        // The handler that `BedrockLink` installed is `this.onPayload`; `this.o.onPayload` is only the default.
+        // Also mark the index as delivered, so a retransmission of it is dropped instead of delivered a second time
+        // (either mistake costs or doubles one batch of the continuous cipher stream and the session desyncs).
+        this.markDelivered(channel, next);
+        this.onPayload(buffer.get(next)!, channel);
         buffer.delete(next);
         next++;
       }
