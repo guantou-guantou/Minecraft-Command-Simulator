@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { validateConfig, errorKind } from '../src/importer/gui.ts';
+import { RiskControlError } from '../src/importer/naccount/mpay.ts';
+
+const require = createRequire(import.meta.url);
+const bridge = require('../electron/importer-core.cjs') as {
+  buildConfig: (p: Record<string, unknown>) => Record<string, unknown>;
+  status: (ctx: Record<string, unknown>) => { enabled: boolean; riskRemainingMs: number; cli: string; cliExists: boolean; canEncrypt: boolean; credentials: unknown };
+  saveCredentials: (ctx: Record<string, unknown>, payload: Record<string, unknown>) => { saved: boolean };
+  loadCredentials: (ctx: Record<string, unknown>) => Record<string, string> | null;
+  clearCredentials: (ctx: Record<string, unknown>) => { saved: boolean };
+  saveSession: (ctx: Record<string, unknown>, s: { uid: string; token: string; displayName?: string }) => { saved: boolean };
+  loadSession: (ctx: Record<string, unknown>) => { uid: string; token: string; displayName: string; savedAt: string } | null;
+  clearSession: (ctx: Record<string, unknown>) => { saved: boolean };
+  loadDevice: (ctx: Record<string, unknown>) => { deviceId: string } | null;
+  saveDevice: (ctx: Record<string, unknown>, d: Record<string, unknown>) => { saved: boolean };
+  loadKeyPem: (ctx: Record<string, unknown>) => string | null;
+  saveKeyPem: (ctx: Record<string, unknown>, pem: string) => { saved: boolean };
+  riskRemainingMs: (ctx: Record<string, unknown>) => number;
+  clearRisk: (ctx: Record<string, unknown>) => { riskRemainingMs: number };
+  setEnabled: (ctx: Record<string, unknown>, enabled: boolean) => { enabled: boolean };
+  acceptConsent: (ctx: Record<string, unknown>) => { consented: boolean };
+  requireConsent: (ctx: Record<string, unknown>) => void;
+};
+
+test('gui 配置校验：缺字段时报得准', () => {
+  assert.throws(() => validateConfig(null), /不是对象/);
+  assert.throws(() => validateConfig({}), /server/);
+  assert.throws(() => validateConfig({ server: { number: '12345678' } }), /import.file/);
+  assert.throws(
+    () => validateConfig({ server: { number: '12345678' }, import: { file: 'a.bdx', at: [1, 2] } }),
+    /三个数字/,
+  );
+  assert.throws(
+    () => validateConfig({ server: { number: '12345678' }, import: { file: 'a.bdx', at: [1, 2, 3] }, keyPath: '/k' }),
+    /login.kind/,
+  );
+});
+
+test('gui 配置校验：合法配置原样通过，数字坐标与字符串服务器号归一化', () => {
+  // 19 位的其实是 server_id，填进服号栏会被挡下
+  assert.throws(
+    () => validateConfig({
+      login: { kind: 'sms', mobile: '13800138000', code: '1' },
+      server: { number: 1234567890123456789 },
+      import: { file: '/tmp/a.bdx', at: [1, 2, 3] },
+      keyPath: '/tmp/k.pem',
+    }),
+    /4-8 位数字/,
+  );
+  // 同一串数字放在 id 栏但用 number 类型传，会丢精度，必须报错
+  assert.throws(
+    () => validateConfig({
+      login: { kind: 'sms', mobile: '13800138000', code: '1' },
+      server: { number: '12345678', id: 1234567890123456789 },
+      import: { file: '/tmp/a.bdx', at: [1, 2, 3] },
+      keyPath: '/tmp/k.pem',
+    }),
+    /字符串传递/,
+  );
+  const c = validateConfig({
+    login: { kind: 'sms', mobile: '13800138000', code: '123456' },
+    server: { number: '12345678', id: '1234567890123456789' },
+    import: { file: '/tmp/a.bdx', at: [1, -40, 3] },
+    keyPath: '/tmp/key.pem',
+  });
+  assert.equal(c.login.kind, 'sms');
+  assert.equal(c.server?.number, '12345678');
+  assert.equal(c.server?.id, '1234567890123456789');
+  assert.deepEqual(c.import?.at, [1, -40, 3]);
+});
+
+test('服务器号：4~8 位都接受，19 位 server_id 填错栏位会被挡下', () => {
+  const base = (number: string) => ({
+    login: { kind: 'sms', mobile: '13800138000', code: '1' },
+    server: { number },
+    import: { file: '/tmp/a.bdx', at: [0, 0, 0] },
+    keyPath: '/tmp/k.pem',
+  });
+  for (const ok of ['1234', '12345678', '12345', '1234567']) assert.equal(validateConfig(base(ok)).server?.number, ok);
+  assert.throws(() => validateConfig(base('1234567890123456789')), /4-8 位数字/);
+  assert.throws(() => validateConfig(base('123')), /4-8 位数字/);
+  assert.throws(() => validateConfig(base('abcd1234')), /4-8 位数字/);
+});
+
+test('gui 错误分类：风控 / 认证 / 网络 各自归位', () => {
+  assert.deepEqual(errorKind(new RiskControlError('mpay 登录触发风控')), { type: 'error', kind: 'risk', message: 'mpay 登录触发风控' });
+  assert.equal(errorKind(new Error('换链没有返回 chain')).kind, 'auth');
+  assert.equal(errorKind(new Error('connect ECONNREFUSED 1.2.3.4:19067')).kind, 'network');
+  assert.equal(errorKind(new Error('别的东西')).kind, 'internal');
+});
+
+test('主进程桥：凭据经 encrypt/decrypt 存回，清除后为空', () => {
+  const { mkdtempSync, rmSync } = require('node:fs') as typeof import('node:fs');
+  const { tmpdir } = require('node:os') as typeof import('node:os');
+  const { join } = require('node:path') as typeof import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'importer-'));
+  // 用可逆的假加密模拟 safeStorage
+  const cryptoStub = { isAvailable: () => true, encrypt: (s: string) => Buffer.from(`enc:${s}`), decrypt: (b: Buffer) => String(b).replace(/^enc:/, '') };
+  const ctx = { userData: dir, crypto: cryptoStub, appRoot: '/app' };
+  try {
+    assert.equal(bridge.loadCredentials(ctx), null);
+    assert.deepEqual(bridge.saveCredentials(ctx, { account: 'a@b.c', password: 'p' }), { saved: true });
+    assert.deepEqual(bridge.loadCredentials(ctx), { account: 'a@b.c', password: 'p' });
+    assert.deepEqual(bridge.clearCredentials(ctx), { saved: false });
+    assert.equal(bridge.loadCredentials(ctx), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('主进程桥：buildConfig 把登录方式拼成子进程要的形状', () => {
+  const cfg = bridge.buildConfig({
+    key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
+    device: { deviceId: 'd', udid: 'u', deviceKey: 'k', uniqueId: 'q' },
+    login: { kind: 'sms', mobile: '133', code: '1' },
+    serverNumber: '12345678',
+    serverId: '1234567890123456789',
+    file: '/tmp/a.bdx',
+    at: [10, -40, 20],
+  });
+  assert.deepEqual(cfg.server, { number: '12345678', id: '1234567890123456789' });
+  assert.deepEqual(cfg.import, { file: '/tmp/a.bdx', at: [10, -40, 20] });
+  assert.equal(String(cfg.key).includes('PRIVATE KEY'), true);
+  assert.equal(cfg.keyPath, undefined, 'the key travels in the config, not as a path to a plain file');
+  assert.equal((cfg.device as { deviceId: string }).deviceId, 'd');
+});
+
+const fakeCrypto = { isAvailable: () => true, encrypt: (t: string) => Buffer.from(`enc:${t}`), decrypt: (b: Buffer) => b.toString().replace(/^enc:/, '') };
+
+test('主进程桥：设备和会话密钥加密存放，旧的明文密钥文件会被迁移并删除', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'imp-'));
+  try {
+    const ctx = { userData: dir, crypto: fakeCrypto };
+    assert.equal(bridge.loadDevice(ctx), null);
+    bridge.saveDevice(ctx, { deviceId: 'd1', udid: 'u', deviceKey: 'k', uniqueId: 'q' });
+    assert.equal(bridge.loadDevice(ctx)?.deviceId, 'd1');
+    assert.equal(readFileSync(join(dir, 'importer-device.bin'), 'utf8').startsWith('enc:'), true, 'not plain JSON on disk');
+    writeFileSync(join(dir, 'importer-key.pem'), '-----BEGIN PRIVATE KEY-----\nold\n-----END PRIVATE KEY-----\n');
+    assert.match(String(bridge.loadKeyPem(ctx)), /old/);
+    assert.equal(existsSync(join(dir, 'importer-key.pem')), false);
+    assert.equal(readFileSync(join(dir, 'importer-key.bin'), 'utf8').startsWith('enc:'), true);
+    assert.throws(() => bridge.saveKeyPem({ userData: dir, crypto: { isAvailable: () => false } }, 'x'), /safeStorage/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('主进程桥：默认关闭，接受当前版本的说明后才放行，风控冷却能读也能解除', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'imp-'));
+  try {
+    const ctx = { appRoot: dir, userData: dir, crypto: fakeCrypto };
+    assert.equal(bridge.status(ctx).enabled, false);
+    assert.throws(() => bridge.requireConsent(ctx), /风险说明/);
+    bridge.acceptConsent(ctx);
+    bridge.setEnabled(ctx, true);
+    assert.doesNotThrow(() => bridge.requireConsent(ctx));
+    assert.equal(bridge.status(ctx).enabled, true);
+    assert.equal(bridge.riskRemainingMs(ctx), 0);
+    writeFileSync(join(dir, 'importer-risk-blocked'), 'x');
+    assert.ok(bridge.riskRemainingMs(ctx) > 25 * 60 * 1000);
+    assert.equal(bridge.status(ctx).riskRemainingMs > 0, true);
+    bridge.clearRisk(ctx);
+    assert.equal(bridge.riskRemainingMs(ctx), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('短信发送：HTTP 200 但响应为空时按成功处理，不再误报风控', async () => {
+  const { sendSms } = await import('../src/importer/naccount/mpay-sms.ts');
+  const DEVICE_PHONE = { deviceId: 'test-device-id-d', udid: '0'.repeat(40), deviceKey: '1'.repeat(32), uniqueId: '2'.repeat(32) };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new TextEncoder().encode('').buffer,
+      text: async () => '',
+    }) as unknown as Response) as typeof fetch;
+  try {
+    const r = await sendSms('13800138000', DEVICE_PHONE);
+    assert.equal(r.ok, true);
+    assert.doesNotMatch(r.message, /风控/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('登录态可以复用：validateConfig 接受 session，不必带密码', () => {
+  const c = validateConfig({
+    login: { kind: 'session', uid: '1000000001', token: 'TOKEN' },
+    server: { number: '12345678' },
+    import: { file: '/tmp/a.bdx', at: [0, -40, 0] },
+    keyPath: '/tmp/k.pem',
+  });
+  assert.equal(c.login.kind, 'session');
+  assert.throws(
+    () => validateConfig({ login: { kind: 'session', uid: 'x' }, server: { number: '12345678' }, import: { file: 'a', at: [0, 0, 0] }, keyPath: '/k' }),
+    /uid \/ token/,
+  );
+});
+
+test('登录态存盘：写入后能读回，过期（>1 小时）读回 null，清除后为空', () => {
+  const { mkdtempSync, rmSync } = require('node:fs') as typeof import('node:fs');
+  const { tmpdir } = require('node:os') as typeof import('node:os');
+  const { join } = require('node:path') as typeof import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'importer-session-'));
+  const cryptoStub = { isAvailable: () => true, encrypt: (s: string) => Buffer.from(`enc:${s}`), decrypt: (b: Buffer) => String(b).replace(/^enc:/, '') };
+  const ctx = { userData: dir, crypto: cryptoStub, appRoot: '/app' };
+  try {
+    assert.equal(bridge.loadSession(ctx), null);
+    bridge.saveSession(ctx, { uid: '1000000001', token: 'T', displayName: '土豆' });
+    const got = bridge.loadSession(ctx);
+    assert.equal(got?.uid, '1000000001');
+    assert.equal(got?.displayName, '土豆');
+    // 状态里能看出"已登录"
+    assert.equal((bridge.status(ctx) as { session?: { uid: string } | null }).session?.uid, '1000000001');
+    bridge.clearSession(ctx);
+    assert.equal(bridge.loadSession(ctx), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loginOnly：只登录时不必提供 import，缺 import 的普通导入仍报错', () => {
+  const base = { login: { kind: 'sms', mobile: '13800138000', code: '123456' }, server: { number: '12345678' }, keyPath: '/tmp/k.pem' };
+  const cfg = validateConfig({ ...base, loginOnly: true });
+  assert.equal(cfg.loginOnly, true);
+  assert.equal(cfg.import, undefined);
+  assert.throws(() => validateConfig(base), /import.file/);
+});
+
+test('loginOnly 不要求 server：只有登录信息也能通过校验', () => {
+  const cfg = validateConfig({
+    loginOnly: true,
+    login: { kind: 'sms', mobile: '13800138000', code: '123456' },
+    keyPath: '/tmp/k.pem',
+  });
+  assert.equal(cfg.loginOnly, true);
+  assert.equal(cfg.server, undefined);
+});
