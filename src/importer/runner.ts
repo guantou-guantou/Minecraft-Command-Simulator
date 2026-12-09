@@ -4,7 +4,7 @@
  */
 import type { ImportPlan, PhaseKind } from './plan.ts';
 import type { SendResult, Transport } from './transport.ts';
-import { buildCommandBlockUpdate } from './netease/block-entity.ts';
+import { CLIENT_PACKET_BUDGET, buildCommandBlockUpdate } from './netease/block-entity.ts';
 
 export interface JournalEntry {
   phase: PhaseKind;
@@ -210,10 +210,15 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     if (typeof sender.sendRawPacket !== 'function') {
       summary.rejectedCommands.push({ command: 'command-block', message: 'the transport cannot send raw packets' });
     } else {
-      // 不能一口气全发出去：服务端对客户端包有限流，超出的会被静默丢掉（实测：方块都在，大量命令方块里的指令是空的）。
-      // 所以分块发，每块之后等发送队列清空再歇一会儿；块大小和间隔可用 NC_CMDBLOCK_CHUNK / NC_CMDBLOCK_GAP_MS 调。
+      // 两件实测过的事（scene03.bdx，用绿宝石块和品红釉陶瓦标出写成功和丢失的命令方块，位置和距离完全吻合）：
+      //  1. 服务端只接受离机器人约 13 格以内的命令方块写入，更远的静默丢弃。丢失的跟指令长不长无关，
+      //     最远的那批（包括很短的）全丢，而离得近的 670B、1433B 长指令都写进去了。
+      //     所以按位置分组，机器人逐组走过去（每组控制在 NC_CMDBLOCK_REACH 格以内，默认 6），站稳再写。
+      //  2. 一口气发太多会被限流丢掉：每 NC_CMDBLOCK_CHUNK（默认 16）个后等队列清空，再歇 NC_CMDBLOCK_GAP_MS（默认 300）。
       const chunk = Math.max(1, Number(process.env.NC_CMDBLOCK_CHUNK ?? 16));
       const gap = Number(process.env.NC_CMDBLOCK_GAP_MS ?? 300);
+      const reach = Math.max(1, Number(process.env.NC_CMDBLOCK_REACH ?? 6));
+      const moveMs = Number(process.env.NC_CMDBLOCK_MOVE_MS ?? 600);
       const flusher = transport as unknown as { flush?: () => Promise<void> };
       const settleQueue = async () => {
         try {
@@ -223,42 +228,57 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         }
         if (gap > 0) await new Promise((r) => setTimeout(r, gap));
       };
-      // 超过默认包长预算（512B）的长指令不是错误的数据：留到最后、一条一条单独发，
-      // 它们万一被服务端丢掉，也不会连累前面的。NC_CMDBLOCK_LONG=0 则跳过它们（并在结果里列出）。
-      const normal: { cb: (typeof plan.commandBlocks)[number]; pkt: Uint8Array }[] = [];
-      const oversize: typeof plan.commandBlocks = [];
-      for (const cb of plan.commandBlocks) {
-        try {
-          normal.push({ cb, pkt: buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }) });
-        } catch (err) {
-          if (err instanceof RangeError) oversize.push(cb);
-          else summary.rejectedCommands.push({ command: `command-block @${cb.pos.join(',')}`, message: (err as Error).message });
-        }
+      type Block = (typeof plan.commandBlocks)[number];
+      const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      // 贪心分组：按 x、z、y 排序，取第一个没分的当锚点，把离它不超过 reach 的都收进这一组。
+      const pending = [...plan.commandBlocks].sort((p, q) => p.pos[0] - q.pos[0] || p.pos[2] - q.pos[2] || p.pos[1] - q.pos[1]);
+      const groups: Block[][] = [];
+      while (pending.length) {
+        const anchor = pending[0];
+        const group = pending.filter((c) => dist(c.pos, anchor.pos) <= reach);
+        for (const c of group) pending.splice(pending.indexOf(c), 1);
+        groups.push(group);
       }
-      const trace = (cb: (typeof plan.commandBlocks)[number], pkt: Uint8Array, note = '') =>
-        process.stderr.write(`[cmdblock] → ${cb.pos.join(',')} mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command.slice(0, 80))}${cb.spec.command.length > 80 ? `…(共 ${cb.spec.command.length} 字符)` : ''} 包长=${pkt.length}B${note}\n`);
+      const botName = o.teleport?.name;
+      let standing: [number, number, number] | null = o.teleport?.to ?? null;
       let sent = 0;
-      for (const { cb, pkt } of normal) {
-        if (sent > 0 && sent % chunk === 0) await settleQueue();
-        sent += 1;
-        sender.sendRawPacket(pkt);
-        trace(cb, pkt);
-      }
-      for (const cb of oversize) {
-        const where = cb.pos.join(',');
-        if (process.env.NC_CMDBLOCK_LONG === '0') {
-          summary.rejectedCommands.push({ command: `command-block @${where}`, message: `指令 ${cb.spec.command.length} 字符，超过默认包长预算，已按 NC_CMDBLOCK_LONG=0 跳过` });
-          continue;
+      let groupNo = 0;
+      for (const group of groups) {
+        groupNo += 1;
+        const xs = group.map((c) => c.pos[0]);
+        const zs = group.map((c) => c.pos[2]);
+        const stand: [number, number, number] = [Math.round((Math.min(...xs) + Math.max(...xs)) / 2), Math.max(...group.map((c) => c.pos[1])) + 2, Math.round((Math.min(...zs) + Math.max(...zs)) / 2)];
+        if (botName) {
+          try {
+            const [r] = await transport.sendBatch([`execute run tp @a[name="${botName}"] ${stand.join(' ')}`]);
+            if (r && r.outcome !== 'ok') process.stderr.write(`[cmdblock] 第 ${groupNo} 组：传送 ${r.outcome}\n`);
+            standing = stand;
+            if (moveMs > 0) await new Promise((res) => setTimeout(res, moveMs));
+          } catch (err) {
+            process.stderr.write(`[cmdblock] 第 ${groupNo} 组：传送失败（${err instanceof Error ? err.message : String(err)}），按原位置写\n`);
+          }
+        }
+        process.stderr.write(`[cmdblock] 第 ${groupNo}/${groups.length} 组：机器人在 ${standing ? standing.join(',') : '(未知)'}，写 ${group.length} 个\n`);
+        for (const cb of group) {
+          if (sent > 0 && sent % chunk === 0) await settleQueue();
+          sent += 1;
+          const where = cb.pos.join(',');
+          const long = new TextEncoder().encode(cb.spec.command).length > CLIENT_PACKET_BUDGET - 32;
+          if (long && process.env.NC_CMDBLOCK_LONG === '0') {
+            summary.rejectedCommands.push({ command: `command-block @${where}`, message: `指令 ${cb.spec.command.length} 字符，已按 NC_CMDBLOCK_LONG=0 跳过` });
+            continue;
+          }
+          try {
+            const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }, { maxPacket: Number.MAX_SAFE_INTEGER });
+            sender.sendRawPacket(pkt);
+            if (long) summary.longCommandBlocks.push({ pos: cb.pos, chars: cb.spec.command.length, bytes: pkt.length });
+            const d = standing ? dist(cb.pos, standing).toFixed(1) : '?';
+            process.stderr.write(`[cmdblock] → ${where} 距机器人 ${d} 格 mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command.slice(0, 80))}${cb.spec.command.length > 80 ? `…(共 ${cb.spec.command.length} 字符)` : ''} 包长=${pkt.length}B\n`);
+          } catch (err) {
+            summary.rejectedCommands.push({ command: `command-block @${where}`, message: (err as Error).message });
+          }
         }
         await settleQueue();
-        try {
-          const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }, { maxPacket: Number.MAX_SAFE_INTEGER });
-          sender.sendRawPacket(pkt);
-          trace(cb, pkt, '（长指令，单独发送，服务端是否接受要看游戏里）');
-          summary.longCommandBlocks.push({ pos: cb.pos, chars: cb.spec.command.length, bytes: pkt.length });
-        } catch (err) {
-          summary.rejectedCommands.push({ command: `command-block @${where}`, message: (err as Error).message });
-        }
       }
     }
   }
