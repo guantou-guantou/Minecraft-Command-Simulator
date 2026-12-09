@@ -1,3 +1,60 @@
+
+/** 导入器状态：凭据和会话密钥都在主进程，界面只拿到这些。 */
+export interface ImporterStatus {
+  cli: string;
+  cliExists: boolean;
+  canEncrypt: boolean;
+  credentials: { account: string; mobile: string; hasPassword: boolean } | null;
+  /** 非空表示已经登录过，导入不必再要密码/验证码 */
+  session: { uid: string; displayName: string; savedAt: string } | null;
+  keyReady: boolean;
+  deviceReady: boolean;
+  /** 链接握手的私钥是否已导入（它不随程序发布）。 */
+  linkKeyReady: boolean;
+  /** 面板是否已启用（默认关闭）、是否接受过当前版本的风险说明。 */
+  enabled: boolean;
+  consented: boolean;
+  /** 风控冷却还剩多少毫秒（0 = 没有冷却）。 */
+  riskRemainingMs: number;
+}
+
+export interface ImporterRequest {
+  /** session = 复用已保存的登录态（不需要密码/验证码） */
+  kind: 'session' | 'password' | 'sms';
+  /** 短信登录时本次输入的验证码（账号密码走主进程里保存的那份）。 */
+  code?: string;
+  /** 租赁服号（4-8 位数字），玩家看到的就是这个 */
+  serverNumber: string;
+  /** 内部 server_id（19 位），留空由主进程按服号检索 */
+  serverId?: string;
+  /** 租赁服密码，没设密码留空 */
+  serverPassword?: string;
+  file: string;
+  at: [number, number, number];
+  displayName?: string;
+}
+
+/** 导入器按行 JSON 回报的事件（与 src/importer/gui.ts 的 GuiEvent 对应）。 */
+export interface ImporterSmsResult {
+  type: 'sms';
+  ok: boolean;
+  needUpstream?: boolean;
+  message: string;
+  upstreamNumber?: string;
+  upstreamContent?: string;
+  tips?: string;
+}
+
+export type ImporterEvent =
+  | { type: 'stage'; name: string; status: 'start' | 'done'; message?: string }
+  | { type: 'progress'; phase: string; done: number; total: number }
+  | { type: 'log'; level: 'info' | 'warn'; message: string }
+  | { type: 'result'; ok: boolean; summary: Record<string, unknown> }
+  | { type: 'error'; kind: 'risk' | 'auth' | 'network' | 'plan' | 'permission' | 'internal'; message: string }
+  | { type: 'permission'; state: 'waiting' | 'granted' | 'timeout'; attempts: number; waitedMs: number }
+  | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean }
+  | { type: 'exit'; code: number | null };
+
 export interface FileResult {
   path: string;
   content: string;
@@ -71,6 +128,25 @@ export interface DesktopApi {
   acpStop(id: string): Promise<void>;
   onAcp(cb: (kind: 'message' | 'log' | 'exit', payload: { id: string; msg?: Record<string, unknown>; text?: string; code?: number | null; signal?: string | null; error?: string }) => void): () => void;
   /** Asks for a folder and writes the files (relative paths with slashes) into it; resolves to the folder, or null when cancelled. */
+  /** 导入器：凭据存主进程（safeStorage），运行的是打包进来的子进程。 */
+  importerStatus(): Promise<ImporterStatus>;
+  importerSetEnabled(enabled: boolean): Promise<{ enabled: boolean }>;
+  importerAcceptConsent(): Promise<{ consented: boolean }>;
+  importerClearRisk(): Promise<{ riskRemainingMs: number }>;
+  importerImportLinkKey(): Promise<{ saved: boolean }>;
+  importerSaveCredentials(payload: { account?: string; password?: string; mobile?: string }): Promise<{ saved: boolean }>;
+  importerClearCredentials(): Promise<{ saved: boolean }>;
+  importerStart(req: ImporterRequest): Promise<{ started: boolean }>;
+  importerCancel(): Promise<void>;
+  /** 只登录、不导入：成功后会留下登录态，之后的导入直接复用。 */
+  importerLogin(req: { kind: 'password' | 'sms'; code?: string }): Promise<{ ok: boolean }>;
+  /** 忘掉登录态，下次强制重新登录。 */
+  importerForgetSession(): Promise<{ saved: boolean }>;
+  /** 选一个结构文件，返回绝对路径（子进程要自己读盘）。 */
+  importerPickFile(): Promise<string | null>;
+  /** 发短信验证码；需要"上行短信"时返回号码与内容。 */
+  importerSendSms(mobile: string): Promise<ImporterSmsResult>;
+  onImporterEvent(cb: (event: ImporterEvent) => void): () => void;
   exportFolder(files: { path: string; content: string }[]): Promise<string | null>;
   /** A warning box with the given buttons; resolves to the index of the one pressed (the last one is also what closing the box does). */
   choose(message: string, buttons: string[]): Promise<number>;

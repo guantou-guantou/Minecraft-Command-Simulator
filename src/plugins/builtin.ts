@@ -8,6 +8,7 @@ import { particlePlugin } from './particles/index.tsx';
 import { scoreboardPlugin } from './scoreboard/index.tsx';
 import { structuresPlugin } from './structures/index.tsx';
 import { testsPlugin } from './tests/index.tsx';
+import { importerPlugin } from './importer/index.tsx';
 
 export function createHost(): PluginHost {
   const host = new PluginHost();
@@ -20,5 +21,6 @@ export function createHost(): PluginHost {
   host.install(scoreboardPlugin);
   host.install(structuresPlugin);
   host.install(testsPlugin);
+  host.install(importerPlugin);
   return host;
 }

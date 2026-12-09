@@ -1,0 +1,315 @@
+import { useEffect, useRef, useState } from 'react';
+import { desktop, type ImporterEvent, type ImporterStatus } from '../../ui/desktop.ts';
+import { useT } from '../../ui/I18n.tsx';
+
+/**
+ * 导入面板：登录一次（邮箱密码 / 手机验证码），之后每次只需要结构文件 + 坐标。
+ *
+ * 渲染层**不碰**协议代码，也不碰密码：一切通过 `desktop.importer*` 交给主进程，
+ * 真正的导入跑在打包进来的子进程里（`dist-importer/importer/cli.js gui`）。
+ */
+export function ImporterPanel() {
+  const t = useT();
+  const [status, setStatus] = useState<ImporterStatus | null>(null);
+  const [tab, setTab] = useState<'password' | 'sms'>('password');
+  const [relogin, setRelogin] = useState(false);
+  const session = status?.session ?? null;
+  const useSession = Boolean(session) && !relogin;
+  const [account, setAccount] = useState('');
+  const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [code, setCode] = useState('');
+  const [serverNumber, setServerNumber] = useState('');
+  const [serverId, setServerId] = useState('');
+  const [serverPassword, setServerPassword] = useState('');
+  const [file, setFile] = useState('');
+  const [at, setAt] = useState<[string, string, string]>(['0', '64', '0']);
+  const [saved, setSaved] = useState('');
+  const [sms, setSms] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [agreed, setAgreed] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [stage, setStage] = useState('');
+  const [perm, setPerm] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [log, setLog] = useState<string[]>([]);
+  const [result, setResult] = useState('');
+  const logRef = useRef<HTMLDivElement | null>(null);
+
+  const api = desktop;
+  useEffect(() => {
+    if (!api) return;
+    void api.importerStatus().then(setStatus);
+    return api.onImporterEvent((event: ImporterEvent) => {
+      if (event.type === 'stage') setStage(event.status === 'start' ? `${event.name}…` : `${event.name} ✓`);
+      else if (event.type === 'progress') setProgress({ done: event.done, total: event.total });
+      else if (event.type === 'permission') {
+        setPerm(
+          event.state === 'granted'
+            ? ''
+            : event.state === 'timeout'
+              ? t('importer.permTimeout')
+              : t('importer.permWaiting', { n: event.attempts, s: Math.round(event.waitedMs / 1000) }),
+        );
+      }
+      else if (event.type === 'log') setLog((l) => [...l.slice(-199), `${event.level === 'warn' ? '! ' : ''}${event.message}`]);
+      else if (event.type === 'error') {
+        if (event.kind === 'risk') void api.importerStatus().then(setStatus);
+        setResult(`${t('importer.failed')}: ${event.message}`);
+        setRunning(false);
+      } else if (event.type === 'result') {
+        const s = event.summary as { ok?: number; rejected?: number; ms?: number };
+        setResult(t('importer.done', { ok: s.ok ?? 0, rejected: s.rejected ?? 0, ms: s.ms ?? 0 }));
+      } else if (event.type === 'session') {
+        void api.importerStatus().then(setStatus);
+      } else if (event.type === 'exit') setRunning(false);
+    });
+  }, [api, t]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((n) => n - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [log]);
+
+  if (!api) return <div className="muted">Desktop only</div>;
+
+  if (status && (!status.enabled || !status.consented)) {
+    return (
+      <div className="nx">
+        <div className="nxhead">{t('importer.consentTitle')}</div>
+        <div className="muted">{t('importer.consentIntro')}</div>
+        <ol className="muted">
+          {(['1', '2', '3', '4', '5', '6', '7'] as const).map((n) => <li key={n}>{t(`importer.consent${n}` as 'importer.consent1')}</li>)}
+        </ol>
+        <label className="nxrow"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {t('importer.consentCheck')}</label>
+        <div className="nxrow">
+          <button
+            disabled={!agreed || !status.canEncrypt}
+            onClick={async () => {
+              await api.importerAcceptConsent();
+              await api.importerSetEnabled(true);
+              setStatus(await api.importerStatus());
+            }}
+          >
+            {t('importer.consentAccept')}
+          </button>
+          {!status.canEncrypt && <span className="nxstatus bad">{t('importer.noencrypt')}</span>}
+        </div>
+      </div>
+    );
+  }
+
+  const saveCredentials = async () => {
+    await api.importerSaveCredentials(tab === 'sms' ? { mobile } : { account, password });
+    setPassword('');
+    setSaved(t('importer.saved'));
+    setStatus(await api.importerStatus());
+  };
+
+  const login = async () => {
+    setResult('');
+    try {
+      await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code } : {}) });
+      setStatus(await api.importerStatus());
+      setCode('');
+      setRelogin(false);
+    } catch (err) {
+      setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const sendCode = async () => {
+    const r = await api.importerSendSms(mobile);
+    if (r.needUpstream) setSms(t('importer.upstream', { content: r.upstreamContent ?? '', number: r.upstreamNumber ?? '' }));
+    else {
+      setSms(r.ok ? t('importer.sent') : r.message);
+      if (r.ok) setCooldown(60);
+    }
+  };
+
+  const pickFile = async () => {
+    const path = await api.importerPickFile();
+    if (path) setFile(path);
+  };
+
+  const start = async () => {
+    setLog([]);
+    setResult('');
+    setProgress(null);
+    setRunning(true);
+    try {
+      await api.importerStart({
+        kind: useSession ? 'session' : tab,
+        ...(!useSession && tab === 'sms' ? { code } : {}),
+        serverNumber,
+        ...(serverId ? { serverId } : {}),
+        ...(serverPassword ? { serverPassword } : {}),
+        file,
+        at: at.map(Number) as [number, number, number],
+      });
+    } catch (err) {
+      setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
+      setRunning(false);
+    }
+  };
+
+  const credText = !status ? '' : status.credentials ? `${status.credentials.account || status.credentials.mobile} · ${t('importer.saved')}` : t('importer.notSaved');
+
+  return (
+    <div className="pane importer">
+      <p className="muted">{t('importer.tip')}</p>
+      {status && !status.cliExists && <p className="warn">{t('importer.nocli')}</p>}
+      {status && !status.canEncrypt && <p className="warn">{t('importer.noencrypt')}</p>}
+      {status && status.riskRemainingMs > 0 && (
+        <p className="warn">
+          {t('importer.riskCooling', { n: Math.ceil(status.riskRemainingMs / 60000) })}{' '}
+          <button onClick={async () => { await api.importerClearRisk(); setStatus(await api.importerStatus()); }}>{t('importer.riskClear')}</button>
+        </p>
+      )}
+      {status && !status.linkKeyReady && (
+        <p className="warn">
+          {t('importer.linkKeyMissing')}{' '}
+          <button onClick={async () => { await api.importerImportLinkKey(); setStatus(await api.importerStatus()); }}>{t('importer.linkKeyImport')}</button>
+        </p>
+      )}
+      <p className="muted">
+        <button onClick={async () => { await api.importerSetEnabled(false); setStatus(await api.importerStatus()); }}>{t('importer.disable')}</button>
+      </p>
+
+      <h4>{t('importer.server')}</h4>
+      <label>
+        {t('importer.serverNumber')}
+        <input value={serverNumber} onChange={(e) => setServerNumber(e.target.value.trim())} placeholder={t('importer.serverNumberHint')} />
+      </label>
+      <label>
+        {t('importer.serverId')}
+        <input value={serverId} onChange={(e) => setServerId(e.target.value.trim())} placeholder={t('importer.serverIdAuto')} />
+      </label>
+      <label>
+        {t('importer.serverPassword')}
+        <input type="password" value={serverPassword} onChange={(e) => setServerPassword(e.target.value)} autoComplete="off" />
+      </label>
+
+      <h4>{t('importer.file')}</h4>
+      <label>
+        <span className="row">
+          <input value={file} onChange={(e) => setFile(e.target.value)} placeholder="*.bdx / *.mcstructure" />
+          <button onClick={pickFile}>{t('importer.choose')}</button>
+        </span>
+      </label>
+      <label>
+        {t('importer.at')}
+        <span className="row">
+          {[0, 1, 2].map((i) => (
+            <input
+              key={i}
+              style={{ width: 72 }}
+              value={at[i]}
+              onChange={(e) => setAt((old) => (old.map((v, k) => (k === i ? e.target.value : v)) as [string, string, string]))}
+            />
+          ))}
+        </span>
+      </label>
+
+      <h4>{t('importer.login')}</h4>
+      {useSession ? (
+        <div className="row">
+          <span>
+            {t('importer.loggedIn', { name: session?.displayName || session?.uid || '' })}
+          </span>
+          <button onClick={() => setRelogin(true)}>{t('importer.relogin')}</button>
+        </div>
+      ) : (
+      <>
+      {session && (
+        <div className="row">
+          <span className="muted">{t('importer.reloginHint')}</span>
+          <button onClick={() => setRelogin(false)}>{t('importer.useSession')}</button>
+        </div>
+      )}
+      <div className="row">
+        <button className={tab === 'password' ? 'on' : ''} onClick={() => setTab('password')}>
+          {t('importer.byPassword')}
+        </button>
+        <button className={tab === 'sms' ? 'on' : ''} onClick={() => setTab('sms')}>
+          {t('importer.bySms')}
+        </button>
+      </div>
+      {tab === 'password' ? (
+        <>
+          <label>
+            {t('importer.account')}
+            <input value={account} onChange={(e) => setAccount(e.target.value.trim())} autoComplete="off" />
+          </label>
+          <label>
+            {t('importer.password')}
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+          </label>
+        </>
+      ) : (
+        <>
+          <label>
+            {t('importer.mobile')}
+            <input value={mobile} onChange={(e) => setMobile(e.target.value.trim())} autoComplete="off" />
+          </label>
+          <label>
+            {t('importer.code')}
+            <span className="row">
+              <input value={code} onChange={(e) => setCode(e.target.value.trim())} autoComplete="off" style={{ width: 110 }} />
+              <button disabled={cooldown > 0 || !mobile} onClick={sendCode}>
+                {cooldown > 0 ? t('importer.countdown', { n: cooldown }) : t('importer.sendCode')}
+              </button>
+            </span>
+          </label>
+        </>
+      )}
+      <div className="row">
+        <button className="primary" onClick={login}>{t('importer.doLogin')}</button>
+        <button onClick={saveCredentials}>{t('importer.save')}</button>
+        <span className="muted">{saved || credText}</span>
+        {session && (
+          <button
+            onClick={async () => {
+              await api.importerForgetSession();
+              setStatus(await api.importerStatus());
+            }}
+          >
+            {t('importer.forget')}
+          </button>
+        )}
+      </div>
+      {sms && <p className="muted">{sms}</p>}
+      </>
+      )}
+
+      <div className="row">
+        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={start}>
+          {running ? t('importer.running') : t('importer.start')}
+        </button>
+        <button disabled={!running} onClick={() => void api.importerCancel()}>
+          {t('importer.cancel')}
+        </button>
+        <span className="muted">{stage}</span>
+      </div>
+      {!useSession && <p className="muted">{t('importer.needLogin')}</p>}
+      {perm && <p className="warn">{perm}</p>}
+
+      {progress && (
+        <progress max={progress.total || 1} value={progress.done}>
+          {progress.done}/{progress.total}
+        </progress>
+      )}
+      {result && <p>{result}</p>}
+      <div className="log" ref={logRef} style={{ maxHeight: 180, overflow: 'auto', fontFamily: 'monospace', fontSize: 12 }}>
+        {log.map((line, i) => (
+          <div key={i}>{line}</div>
+        ))}
+      </div>
+    </div>
+  );
+}

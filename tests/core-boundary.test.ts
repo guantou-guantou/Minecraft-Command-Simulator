@@ -23,3 +23,16 @@ test('core modules do not import the UI, plugins, React or Electron, and use no 
   }
   assert.deepEqual(problems, []);
 });
+test('the renderer never imports the importer: it only talks to the main process', () => {
+  const problems: string[] = [];
+  for (const file of files('src/ui').concat(files('src/plugins')).filter((f) => /\.tsx?$/.test(f))) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const spec = m[1];
+      // `src/plugins/importer` 是面板自身的目录，不算越界
+      if (/(^|\/)importer\//.test(spec) && !spec.startsWith('./') && !spec.startsWith('../importer/')) problems.push(`${file}: imports ${spec}`);
+      if (/src\/importer/.test(spec)) problems.push(`${file}: imports ${spec}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});

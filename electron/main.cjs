@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { validatePack, packPath, diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
+const importerCore = require('./importer-core.cjs');
 const acpProc = require('./acp-process.cjs');
 
 const DEV_URL = process.env.MC_SIM_DEV_URL || '';
@@ -412,6 +413,151 @@ function registerIpc() {
   });
   ipcMain.handle('ai:cancel', (_e, id) => {
     aiRuns.get(id)?.abort();
+  });
+  // ---- 导入器：凭据留在主进程，渲染层只拿状态和进度 ----
+  const importerCtx = () => ({ appRoot: app.getAppPath(), userData: app.getPath('userData'), crypto: aiCrypto, env: process.env, execPath: process.execPath });
+  const importerSend = (payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send('importer:event', payload);
+  };
+  let importerRun = null;
+  ipcMain.handle('importer:status', () => importerCore.status(importerCtx()));
+  ipcMain.handle('importer:set-enabled', (_e, enabled) => importerCore.setEnabled(importerCtx(), enabled));
+  ipcMain.handle('importer:accept-consent', () => importerCore.acceptConsent(importerCtx()));
+  ipcMain.handle('importer:import-link-key', async () => {
+    const ctx = importerCtx();
+    importerCore.requireConsent(ctx);
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Key', extensions: ['pem', 'key', 'txt', 'b64'] }, { name: 'All files', extensions: ['*'] }] });
+    if (r.canceled || !r.filePaths[0]) return { saved: false };
+    return importerCore.saveLinkKey(ctx, fs.readFileSync(r.filePaths[0], 'utf8'));
+  });
+  ipcMain.handle('importer:clear-risk', () => importerCore.clearRisk(importerCtx()));
+  ipcMain.handle('importer:save-credentials', (_e, payload) => {
+    importerCore.requireConsent(importerCtx());
+    return importerCore.saveCredentials(importerCtx(), payload);
+  });
+  /** What the child sends back that belongs to this install: kept encrypted here. Returns what the window may see (never a token, a key or a device). */
+  const importerKeep = (ctx, event) => {
+    if (event?.type === 'session' && event.uid && event.token) {
+      importerCore.saveSession(ctx, { uid: event.uid, token: event.token, displayName: event.displayName });
+      return { ...event, token: '' };
+    }
+    if (event?.type === 'device' && event.device) importerCore.saveDevice(ctx, event.device);
+    if (event?.type === 'key' && event.pem) importerCore.saveKeyPem(ctx, event.pem);
+    return event?.type === 'device' || event?.type === 'key' ? null : event;
+  };
+  ipcMain.handle('importer:start', (_e, req) => {
+    if (importerRun) throw new Error('已经有一轮导入在跑');
+    const ctx = importerCtx();
+    importerCore.requireConsent(ctx);
+    if (importerCore.riskRemainingMs(ctx) > 0) throw new Error(`账号不久前触发过风控，冷却中（还剩约 ${Math.ceil(importerCore.riskRemainingMs(ctx) / 60000)} 分钟）`);
+    const stored = importerCore.loadCredentials(ctx) || {};
+    // 有登录态就直接复用：这正是"已经保存了却还要再登录"的修法。
+    const session = req?.kind === 'session' ? importerCore.loadSession(ctx) : null;
+    if (req?.kind === 'session' && !session) throw new Error('登录态已过期，请重新登录一次');
+    const kind = session ? 'session' : req?.kind === 'sms' ? 'sms' : 'password';
+    const login =
+      kind === 'session'
+        ? { kind: 'session', uid: session.uid, token: session.token, displayName: session.displayName || '' }
+        : kind === 'sms'
+          ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || '') }
+          : { kind: 'password', account: stored.account || '', password: stored.password || '' };
+    if (kind === 'sms' && !login.mobile) throw new Error('还没有保存手机号');
+    if (kind === 'sms' && !login.code) throw new Error('这一轮需要验证码（或先登录一次，之后会复用登录态）');
+    if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
+    if (!req?.file || !Array.isArray(req?.at)) throw new Error('缺少结构文件或目标坐标');
+    if (!req?.serverNumber) throw new Error('缺少 8 位租赁服号');
+    const config = importerCore.buildConfig({
+      key: importerCore.loadKeyPem(ctx),
+      device: importerCore.loadDevice(ctx),
+      login,
+      serverNumber: String(req.serverNumber),
+      serverId: req.serverId ? String(req.serverId) : undefined,
+      serverPassword: req.serverPassword ? String(req.serverPassword) : '',
+      file: req.file,
+      at: req.at,
+      displayName: req.displayName,
+    });
+    importerRun = importerCore.run({
+      ...ctx,
+      onEvent: (event) => {
+        const shown = importerKeep(ctx, event);
+        if (shown) importerSend(shown);
+      },
+      onExit: (code) => {
+        importerRun = null;
+        importerSend({ type: 'exit', code });
+      },
+    });
+    importerRun.stdin.write(JSON.stringify(config));
+    importerRun.stdin.end();
+    return { started: true };
+  });
+  ipcMain.handle('importer:pick-file', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure', 'mcworld', 'schematic'] }, { name: 'All files', extensions: ['*'] }] });
+    return r.canceled ? null : r.filePaths[0] || null;
+  });
+  // 发验证码单独跑一个短命子进程：不启动整轮导入，失败也不污染会话
+  ipcMain.handle('importer:send-sms', (_e, mobile) => {
+    const ctx = importerCtx();
+    importerCore.requireConsent(ctx);
+    const stored = importerCore.loadCredentials(ctx) || {};
+    const target = String(mobile || stored.mobile || '');
+    if (!/^\d{6,15}$/.test(target)) throw new Error('手机号格式不对');
+    return new Promise((resolve) => {
+      const child = importerCore.runCommand({
+        ...ctx,
+        command: 'sms',
+        onEvent: (event) => {
+          if (event?.device) importerCore.saveDevice(ctx, event.device);
+          const { device: _kept, ...visible } = event || {};
+          resolve(visible);
+        },
+        onExit: (code) => resolve({ type: 'sms', ok: false, message: `子进程退出 ${code}` }),
+      });
+      child.stdin.write(JSON.stringify({ mobile: target, device: importerCore.loadDevice(ctx) }));
+      child.stdin.end();
+    });
+  });
+  ipcMain.handle('importer:forget-session', () => importerCore.clearSession(importerCtx()));
+  ipcMain.handle('importer:login', (_e, req) => {
+    if (importerRun) throw new Error('已经有一轮导入在跑');
+    const ctx = importerCtx();
+    importerCore.requireConsent(ctx);
+    if (importerCore.riskRemainingMs(ctx) > 0) throw new Error(`账号不久前触发过风控，冷却中（还剩约 ${Math.ceil(importerCore.riskRemainingMs(ctx) / 60000)} 分钟）`);
+    const stored = importerCore.loadCredentials(ctx) || {};
+    const kind = req?.kind === 'sms' ? 'sms' : 'password';
+    const login =
+      kind === 'sms'
+        ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || '') }
+        : { kind: 'password', account: stored.account || '', password: stored.password || '' };
+    if (kind === 'sms' && !login.mobile) throw new Error('还没有保存手机号');
+    if (kind === 'sms' && !login.code) throw new Error('请填验证码');
+    if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
+    const config = { login, loginOnly: true, device: importerCore.loadDevice(ctx), key: importerCore.loadKeyPem(ctx) || undefined };
+    return new Promise((resolve, reject) => {
+      importerRun = importerCore.run({
+        ...ctx,
+        onEvent: (event) => {
+          const shown = importerKeep(ctx, event);
+          if (shown) importerSend(shown);
+          if (event?.type === 'error') {
+            importerRun = null;
+            reject(new Error(event.message));
+          }
+        },
+        onExit: (code) => {
+          importerRun = null;
+          importerSend({ type: 'exit', code });
+          resolve({ ok: code === 0 });
+        },
+      });
+      importerRun.stdin.write(JSON.stringify(config));
+      importerRun.stdin.end();
+    });
+  });
+  ipcMain.handle('importer:cancel', () => {
+    importerRun?.kill();
+    importerRun = null;
   });  ipcMain.handle('chat:save-as', (_e, suggested, content) => saveDialog(suggested, content, [{ name: 'AI conversation', extensions: ['mcchat'] }, { name: 'All files', extensions: ['*'] }], false, 'lf'));
   ipcMain.handle('chat:open', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'AI conversation', extensions: ['mcchat'] }, { name: 'All files', extensions: ['*'] }] });

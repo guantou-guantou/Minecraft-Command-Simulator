@@ -43,6 +43,21 @@ contextBridge.exposeInMainWorld('desktop', {
     });
     return () => subs.forEach((off) => off());
   },
+  // 导入器：渲染层只能看到状态和进度，凭据与密钥都留在主进程
+  importerStatus: () => ipcRenderer.invoke('importer:status'),
+  importerSetEnabled: (enabled) => ipcRenderer.invoke('importer:set-enabled', enabled),
+  importerAcceptConsent: () => ipcRenderer.invoke('importer:accept-consent'),
+  importerImportLinkKey: () => ipcRenderer.invoke('importer:import-link-key'),
+  importerClearRisk: () => ipcRenderer.invoke('importer:clear-risk'),
+  importerSaveCredentials: (payload) => ipcRenderer.invoke('importer:save-credentials', payload),
+  importerClearCredentials: () => ipcRenderer.invoke('importer:clear-credentials'),
+  importerStart: (req) => ipcRenderer.invoke('importer:start', req),
+  importerCancel: () => ipcRenderer.invoke('importer:cancel'),
+  importerForgetSession: () => ipcRenderer.invoke('importer:forget-session'),
+  importerLogin: (req) => ipcRenderer.invoke('importer:login', req),
+  importerPickFile: () => ipcRenderer.invoke('importer:pick-file'),
+  importerSendSms: (mobile) => ipcRenderer.invoke('importer:send-sms', mobile),
+  onImporterEvent: listen('importer:event'),
   exportFolder: (files) => ipcRenderer.invoke('file:export-folder', files),
   choose: (message, buttons) => ipcRenderer.invoke('app:choose', message, buttons),
   confirmDiscard: (name) => ipcRenderer.invoke('app:confirm-discard', name),
