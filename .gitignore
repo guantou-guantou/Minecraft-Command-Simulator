@@ -10,3 +10,44 @@ scripts/music2struct.ts
 *.vsix
 dist-test/
 .vscode-test/
+
+# importer: login sessions and traces are short-lived credentials
+session*.json
+*.hexlog
+
+# importer: 源码与测试已并入主项目（MIT）。
+# 内部工作笔记（含真实服务器地址、服号、账号痕迹）不进仓库；对外的交接文档是 docs/importer.md。
+docs/导入器-*.md
+docs/游戏内验证清单.md
+
+scripts/find-importer.sh
+scripts/udp-relay.py
+scripts/grab-chain.sh
+scripts/grab-cred.sh
+scripts/replay-nc.sh
+scripts/diff-session.mjs
+scripts/diff-trace.mjs
+scripts/run_commands.py
+scripts/chain-and-run.sh
+scripts/replay-capture.sh
+scripts/replay-ours.sh
+scripts/i1-import.sh
+scripts/import-run.sh
+scripts/watch-cred-replay.sh
+scripts/watch-pcap-replay.sh
+scripts/mitm-auth.sh
+src/convert/split.ts
+tests/split.test.ts
+
+# importer: credentials and captures produced while testing
+chain.json
+*.pcap
+dist-importer/
+
+# importer: local debugging tools (binary patching, packet capture, gdb helpers)
+scripts/patch-go-rootcas.py
+scripts/patch-go-rootcas2.py
+scripts/inject-chain-into-nc.py
+scripts/make_chain.py
+scripts/decrypt-capture.mjs
+scripts/nc-gdb/

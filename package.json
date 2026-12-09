@@ -19,10 +19,11 @@
         "ids:gen": "node scripts/gen-ids.mjs && node scripts/gen-block-states.mjs",
         "cli:build": "vite build --config vite.cli.config.ts",
         "ai:doc": "node scripts/gen-ai-doc.ts",
-        "desktop": "npm run docs:html && vite build && electron .",
-        "desktop:dir": "npm run docs:html && vite build && electron-builder --win dir",
-        "desktop:dist": "npm run docs:html && vite build && electron-builder --win",
-        "docs:html": "node scripts/gen-docs-html.ts"
+        "desktop": "npm run docs:html && npm run importer:build && vite build && electron .",
+        "desktop:dir": "npm run docs:html && npm run importer:build && vite build && electron-builder --win dir",
+        "desktop:dist": "npm run docs:html && npm run importer:build && vite build && electron-builder --win",
+        "docs:html": "node scripts/gen-docs-html.ts",
+        "importer:build": "tsc -p tsconfig.importer.json"
     },
     "devDependencies": {
         "@minecraft/vanilla-data": "1.26.60",
@@ -48,7 +49,8 @@
             "dist-docs/**",
             "examples/**",
             "electron/**",
-            "package.json"
+            "package.json",
+            "dist-importer/**"
         ],
         "fileAssociations": [
             {
