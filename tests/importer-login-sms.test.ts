@@ -99,6 +99,7 @@ test('设备：没有保存过就向 mpay 注册，注册的 id 和 key 由服�
     assert.equal(calls.length, 1);
     assert.match(calls[0].url, /\/games\/[^/]+\/devices$/);
     assert.match(calls[0].body, /unique_id=[0-9a-f]{32}/);
+    assert.match(calls[0].body, /system_version=17/, 'mpay rejects a registration without it (400, code 1003)');
     const again = await ensureDevice(fresh.device, () => Promise.reject(new Error('should not register')));
     assert.deepEqual([again.created, again.device.deviceId], [false, 'issued-by-server-d']);
     const other = await registerDevice(globalThis.fetch);

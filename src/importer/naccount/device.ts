@@ -38,6 +38,8 @@ export async function registerDevice(fetchImpl: typeof fetch = fetch): Promise<D
   form.set('device_name', `OPPO-${hex(3)}`);
   form.set('device_type', 'Phone');
   form.set('system_name', 'android');
+  // mpay answers 400 "用户请求参数错误" (code 1003) when this one is missing; the other fields are accepted without it.
+  form.set('system_version', '17');
   form.set('init_urs_device', '0');
   form.set('mac', '02:00:00:00:00:00');
   form.set('resolution', '2400x3392');
