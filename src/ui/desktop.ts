@@ -139,7 +139,7 @@ export interface DesktopApi {
   importerStart(req: ImporterRequest): Promise<{ started: boolean }>;
   importerCancel(): Promise<void>;
   /** 只登录、不导入：成功后会留下登录态，之后的导入直接复用。 */
-  importerLogin(req: { kind: 'password' | 'sms'; code?: string }): Promise<{ ok: boolean }>;
+  importerLogin(req: { kind: 'password' | 'sms'; code?: string; upstream?: string }): Promise<{ ok: boolean }>;
   /** 忘掉登录态，下次强制重新登录。 */
   importerForgetSession(): Promise<{ saved: boolean }>;
   /** 选一个结构文件，返回绝对路径（子进程要自己读盘）。 */

@@ -122,3 +122,19 @@ test('设备注册：服务器没给 id 或 key 时报错，不编一个', async
     globalThis.fetch = realFetch;
   }
 });
+
+test('上行短信：发完短信后不再要验证码，用服务器给的内容做 up_content 去校验', async () => {
+  const { verifySms } = await import('../src/importer/naccount/mpay-sms.ts');
+  const calls = mockFetch({ verify_sms: { body: { ticket: 'tk-1' } } });
+  try {
+    const { ticket } = await verifySms('13800138000', '', DEVICE_PHONE, '登录验证-abc');
+    assert.equal(ticket, 'tk-1');
+    assert.match(calls[0].body, /smscode=&/);
+    assert.match(calls[0].body, new RegExp(`up_content=${encodeURIComponent('登录验证-abc')}`));
+    const normal = mockFetch({ verify_sms: { body: { ticket: 'tk-2' } } });
+    await verifySms('13800138000', '123456', DEVICE_PHONE, '不该出现');
+    assert.doesNotMatch(normal[0].body, /up_content/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

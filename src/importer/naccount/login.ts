@@ -45,8 +45,9 @@ export async function loginWithPassword(account: string, password: string, devic
 export const requestSms = (mobile: string, device: Device) => sendSms(mobile, device);
 
 /** 手机号第 2+3 步：校验验证码 → 换票 → 走完尾段。 */
-export async function loginWithSms(mobile: string, code: string, device: Device): Promise<LoginResult> {
-  const { ticket } = await verifySms(mobile, code, device);
+/** `upstreamContent` is the text the user texted to NetEase when it asked for an uplink message (then `code` is empty). */
+export async function loginWithSms(mobile: string, code: string, device: Device, upstreamContent?: string): Promise<LoginResult> {
+  const { ticket } = await verifySms(mobile, code, device, upstreamContent || undefined);
   const { accounts, isNewUser } = await finishSms(mobile, ticket, device);
   const result = await tail(accounts);
   return { ...result, isNewUser };

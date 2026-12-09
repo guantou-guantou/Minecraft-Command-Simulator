@@ -26,6 +26,7 @@ export function ImporterPanel() {
   const [at, setAt] = useState<[string, string, string]>(['0', '64', '0']);
   const [saved, setSaved] = useState('');
   const [sms, setSms] = useState('');
+  const [upstream, setUpstream] = useState<{ number: string; content: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [agreed, setAgreed] = useState(false);
   const [running, setRunning] = useState(false);
@@ -114,7 +115,8 @@ export function ImporterPanel() {
   const login = async () => {
     setResult('');
     try {
-      await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code } : {}) });
+      await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code, ...(upstream && !code ? { upstream: upstream.content } : {}) } : {}) });
+      setUpstream(null);
       setStatus(await api.importerStatus());
       setCode('');
       setRelogin(false);
@@ -125,8 +127,12 @@ export function ImporterPanel() {
 
   const sendCode = async () => {
     const r = await api.importerSendSms(mobile);
-    if (r.needUpstream) setSms(t('importer.upstream', { content: r.upstreamContent ?? '', number: r.upstreamNumber ?? '' }));
+    if (r.needUpstream) {
+      setUpstream({ number: r.upstreamNumber ?? '', content: r.upstreamContent ?? '' });
+      setSms(t('importer.upstream', { content: r.upstreamContent ?? '', number: r.upstreamNumber ?? '' }));
+    }
     else {
+      setUpstream(null);
       setSms(r.ok ? t('importer.sent') : r.message);
       if (r.ok) setCooldown(60);
     }
@@ -268,8 +274,9 @@ export function ImporterPanel() {
           </label>
         </>
       )}
+      {tab === 'sms' && upstream && <p className="warn">{sms}</p>}
       <div className="row">
-        <button className="primary" onClick={login}>{t('importer.doLogin')}</button>
+        <button className="primary" onClick={login}>{tab === 'sms' && upstream && !code ? t('importer.upstreamSent') : t('importer.doLogin')}</button>
         <button onClick={saveCredentials}>{t('importer.save')}</button>
         <span className="muted">{saved || credText}</span>
         {session && (

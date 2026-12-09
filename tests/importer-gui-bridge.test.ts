@@ -114,6 +114,12 @@ test('主进程桥：凭据经 encrypt/decrypt 存回，清除后为空', () => 
   }
 });
 
+test('配置：短信登录可以只带 upstream（上行短信场景没有验证码）', () => {
+  const cfg = validateConfig({ login: { kind: 'sms', mobile: '133', code: '', upstream: '登录验证-abc' }, loginOnly: true });
+  assert.equal((cfg.login as { upstream?: string }).upstream, '登录验证-abc');
+  assert.throws(() => validateConfig({ login: { kind: 'sms', mobile: '133', code: '' }, loginOnly: true }), /code/);
+});
+
 test('主进程桥：buildConfig 把登录方式拼成子进程要的形状', () => {
   const cfg = bridge.buildConfig({
     key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',

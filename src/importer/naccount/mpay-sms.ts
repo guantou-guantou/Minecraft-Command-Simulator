@@ -108,9 +108,9 @@ export async function sendSms(mobile: string, device: Device): Promise<SmsSendRe
 }
 
 /** 第二步：校验验证码换 ticket。上行短信场景 code 传空、带 up_content 再试。 */
-export async function verifySms(mobile: string, code: string, device: Device): Promise<{ ticket: string }> {
+export async function verifySms(mobile: string, code: string, device: Device, upstreamContent = '手机登录'): Promise<{ ticket: string }> {
   const params: Record<string, string> = { mobile, login_for: '1', smscode: code };
-  if (!code) params.up_content = '手机登录';
+  if (!code) params.up_content = upstreamContent;
   const { status, text, json } = await post('/api/users/login/mobile/verify_sms', params, device);
   const ticket = str(json?.ticket);
   if (ticket) return { ticket };

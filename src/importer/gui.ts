@@ -32,7 +32,7 @@ export interface GuiConfig {
   login:
     | { kind: 'session'; uid: string; token: string; displayName?: string }
     | { kind: 'password'; account: string; password: string }
-    | { kind: 'sms'; mobile: string; code: string };
+    | { kind: 'sms'; mobile: string; code: string; upstream?: string };
   /**
    * `number` 是玩家看到的租赁服号（4-8 位数字）；
    * `id` 是内部 server_id（如 1234567890123456789），留空则由服号检索出来。
@@ -94,7 +94,7 @@ export function validateConfig(raw: unknown): GuiConfig {
   if (!login || !['session', 'password', 'sms'].includes(String(login.kind))) throw new Error('login.kind 必须是 session / password / sms');
   if (login.kind === 'session' && (!login.uid || !login.token)) throw new Error('session 登录缺少 uid / token');
   if (login.kind === 'password' && (!login.account || !login.password)) throw new Error('邮箱登录缺少 account / password');
-  if (login.kind === 'sms' && (!login.mobile || !login.code)) throw new Error('短信登录缺少 mobile / code');
+  if (login.kind === 'sms' && (!login.mobile || (!login.code && !login.upstream))) throw new Error('短信登录缺少 mobile / code（上行短信时给 upstream）');
   if (c.key !== undefined && typeof c.key !== 'string') throw new Error('key 必须是 PEM 字符串');
   return {
     login: login as GuiConfig['login'],
@@ -144,7 +144,7 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
       ? { uid: (config.login as { uid: string }).uid, token: (config.login as { token: string }).token, displayName: (config.login as { displayName?: string }).displayName ?? '' }
       : config.login.kind === 'password'
         ? await loginWithPassword((config.login as { account: string }).account, (config.login as { password: string }).password, dev!.device)
-        : await loginWithSms((config.login as { mobile: string }).mobile, (config.login as { code: string }).code, dev!.device);
+        : await loginWithSms((config.login as { mobile: string }).mobile, (config.login as { code: string }).code, dev!.device, (config.login as { upstream?: string }).upstream);
     // 把 token 交回主进程（加密保存）；复用的那份也回传，主进程可以刷新时间戳
     emit({ type: 'session', uid: auth.uid, token: auth.token, displayName: auth.displayName || config.displayName || '', reused });
     stage('login', 'done', `${reused ? '复用登录态' : '已登录'} uid ${auth.uid}`);

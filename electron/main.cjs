@@ -459,10 +459,10 @@ function registerIpc() {
       kind === 'session'
         ? { kind: 'session', uid: session.uid, token: session.token, displayName: session.displayName || '' }
         : kind === 'sms'
-          ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || '') }
+          ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || ''), ...(req?.upstream ? { upstream: String(req.upstream) } : {}) }
           : { kind: 'password', account: stored.account || '', password: stored.password || '' };
     if (kind === 'sms' && !login.mobile) throw new Error('还没有保存手机号');
-    if (kind === 'sms' && !login.code) throw new Error('这一轮需要验证码（或先登录一次，之后会复用登录态）');
+    if (kind === 'sms' && !login.code && !login.upstream) throw new Error('这一轮需要验证码（或先登录一次，之后会复用登录态）');
     if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
     if (!req?.file || !Array.isArray(req?.at)) throw new Error('缺少结构文件或目标坐标');
     if (!req?.serverNumber) throw new Error('缺少 8 位租赁服号');
@@ -528,10 +528,10 @@ function registerIpc() {
     const kind = req?.kind === 'sms' ? 'sms' : 'password';
     const login =
       kind === 'sms'
-        ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || '') }
+        ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || ''), ...(req?.upstream ? { upstream: String(req.upstream) } : {}) }
         : { kind: 'password', account: stored.account || '', password: stored.password || '' };
     if (kind === 'sms' && !login.mobile) throw new Error('还没有保存手机号');
-    if (kind === 'sms' && !login.code) throw new Error('请填验证码');
+    if (kind === 'sms' && !login.code && !login.upstream) throw new Error('请填验证码（要求上行短信时，先发短信再点“我已发送”）');
     if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
     const config = { login, loginOnly: true, device: importerCore.loadDevice(ctx), key: importerCore.loadKeyPem(ctx) || undefined };
     return new Promise((resolve, reject) => {
