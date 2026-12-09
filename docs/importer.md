@@ -112,7 +112,7 @@ process stores it encrypted. No device identity is shipped. `NC_DEVICE_ID` + `NC
 
 `naccount/link.ts` needs the private key that decrypts the link server's answer. It is **not in the repository**.
 `link-keys.ts` reads it from `NC_LINK_PRIVATE_KEY` (PEM, or base64 DER), `NC_LINK_KEY_FILE`, or `<state dir>/link-private-key`.
-In the app the user imports it once (panel button -> `importer:import-link-key`), `importer-core.cjs` stores it encrypted and
+In the app the user imports it once (panel button -> `importer:import-link-key`). The user gets the key themselves; we neither ship nor download it. `extractLinkKey` in `importer-core.cjs` accepts a PEM, the base64 of the DER, or a Go source file holding it as a string constant (ncbuilder's `internal/naccount/link.go`, constant `linkServerPriv`, pieces joined with `+`); the key is parsed as RSA before it is kept, `importer-core.cjs` stores it encrypted and
 passes it to the child as `NC_LINK_PRIVATE_KEY`.
 
 ## Risk-control cooldown

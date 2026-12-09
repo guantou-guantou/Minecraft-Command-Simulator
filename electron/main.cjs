@@ -426,7 +426,7 @@ function registerIpc() {
   ipcMain.handle('importer:import-link-key', async () => {
     const ctx = importerCtx();
     importerCore.requireConsent(ctx);
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Key', extensions: ['pem', 'key', 'txt', 'b64'] }, { name: 'All files', extensions: ['*'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Key or Go source', extensions: ['pem', 'key', 'txt', 'b64', 'go'] }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths[0]) return { saved: false };
     return importerCore.saveLinkKey(ctx, fs.readFileSync(r.filePaths[0], 'utf8'));
   });

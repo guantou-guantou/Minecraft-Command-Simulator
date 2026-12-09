@@ -93,6 +93,8 @@ code --install-extension mcsim-vscode-x.y.z.vsix
 6. **设备和登录态是你这台电脑的。** 第一次登录会注册设备并加密保存；不要把这些文件拷给别人或放进云盘，多个人共用同一台设备更容易触发风控。
 7. **和官方无关。** 本项目不是 Mojang、Microsoft 或网易的产品，也没有得到它们的认可或支持。Minecraft 是 Mojang Studios 的商标。
 
+**链接密钥**：导入器登录时用到一把 RSA 私钥（ncbuilder 的源码里也有这把钥匙），**程序不分发它，也不会替你下载**。第一次使用时在面板里选一个文件导入：可以是 PEM、base64，或者你自己从 ncbuilder（MIT）下载保存的 `internal/naccount/link.go`，程序会读出里面的 `linkServerPriv` 常量，校验后加密保存。
+
 **许可和来源**：导入器里有一部分按 MIT 许可的开源项目 ncbuilder 的行为改写，逐个文件列在仓库根目录的 `THIRD-PARTY-NOTICES.md`，其中带上了对方的版权声明和许可全文；其余协议部分按公开的基岩版协议文档和我们自己的实测重新实现。
 
 技术细节、协议事实和排障方法见 [docs/importer.md](docs/importer.md)。

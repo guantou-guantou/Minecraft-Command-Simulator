@@ -26,6 +26,9 @@ const bridge = require('../electron/importer-core.cjs') as {
   setEnabled: (ctx: Record<string, unknown>, enabled: boolean) => { enabled: boolean };
   acceptConsent: (ctx: Record<string, unknown>) => { consented: boolean };
   requireConsent: (ctx: Record<string, unknown>) => void;
+  extractLinkKey: (text: string) => string;
+  saveLinkKey: (ctx: Record<string, unknown>, text: string) => { saved: boolean };
+  loadLinkKey: (ctx: Record<string, unknown>) => string | null;
 };
 
 test('gui 配置校验：缺字段时报得准', () => {
@@ -250,4 +253,27 @@ test('loginOnly 不要求 server：只有登录信息也能通过校验', () => 
   });
   assert.equal(cfg.loginOnly, true);
   assert.equal(cfg.server, undefined);
+});
+
+test('链接密钥：可以从 PEM、base64，或 ncbuilder 那种带 Go 常量的源码里取出来，并且先校验是不是真的 RSA 私钥', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const der = (privateKey.export({ type: 'pkcs1', format: 'der' }) as Buffer).toString('base64');
+  const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }) as string;
+  const pieces = der.match(/.{1,70}/g)!.map((p) => `\t"${p}"`).join(' +\n');
+  const goSource = `package naccount\n\nconst linkServerPub = "AAAA"\n\nconst linkServerPriv = ${pieces.trimStart()}\n\nfunc other() {}\n`;
+  const dir = mkdtempSync(join(tmpdir(), 'imp-'));
+  try {
+    const ctx = { userData: dir, crypto: fakeCrypto };
+    assert.equal(bridge.extractLinkKey(goSource), der, 'the quoted pieces of the constant are joined');
+    for (const text of [pem, der, goSource, `${der.slice(0, 60)}\n${der.slice(60)}`]) {
+      assert.deepEqual(bridge.saveLinkKey(ctx, text), { saved: true });
+      assert.ok(bridge.loadLinkKey(ctx));
+    }
+    assert.equal(readFileSync(join(dir, 'importer-link-key.bin'), 'utf8').startsWith('enc:'), true, 'encrypted on disk');
+    assert.throws(() => bridge.saveLinkKey(ctx, 'package x\nconst a = "short"'), /没有在这个文件里找到密钥/);
+    assert.throws(() => bridge.saveLinkKey(ctx, 'A'.repeat(300)), /不是一把有效的 RSA 私钥/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

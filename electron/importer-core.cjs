@@ -157,11 +157,43 @@ const saveKeyPem = ({ userData, crypto: crypt }, pem) => {
   return { saved: true };
 };
 
-/** The private key of the link handshake is not shipped: the user imports it once, it is kept encrypted and handed to the child through its environment. */
+/**
+ * The private key of the link handshake is not shipped: the user gets it themselves and imports it once. It is kept
+ * encrypted and handed to the child through its environment. What can be imported (the key is checked before it is kept):
+ *   - a PEM file, or the base64 of the DER (PKCS#1 or PKCS#8);
+ *   - a Go source file that holds it as a string constant, such as ncbuilder's `internal/naccount/link.go`
+ *     (`const linkServerPriv = "..." + "..."`): the quoted pieces of the constant are joined.
+ */
+const extractLinkKey = (text) => {
+  const raw = String(text || '');
+  if (raw.includes('BEGIN')) return raw.trim();
+  const goConst = /(?:const|var)\s+\w*[Pp]riv\w*\s*=\s*((?:"[A-Za-z0-9+/=\s]*"\s*(?:\+\s*)?)+)/.exec(raw);
+  if (goConst) return [...goConst[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('').replace(/\s+/g, '');
+  return raw.replace(/\s+/g, '');
+};
+const parseLinkKey = (text) => {
+  const key = extractLinkKey(text);
+  if (key.length < 100) throw new Error('没有在这个文件里找到密钥（太短，或不是 PEM / base64 / 带 linkServerPriv 常量的 Go 源码）');
+  const { createPrivateKey } = require('node:crypto');
+  try {
+    if (key.includes('BEGIN')) return { key, parsed: createPrivateKey(key) };
+    const der = Buffer.from(key, 'base64');
+    for (const type of ['pkcs1', 'pkcs8']) {
+      try {
+        return { key, parsed: createPrivateKey({ key: der, format: 'der', type }) };
+      } catch {
+        /* try the other encoding */
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+  throw new Error('找到的内容不是一把有效的 RSA 私钥');
+};
 const saveLinkKey = ({ userData, crypto: crypt }, text) => {
-  const t = String(text || '').trim();
-  if (t.length < 100) throw new Error('这不像一把密钥（太短了）');
-  saveBlob(linkKeyFile(userData), crypt, t);
+  const { key, parsed } = parseLinkKey(text);
+  if (parsed.asymmetricKeyType !== 'rsa') throw new Error('密钥不是 RSA 密钥');
+  saveBlob(linkKeyFile(userData), crypt, key);
   return { saved: true };
 };
 const loadLinkKey = ({ userData, crypto: crypt }) => loadBlob(linkKeyFile(userData), crypt);
@@ -287,4 +319,4 @@ const buildConfig = ({ key, device, login, serverNumber, serverId, serverPasswor
 /** 跑一个短命的子命令（目前只有 `sms`），事件同样按 JSON 行回。 */
 const runCommand = (options) => run({ ...options, command: options.command || 'sms' });
 
-module.exports = { cliPath, keyFile, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, buildConfig };
+module.exports = { cliPath, keyFile, extractLinkKey, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, buildConfig };
