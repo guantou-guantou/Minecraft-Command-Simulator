@@ -2,7 +2,7 @@ import { box, checkVolume, floorVec, fmt, isCoordToken, readCoords, sameBlock, s
 import { TIME_NAMES, dayNumber, daytime, setDaytime } from './clock.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, label, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
+import { CommandError, ctxDim, label, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import { AIR } from './world.ts';
 
@@ -221,15 +221,16 @@ export function testforblocks({ tokens, ctx, env }: Cmd): number {
   const src3 = box(floorVec(a.pos), floorVec(b.pos));
   checkVolume(src3.volume);
   const dst = floorVec(d.pos);
+  const dim = ctxDim(ctx);
   let compared = 0;
   for (let x = src3.min[0]; x <= src3.max[0]; x++) {
     for (let y = src3.min[1]; y <= src3.max[1]; y++) {
       for (let z = src3.min[2]; z <= src3.max[2]; z++) {
         const p: Vec3 = [x, y, z];
-        const s = env.world.getBlockData(p);
+        const s = env.world.getBlockData(p, dim);
         if (mode === 'masked' && s.id === 'minecraft:air') continue;
         const q = p.map((v, k) => v - src3.min[k] + dst[k]) as Vec3;
-        if (!sameBlock(s, env.world.getBlockData(q))) throw failed('Source and destination regions do not match');
+        if (!sameBlock(s, env.world.getBlockData(q, dim))) throw failed('Source and destination regions do not match');
         compared++;
       }
     }

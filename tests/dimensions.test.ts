@@ -38,3 +38,66 @@ test('world: an entity is in the overworld unless it is put elsewhere', () => {
   assert.equal(w.addEntity('minecraft:pig', null, [0, 64, 0], [0, 0], { dim: 'nether' }).dim, 'nether');
   assert.deepEqual(w.usedDimensions(), ['overworld', 'nether']);
 });
+
+import { parse } from '../src/language/parser.ts';
+import { Simulation } from '../src/engine/simulation.ts';
+
+const run = (sim: Simulation, cmd: string, at: [number, number, number] = [0, 64, 0]) => sim.runCommand(cmd, null, at);
+
+test('commands: setblock, fill, clone, testforblock, execute if block and structures use the dimension of `execute in`', () => {
+  const sim = new Simulation(parse(''));
+  assert.ok(run(sim, '/execute in dm4 run setblock 1 64 1 gold_block'));
+  assert.ok(run(sim, '/execute in dm4 run fill 3 64 3 4 64 4 stone'));
+  assert.equal(sim.world.getBlock([1, 64, 1]), 'minecraft:air');
+  assert.equal(sim.world.getBlock([1, 64, 1], 'dm4'), 'minecraft:gold_block');
+  assert.equal(sim.world.dimension('dm4').blocks.size, 5);
+  assert.ok(run(sim, '/execute in dm4 run testforblock 1 64 1 gold_block'));
+  assert.equal(run(sim, '/testforblock 1 64 1 gold_block'), false, 'the overworld cell is empty');
+  assert.ok(run(sim, '/execute in dm4 if block 1 64 1 gold_block run setblock 9 64 9 dirt'));
+  assert.equal(sim.world.getBlock([9, 64, 9], 'dm4'), 'minecraft:dirt');
+  assert.ok(run(sim, '/execute in dm4 run clone 3 64 3 4 64 4 10 64 10'));
+  assert.equal(sim.world.getBlock([10, 64, 10], 'dm4'), 'minecraft:stone');
+  assert.equal(sim.world.getBlock([10, 64, 10]), 'minecraft:air');
+  assert.ok(run(sim, '/execute in dm4 run structure save s1 1 64 1 1 64 1 memory'));
+  assert.ok(run(sim, '/execute in nether run structure load s1 20 64 20'));
+  assert.equal(sim.world.getBlock([20, 64, 20], 'nether'), 'minecraft:gold_block');
+  assert.equal(sim.world.getBlock([20, 64, 20]), 'minecraft:air');
+});
+
+test('commands: summon puts the entity in the execution dimension, tp moves it there, `at` takes its dimension back', () => {
+  const sim = new Simulation(parse(''));
+  assert.ok(run(sim, '/execute in nether run summon pig 1 64 1 0 0 "n"'.replace(' 0 0 "n"', '')));
+  const pig = sim.world.entities[0];
+  assert.equal(pig.dim, 'nether');
+  assert.ok(run(sim, '/execute in dm9 run tp @e[type=pig] 2 70 2'));
+  assert.equal(pig.dim, 'dm9');
+  assert.ok(run(sim, '/execute as @e[type=pig] at @s run setblock ~ ~ ~ stone'));
+  assert.equal(sim.world.getBlock([2, 70, 2], 'dm9'), 'minecraft:stone', '`at` takes the entity\'s dimension');
+});
+
+test('selectors: distance and volume arguments and @p/@n stay in the execution dimension, the others look everywhere', () => {
+  const sim = new Simulation(parse(''));
+  run(sim, '/summon pig 1 64 1');
+  run(sim, '/execute in nether run summon pig 1 64 1');
+  run(sim, '/execute in dm3 run summon cow 1 64 1');
+  const count = (sel: string, at?: string) => {
+    sim.world.entities.forEach((e) => e.tags.delete('hit'));
+    run(sim, `/${at ?? ''}tag ${sel} add hit`.replace('/ ', '/'));
+    return sim.world.entities.filter((e) => e.tags.has('hit')).length;
+  };
+  assert.equal(count('@e'), 3, 'no spatial argument: all dimensions');
+  assert.equal(count('@e[type=pig]'), 2);
+  assert.equal(count('@e[r=5]'), 1, 'r: this dimension only');
+  assert.equal(count('@e[rm=0]'), 1, 'rm=0 is "everything in this dimension"');
+  assert.equal(count('@e[dx=2,dy=2,dz=2,x=0,y=63,z=0]'), 1);
+  assert.equal(count('@e[r=5]', 'execute in nether run '), 1);
+  assert.equal(sim.world.entities.find((e) => e.tags.has('hit'))!.dim, 'nether');
+  assert.equal(count('@e[c=2]'), 2, 'the count argument is not spatial');
+});
+
+test('execute in rejects unknown dimensions and says which exist', () => {
+  const sim = new Simulation(parse(''));
+  assert.equal(run(sim, '/execute in dm21 run say hi'), false);
+  assert.equal(run(sim, '/execute in dm2 run say hi'), false);
+  assert.ok(run(sim, '/execute in dm20 run say hi'));
+});

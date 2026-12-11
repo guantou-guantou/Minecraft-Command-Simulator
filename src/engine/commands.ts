@@ -9,7 +9,7 @@ import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { coordinateScale, DIMENSION_LIST_TEXT, parseDimension } from '../language/dimension.ts';
-import { CommandError, label, type Ctx, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, label, type Ctx, type Entity, type Env } from './types.ts';
 
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
@@ -68,7 +68,7 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
       const sel = need(i + 1, 'target');
       return branch(
         src, tokens, i + 2, ctx, env, resolveTargets(sel, ctx, env.world), `${sub} ${sel}`,
-        (e) => (sub === 'as' ? { ...ctx, executor: e } : { ...ctx, pos: [...e.pos], rot: [...e.rot], dim: 'overworld' }),
+        (e) => (sub === 'as' ? { ...ctx, executor: e } : { ...ctx, pos: [...e.pos], rot: [...e.rot], dim: e.dim }),
         sub === 'at' ? (e) => `at ${label(e)}: position ${fmt(e.pos)}, rotation ${fmt(e.rot)}` : undefined,
       );
     }
@@ -76,7 +76,7 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
       const name = need(i + 1, 'dimension');
       const dim = parseDimension(name);
       if (!dim) throw syntax(`execute in: dimension must be ${DIMENSION_LIST_TEXT}, got "${name}"`);
-      const k = coordinateScale(ctx.dim ?? 'overworld') / coordinateScale(dim);
+      const k = coordinateScale(ctxDim(ctx)) / coordinateScale(dim);
       const pos: Vec3 = [ctx.pos[0] * k, ctx.pos[1], ctx.pos[2] * k];
       trace(env, ctx, `execute in ${dim}: position ${fmt(ctx.pos)} becomes ${fmt(pos)} (x and z times ${k})`);
       return executeFrom(src, tokens, i + 2, { ...ctx, pos, dim }, env);
@@ -148,7 +148,7 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
         const wanted = readBlock(tokens, read.next);
         next = wanted.next;
         try {
-          const actual = env.world.getBlockData(p);
+          const actual = env.world.getBlockData(p, ctxDim(ctx));
           const m = matchBlock(actual, wanted.block);
           matched = m.ok;
           desc = `block ${fmt(p)} is ${fmtBlock(actual)}, expected ${fmtBlock(wanted.block)}${m.note}`;
@@ -169,9 +169,9 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
         const dst0 = floorVec(d.pos);
         try {
           matched = allCells(src3.min, src3.max).every((p) => {
-            const s = env.world.getBlockData(p);
+            const s = env.world.getBlockData(p, ctxDim(ctx));
             if (mode === 'masked' && s.id === AIR) return true;
-            return sameBlock(s, env.world.getBlockData(p.map((v, k) => v - src3.min[k] + dst0[k]) as Vec3));
+            return sameBlock(s, env.world.getBlockData(p.map((v, k) => v - src3.min[k] + dst0[k]) as Vec3, ctxDim(ctx)));
           });
           desc = `blocks ${fmt(src3.min)}..${fmt(src3.max)} vs ${fmt(dst0)} (${mode}) ${matched ? 'are identical' : 'differ'}`;
         } catch (e) {
@@ -316,12 +316,13 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
     if (checkBlocks) {
       const dp = to ? to.pos : pos!;
       const cell = dp.map(Math.floor) as Vec3;
-      const blocked = [cell, [cell[0], cell[1] + 1, cell[2]] as Vec3].some((c) => env.world.inRegion(c) && env.world.getBlock(c) !== AIR);
+      const blocked = [cell, [cell[0], cell[1] + 1, cell[2]] as Vec3].some((c) => env.world.inRegion(c) && env.world.getBlock(c, ctxDim(ctx)) !== AIR);
       if (blocked) {
         trace(env, ctx, `tp: ${label(v)} was not teleported, the destination is blocked`, 'failed');
         continue;
       }
     }
+    v.dim = ctxDim(ctx);
     if (to) {
       v.pos = [...to.pos];
       v.rot = [...to.rot];
@@ -347,13 +348,14 @@ export function setblock({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env:
   const { block, next } = readBlock(tokens, read.next);
   const mode = tokens[next]?.text ?? 'replace';
   if (!['replace', 'destroy', 'keep'].includes(mode)) throw syntax(`setblock: unknown mode "${mode}"`);
-  const old = env.world.getBlockData(p);
+  const dim = ctxDim(ctx);
+  const old = env.world.getBlockData(p, dim);
   if (sameBlock(old, block) || (mode === 'keep' && old.id !== AIR)) {
     trace(env, ctx, `setblock ${fmt(p)}: block unchanged (${fmtBlock(old)})`, 'failed');
     return 0;
   }
-  if (old.cb && mode === 'replace' && COMMAND_BLOCK_MODE[block.id]) env.world.setBlockData(p, { id: block.id, states: block.states, cb: old.cb });
-  else env.world.setBlock(p, block.id, block.states);
+  if (old.cb && mode === 'replace' && COMMAND_BLOCK_MODE[block.id]) env.world.setBlockData(p, { id: block.id, states: block.states, cb: old.cb }, dim);
+  else env.world.setBlock(p, block.id, block.states, dim);
   env.emit({ type: 'change', tick: env.tick, line: env.line, target: `block ${fmt(p)}`, what: `${fmtBlock(old)} -> ${fmtBlock(block)}` });
   return 1;
 }

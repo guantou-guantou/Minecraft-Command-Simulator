@@ -8,7 +8,7 @@ import type { Cmd } from './registry.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { parseJson, renderRawtext } from './rawtext.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, label, type BlockData, type Ctx, type Env } from './types.ts';
+import { CommandError, ctxDim, label, type BlockData, type Ctx, type Env } from './types.ts';
 import { AIR, fmtBlock } from './world.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
@@ -75,7 +75,7 @@ export function summon({ tokens, ctx, env }: Cmd): number {
     if (tokens[i]) name = unquote(tokens[i++].text);
   }
   if (tokens[i]) throw syntax(`summon: unexpected argument "${tokens[i].text}"`);
-  const e = env.world.addEntity(type, name, pos, rot, { born: env.tick });
+  const e = env.world.addEntity(type, name, pos, rot, { born: env.tick, dim: ctxDim(ctx) });
   env.emit({
     type: 'change', tick: env.tick, line: env.line, target: label(e),
     what: `summoned at ${fmt(pos)}, rotation ${fmt(rot)}${event ? ` (spawn event ${event} is not simulated)` : ''}`,
@@ -113,17 +113,18 @@ export function fill({ tokens, ctx, env }: Cmd): number {
   const { min, max, volume } = box(floorVec(a.pos), floorVec(b.pos));
   checkVolume(volume);
   checkBox(env, min, max);
+  const dim = ctxDim(ctx);
   let changed = 0;
   for (const p of cells(min, max)) {
     const edge = p.some((v, k) => v === min[k] || v === max[k]);
-    const old = env.world.getBlockData(p);
+    const old = env.world.getBlockData(p, dim);
     let next: BlockData | null = null;
     if (mode === 'outline') next = edge ? block : null;
     else if (mode === 'hollow') next = edge ? block : { id: AIR, states: {} };
     else if (mode === 'keep') next = old.id === AIR ? block : null;
     else next = !filter || matchBlock(old, filter).ok ? block : null;
     if (next && !sameBlock(old, next)) {
-      env.world.setBlock(p, next.id, next.states);
+      env.world.setBlock(p, next.id, next.states, dim);
       changed++;
     }
   }
@@ -166,15 +167,16 @@ export function clone({ tokens, ctx, env }: Cmd): number {
   checkBox(env, dstMin, dstMax);
   const overlap = src.min.every((v, k) => v <= dstMax[k] && dstMin[k] <= src.max[k]);
   if (overlap && mode !== 'force') throw failed('The source and destination regions overlap; use force mode to allow it');
+  const dim = ctxDim(ctx);
   const picked = cells(src.min, src.max)
-    .map((p) => ({ p, data: env.world.getBlockData(p) }))
+    .map((p) => ({ p, data: env.world.getBlockData(p, dim) }))
     .filter(({ data }) => (mask === 'masked' ? data.id !== AIR : mask === 'filtered' ? matchBlock(data, filter!).ok : true));
   for (const { p, data } of picked) {
-    env.world.setBlockData(p.map((v, k) => v - src.min[k] + dstMin[k]) as Vec3, data);
+    env.world.setBlockData(p.map((v, k) => v - src.min[k] + dstMin[k]) as Vec3, data, dim);
   }
   if (mode === 'move') {
     for (const { p } of picked) {
-      if (!p.every((v, k) => v >= dstMin[k] && v <= dstMax[k])) env.world.setBlock(p, AIR);
+      if (!p.every((v, k) => v >= dstMin[k] && v <= dstMax[k])) env.world.setBlock(p, AIR, {}, dim);
     }
   }
   if (!picked.length) {
@@ -199,7 +201,7 @@ export function testforblock({ tokens, ctx, env }: Cmd): number {
   const r = readCoords(tokens, 1, ctx);
   const p = floorVec(r.pos);
   const want = readBlock(tokens, r.next).block;
-  const actual = env.world.getBlockData(p);
+  const actual = env.world.getBlockData(p, ctxDim(ctx));
   const m = matchBlock(actual, want);
   trace(env, ctx, `testforblock ${fmt(p)}: ${fmtBlock(actual)}${m.ok ? ' matches' : ` does not match ${fmtBlock(want)}`}${m.note}`, m.ok ? null : 'failed');
   return m.ok ? 1 : 0;

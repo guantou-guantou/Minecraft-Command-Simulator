@@ -5,7 +5,7 @@ import { floorVec, fmt, readCoords, syntax, trace } from './args.ts';
 import { clearFrom, giveTo, isPlayer, keyFor, type SlotChange } from './inventory.ts';
 import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, label, type Ctx, type Env } from './types.ts';
+import { CommandError, ctxDim, label, type Ctx, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 const short = (i: Item | null) => (i ? fmtItem(i) : 'empty');
@@ -135,7 +135,7 @@ export function replaceitem({ src, tokens, ctx, env }: Cmd): number {
 
   if (blockPos) {
     if (slot !== 'slot.container') throw failed('blocks only have slot.container slots');
-    const block = env.world.getBlockData(blockPos);
+    const block = env.world.getBlockData(blockPos, ctxDim(ctx));
     const problem = containerProblem(block.id, index);
     if (problem) throw failed(problem);
     const key = slotKey(slot, index);
@@ -147,7 +147,7 @@ export function replaceitem({ src, tokens, ctx, env }: Cmd): number {
     const items = { ...block.items };
     if (clearSlot) delete items[key];
     else items[key] = item;
-    env.world.setBlockData(blockPos, { ...block, items });
+    env.world.setBlockData(blockPos, { ...block, items }, ctxDim(ctx));
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: `block ${fmt(blockPos)}`, what: `${key} ${short(old)} -> ${short(clearSlot ? null : item)}` });
     return 1;
   }

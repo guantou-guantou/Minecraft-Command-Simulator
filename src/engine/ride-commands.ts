@@ -39,7 +39,7 @@ function spawn(cmd: Cmd, typeText: string, at: Entity, event: string | undefined
   const type = normalizeId(typeText);
   if (type === 'minecraft:player') throw failed('A player cannot be summoned');
   if (type.startsWith('minecraft:') && !KNOWN_ENTITIES.has(type.slice(10))) throw failed(`Unknown entity type "${type.slice(10)}"`);
-  const e = env.world.addEntity(type, name === undefined ? null : unquote(name), at.pos, [...at.rot], { born: env.tick });
+  const e = env.world.addEntity(type, name === undefined ? null : unquote(name), at.pos, [...at.rot], { born: env.tick, dim: at.dim });
   change(env, e, `summoned at ${at.pos.join(', ')} by ride${event ? ` (spawn event ${event} is not simulated)` : ''}`);
   return e;
 }

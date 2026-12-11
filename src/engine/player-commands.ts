@@ -5,7 +5,7 @@ import { keyFor } from './inventory.ts';
 import { captureStructure, normalizeStructureName, placeStructure, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, label, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, label, type Entity, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 const isPlayer = (e: Entity) => e.type === 'minecraft:player';
@@ -248,7 +248,7 @@ export function structure(cmd: Cmd): number {
     else if (opt() !== undefined && opt() !== 'true' && opt() !== 'false') throw syntax(`structure save: saveMode must be disk or memory, got "${opt()}"`);
     if (opt() !== undefined) includeBlocks = bool(tokens[i++]?.text, 'includeBlocks');
     if (tokens[i]) throw syntax(`structure save: unexpected argument "${tokens[i].text}"`);
-    const tpl = captureStructure(world, from, to, includeEntities, includeBlocks);
+    const tpl = captureStructure(world, from, to, includeEntities, includeBlocks, ctxDim(ctx));
     (mode === 'memory' ? world.structures : env.library).set(name, tpl);
     (mode === 'memory' ? env.library : world.structures).delete(name);
     trace(env, ctx, `structure "${name}" saved (${mode}): ${tpl.size.join('x')} blocks, ${tpl.entities.length} entities`, 'executed');
@@ -284,7 +284,7 @@ export function structure(cmd: Cmd): number {
   if (tokens[i]) throw syntax(`structure load: unexpected argument "${tokens[i].text}"`);
   const tpl = world.structures.get(name) ?? env.library.get(name);
   if (!tpl) throw failed(`structure load: no structure named "${name}"`);
-  const r = placeStructure(world, tpl, at, o, env.line);
+  const r = placeStructure(world, tpl, at, o, env.line, ctxDim(ctx));
   trace(env, ctx, `structure "${name}" loaded at (${at.join(', ')}): ${r.blocks} blocks, ${r.entities} entities`, 'executed');
   if (animated || waterlogged) trace(env, ctx, 'structure load: animation and waterlogged options are accepted but have no effect', 'unimplemented');
   if (o.rotation || o.mirror !== 'none') trace(env, ctx, 'structure load: only facing_direction, cardinal_direction, direction, weirdo_direction and ground_sign_direction states are turned or mirrored', 'unimplemented');

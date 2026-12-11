@@ -2,7 +2,7 @@ import { normalizeId, splitTop, unquote } from '../language/parser.ts';
 import { FAMILIES, HITBOX } from './entity-data.ts';
 import { hasItemFilter } from './inventory.ts';
 import { inRange } from './range.ts';
-import { CommandError, label, type Ctx, type Entity } from './types.ts';
+import { CommandError, ctxDim, label, type Ctx, type Entity } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import type { World } from './world.ts';
 
@@ -97,6 +97,12 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
     get('z') ? coord(get('z')!.raw, ctx.pos[2], 'z') : ctx.pos[2],
   ];
   const filters: ((e: Entity) => boolean)[] = [];
+  // Bedrock: distance (r, rm) and the volume (dx, dy, dz) cannot select across dimensions, and neither can the
+  // nearest-first kinds (@p, @n), which sort by distance. Everything else looks at all dimensions (zh.minecraft.wiki, target selectors).
+  if (kind === 'p' || kind === 'n' || args.some((a) => ['r', 'rm', 'dx', 'dy', 'dz'].includes(a.k))) {
+    const here = ctxDim(ctx);
+    filters.push((e) => e.dim === here);
+  }
   let count: number | null = kind === 'p' || kind === 'n' || kind === 'r' ? 1 : null;
   let sortNearest = kind === 'p' || kind === 'n';
 

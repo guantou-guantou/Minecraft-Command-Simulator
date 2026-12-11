@@ -1,3 +1,4 @@
+import type { Dimension } from '../language/dimension.ts';
 import type { Vec3, BlockStates } from '../language/types.ts';
 import type { Inventory } from '../language/items.ts';
 import type { Nbt } from '../nbt/nbt.ts';
@@ -38,7 +39,7 @@ export const cellIndex = (size: Vec3, x: number, y: number, z: number) => (x * s
 export type Rotation = 0 | 1 | 2 | 3;
 export type Mirror = 'none' | 'x' | 'z' | 'xz';
 
-export function captureStructure(world: World, a: Vec3, b: Vec3, includeEntities: boolean, includeBlocks: boolean): StructureTemplate {
+export function captureStructure(world: World, a: Vec3, b: Vec3, includeEntities: boolean, includeBlocks: boolean, dim: Dimension = 'overworld'): StructureTemplate {
   const min = a.map((v, i) => Math.min(v, b[i])) as Vec3;
   const max = a.map((v, i) => Math.max(v, b[i])) as Vec3;
   if (!world.inRegion(min) || !world.inRegion(max)) throw new CommandError('failed', 'structure save: the area is outside the simulated region');
@@ -47,12 +48,12 @@ export function captureStructure(world: World, a: Vec3, b: Vec3, includeEntities
   for (let x = 0; x < size[0]; x++)
     for (let y = 0; y < size[1]; y++)
       for (let z = 0; z < size[2]; z++) {
-        blocks.push(includeBlocks ? structuredClone(world.getBlockData([min[0] + x, min[1] + y, min[2] + z])) : { id: AIR, states: {} });
+        blocks.push(includeBlocks ? structuredClone(world.getBlockData([min[0] + x, min[1] + y, min[2] + z], dim)) : { id: AIR, states: {} });
       }
   const entities: SavedEntity[] = [];
   if (includeEntities) {
     for (const e of world.entities) {
-      if (e.type === 'minecraft:player') continue;
+      if (e.type === 'minecraft:player' || e.dim !== dim) continue;
       if (e.pos.every((v, i) => v >= min[i] && v < max[i] + 1)) {
         entities.push({ type: e.type, name: e.name, pos: e.pos.map((v, i) => v - min[i]) as Vec3, rot: [...e.rot], tags: [...e.tags], items: structuredClone(e.items) });
       }
@@ -148,7 +149,7 @@ export function turnedSize(size: Vec3, rot: Rotation): Vec3 {
   return rot % 2 ? [size[2], size[1], size[0]] : [...size];
 }
 
-export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o: PlaceOptions, line = 0): PlaceResult {
+export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o: PlaceOptions, line = 0, dim: Dimension = 'overworld'): PlaceResult {
   const [sx, sy, sz] = tpl.size;
   const out = turnedSize(tpl.size, o.rotation);
   const far: Vec3 = [at[0] + out[0] - 1, at[1] + out[1] - 1, at[2] + out[2] - 1];
@@ -172,7 +173,7 @@ export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o
           if (cell.id === 'minecraft:structure_void') continue;
           cell.states = turnStates(cell.states, o.rotation, o.mirror);
           if (cell.cb && !cell.cb.line) cell.cb.line = line;
-          world.setBlockData([at[0] + nx, at[1] + y, at[2] + nz], cell);
+          world.setBlockData([at[0] + nx, at[1] + y, at[2] + nz], cell, dim);
           blocks++;
         }
   }
@@ -196,7 +197,7 @@ export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o
         [w, d] = [d, w];
         yaw += 90;
       }
-      const e = world.addEntity(se.type, se.name, [at[0] + px, at[1] + py, at[2] + pz], [wrapYaw(yaw), clampPitch(se.rot[1])], { tags: se.tags });
+      const e = world.addEntity(se.type, se.name, [at[0] + px, at[1] + py, at[2] + pz], [wrapYaw(yaw), clampPitch(se.rot[1])], { tags: se.tags, dim });
       e.items = structuredClone(se.items);
       entities++;
     }

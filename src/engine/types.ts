@@ -103,6 +103,9 @@ export interface Ctx {
   dim?: Dimension;
 }
 
+/** The dimension a command runs in: the one `execute in` set, else the executor's, else the overworld. */
+export const ctxDim = (ctx: Ctx): Dimension => ctx.dim ?? ctx.executor?.dim ?? 'overworld';
+
 export interface Env {
   world: import('./world.ts').World;
   /** Structures kept on disk (the project's structure library): they survive a reset. */
