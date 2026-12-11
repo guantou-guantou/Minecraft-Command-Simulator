@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PackData, type ClientEntity } from '../src/resources/pack.ts';
 import { parseGeometryFile } from '../src/resources/geometry.ts';
 import { parseAnimationFile } from '../src/resources/animation.ts';
-import { entityBatches, entityLayers, pickName, restVars } from '../src/render/entities.ts';
+import { entityBatches, entityLayers, mendDragon, pickName, restVars } from '../src/render/entities.ts';
 import { cargoOf } from '../src/render/entityExtras.ts';
 import { cubeUvs } from '../src/render/mesh.ts';
 import { batchBounds } from '../src/render/pick.ts';
@@ -114,10 +114,38 @@ test('what a minecart carries', () => {
   assert.equal(cargoOf('minecraft:minecart'), undefined);
 });
 
-test('.tga entity textures: cut-out transparency stays, a material mask in the alpha channel is drawn opaque', () => {
-  const img = (alphas: number[]) => ({ width: alphas.length, height: 1, data: new Uint8ClampedArray(alphas.flatMap((a) => [10, 20, 30, a])) });
-  assert.deepEqual([...entityTga(img([0, 255, 255, 255])).data].filter((_, i) => i % 4 === 3), [0, 255, 255, 255], 'wing tips of a phantom');
-  assert.deepEqual([...entityTga(img([0, 90, 90, 0])).data].filter((_, i) => i % 4 === 3), [255, 255, 255, 255], 'a blaze\'s emissive mask');
+test('.tga entity textures: black texels with alpha 0 are cut out, a coloured texel with a mask in its alpha is drawn', () => {
+  const px = (r: number, g: number, b: number, a: number) => [r, g, b, a];
+  const img = { width: 4, height: 1, data: new Uint8ClampedArray([...px(0, 0, 0, 0), ...px(120, 30, 200, 0), ...px(120, 30, 200, 6), ...px(10, 20, 30, 255)]) };
+  assert.deepEqual([...entityTga(img).data].filter((_, k) => k % 4 === 3), [0, 255, 255, 255], 'the wing corner goes, an enderman\'s eyes and a blaze\'s mask stay');
+});
+
+test('an elder guardian is elder: its render controller picks the elder texture by it', () => {
+  const p = new PackData();
+  p.geometries.set('geometry.thing', cubeGeo('geometry.thing'));
+  p.renderControllers.set('controller.g', { partVisibility: [], geometry: 'Geometry.default', textures: ['query.is_elder ? Texture.elder : Texture.default'], materials: ['Material.default'] });
+  const c = client({ id: 'minecraft:elder_guardian', textures: { default: 'textures/entity/guardian', elder: 'textures/entity/guardian_elder' }, renderControllers: ['controller.g'], renderRefs: [{ name: 'controller.g' }] });
+  assert.equal(entityLayers(p, c)[0].texture, 'textures/entity/guardian_elder');
+  assert.equal(entityLayers(p, { ...c, id: 'minecraft:guardian' })[0].texture, 'textures/entity/guardian');
+});
+
+test('the dragon: a neck and a tail made of the neck box, and a second wing that is the first one mirrored', () => {
+  const p = new PackData();
+  for (const [k, v] of parseGeometryFile({ 'minecraft:geometry': [{ description: { identifier: 'geometry.dragon', texture_width: 256, texture_height: 256 }, bones: [
+    { name: 'neck', pivot: [0, 24, 0], cubes: [{ origin: [-5, 19, -5], size: [10, 10, 10], uv: [192, 104] }] },
+    { name: 'wing', pivot: [-12, 19, 2], cubes: [{ origin: [-68, 15, -2], size: [56, 8, 8], uv: [112, 88] }] },
+    { name: 'wingtip', pivot: [-56, 24, 0], cubes: [{ origin: [-112, 22, -2], size: [56, 4, 4], uv: [112, 136] }] },
+    { name: 'wing1', pivot: [12, 19, 2], cubes: [{ origin: [-44, 15, -2], size: [56, 8, 8], uv: [112, 88] }] },
+    { name: 'wingtip1', pivot: [-56, 24, 0], cubes: [{ origin: [-112, 22, -2], size: [56, 4, 4], uv: [112, 136] }] },
+  ] }] })) p.geometries.set(k, v);
+  const g = mendDragon(p.geometries.get('geometry.dragon')!);
+  const names = g.bones.map((b) => b.name);
+  assert.ok(!names.includes('neck'));
+  assert.deepEqual(['neck1', 'neck5', 'tail1', 'tail12'].map((n) => names.includes(n)), [true, true, true, true]);
+  assert.equal(names.filter((n) => /^(neck|tail)\d+$/.test(n)).length, 17);
+  const wing1 = g.bones.find((b) => b.name === 'wing1')!;
+  assert.deepEqual([wing1.pivot[0], wing1.cubes[0].origin[0]], [12, 12], 'the second wing reaches out to the left, from x = 12 to 68');
+  assert.deepEqual(g.bones.find((b) => b.name === 'wingtip1')!.pivot, [56, 24, 0]);
 });
 
 test('a goat has its horns, a rabbit its own size', () => {

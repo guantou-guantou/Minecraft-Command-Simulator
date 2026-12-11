@@ -44,12 +44,12 @@ ent(type=hopper_minecart, pos=(30.5, 64, 18.5))
 ent(type=tnt_minecart, pos=(36.5, 64, 18.5))
 ent(type=tnt, pos=(42.5, 64, 18.5))
 
-# 第 5 行(z=24): 其他:agent、快乐恶魂、远古守卫者、经验球、闪电、守卫者、烈焰人、猫
+# 第 5 行(z=24): 其他:agent、快乐恶魂、远古守卫者、经验球、僵尸、守卫者、烈焰人、猫
 ent(type=agent, pos=(0.5, 64, 24.5))
 ent(type=happy_ghast, pos=(6.5, 64, 24.5))
 ent(type=elder_guardian, pos=(12.5, 64, 24.5))
 ent(type=xp_orb, pos=(18.5, 64, 24.5))
-ent(type=lightning_bolt, pos=(24.5, 64, 24.5))
+ent(type=zombie, pos=(24.5, 64, 24.5))
 ent(type=guardian, pos=(30.5, 64, 24.5))
 ent(type=blaze, pos=(36.5, 64, 24.5))
 ent(type=cat, pos=(42.5, 64, 24.5))

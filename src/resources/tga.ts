@@ -81,19 +81,14 @@ export function opaque(img: Rgba): Rgba {
 }
 
 /**
- * A .tga entity texture as it is drawn. Its alpha is either a material mask (glowing eyes, a cat's collar: soft values spread
- * over the used texels, so the image must be drawn opaque) or real cut-out transparency (a phantom's wing tips, the outer layer
- * of a drowned, a dragon's wings: almost only 0 and nearly 255). The two are told apart by how many texels have a soft alpha.
+ * A .tga entity texture as it is drawn. Its alpha channel is a mix: texels the model never shows (the corners of a phantom's wing
+ * tips, the holes of a dragon's wings, a drowned's outer layer) have alpha 0 AND black colour, those are cut out; alpha on a coloured
+ * texel is a material mask (glowing eyes, a cat's collar), which is not transparency, so those are drawn opaque.
  */
 export function entityTga(img: Rgba): Rgba {
-  let soft = 0;
-  let clear = 0;
-  for (let i = 3; i < img.data.length; i += 4) {
-    if (img.data[i] === 0) clear++;
-    else if (img.data[i] < 128) soft++;
-  }
-  const texels = img.data.length / 4;
-  return clear > 0 && soft <= texels * 0.01 ? img : opaque(img);
+  const data = new Uint8ClampedArray(img.data);
+  for (let i = 0; i < data.length; i += 4) data[i + 3] = data[i + 3] === 0 && data[i] + data[i + 1] + data[i + 2] <= 60 ? 0 : 255;
+  return { ...img, data };
 }
 
 /** The top-left `size` x `size` part of an image (the texture of a flowing liquid is drawn at twice the size). */
