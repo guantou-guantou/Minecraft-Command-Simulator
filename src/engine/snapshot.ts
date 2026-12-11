@@ -10,8 +10,8 @@ export interface WorldSnapshot {
   weather: string;
   difficulty: string;
   spawn: Vec3 | null;
-  entities: { id: number; type: string; name: string | null; pos: Vec3; rot: [number, number]; tags: string[]; health: number; maxHealth: number; gamemode: string; effects: Record<string, { amplifier: number; ticks: number | null }> }[];
-  blocks: { pos: Vec3; id: string; states: Record<string, unknown>; command?: string }[];
+  entities: { dim?: string; id: number; type: string; name: string | null; pos: Vec3; rot: [number, number]; tags: string[]; health: number; maxHealth: number; gamemode: string; effects: Record<string, { amplifier: number; ticks: number | null }> }[];
+  blocks: { dim?: string; pos: Vec3; id: string; states: Record<string, unknown>; command?: string }[];
   blocksTruncated: boolean;
   scores: Record<string, Record<string, number>>;
   gamerules: Record<string, unknown>;
@@ -24,14 +24,14 @@ export function snapshot(sim: Simulation, maxBlocks = 2000): WorldSnapshot {
   const w = sim.world;
   const blocks: WorldSnapshot['blocks'] = [];
   let truncated = false;
-  for (const [key, b] of w.blocks) {
+  for (const [dim, d] of w.dimensions) for (const [key, b] of d.blocks) {
     if (b.id === AIR) continue;
     if (blocks.length >= maxBlocks) {
       truncated = true;
       break;
     }
     const pos = key.split(',').map(Number) as Vec3;
-    blocks.push({ pos, id: b.id, states: { ...b.states }, ...(b.cb ? { command: b.cb.command } : {}) });
+    blocks.push({ ...(dim === 'overworld' ? {} : { dim }), pos, id: b.id, states: { ...b.states }, ...(b.cb ? { command: b.cb.command } : {}) });
   }
   blocks.sort((a, b) => a.pos[0] - b.pos[0] || a.pos[1] - b.pos[1] || a.pos[2] - b.pos[2]);
   const scores: WorldSnapshot['scores'] = {};
@@ -49,6 +49,7 @@ export function snapshot(sim: Simulation, maxBlocks = 2000): WorldSnapshot {
     difficulty: w.difficulty,
     spawn: w.spawn,
     entities: w.entities.map((e) => ({
+      ...(e.dim === 'overworld' ? {} : { dim: e.dim }),
       id: e.id,
       type: e.type,
       name: e.name,

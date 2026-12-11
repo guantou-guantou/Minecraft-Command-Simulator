@@ -1,3 +1,4 @@
+import type { Dimension } from '../language/dimension.ts';
 import { useState } from 'react';
 import { useT } from './I18n.tsx';
 import { fmtValue } from '../engine/molang.ts';
@@ -91,12 +92,13 @@ export function Inspector({ sim, sel }: { sim: Simulation; sel: Selection }) {
       </div>
     );
   }
-  const b = sim.world.blocks.get(sel.key);
+  const [dm, cell] = sel.key.includes('|') ? (sel.key.split('|') as [Dimension, string]) : (['overworld', sel.key] as [Dimension, string]);
+  const b = sim.world.dimension(dm).blocks.get(cell);
   if (!b) return <div className="muted">{t('insp.noBlock')}</div>;
   const size = CONTAINER_SIZE[b.id];
   return (
     <div>
-      <div className="insphead"><b>{b.id.replace('minecraft:', '')}</b> <span className="muted">({sel.key.split(',').join(', ')})</span></div>
+      <div className="insphead"><b>{b.id.replace('minecraft:', '')}</b> <span className="muted">({cell.split(',').join(', ')}{dm !== 'overworld' ? ` ${dm}` : ''})</span></div>
       {b.cb && (
         <div className="invsec">
           <div className="muted">{t('insp.commandBlock')}</div>

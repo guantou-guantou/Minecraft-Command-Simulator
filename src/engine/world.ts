@@ -51,6 +51,25 @@ export class World {
     return n;
   }
 
+  private views = new Map<Dimension, World>();
+  /**
+   * The world as one dimension shows it: `blocks` and `version` are that dimension's, `entities` only its entities.
+   * Read-only, for renderers that take a World (the same object every time, so caches keyed by world keep working).
+   */
+  viewOf(dim: Dimension): World {
+    let v = this.views.get(dim);
+    if (!v) {
+      v = Object.create(this) as World;
+      Object.defineProperties(v, {
+        blocks: { get: () => this.dimension(dim).blocks },
+        version: { get: () => this.dimension(dim).version },
+        entities: { get: () => this.entities.filter((e) => e.dim === dim) },
+      });
+      this.views.set(dim, v);
+    }
+    return v;
+  }
+
   dimension(dim: Dimension = 'overworld'): DimState {
     let d = this.dimensions.get(dim);
     if (!d) this.dimensions.set(dim, (d = new DimState()));

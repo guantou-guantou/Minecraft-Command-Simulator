@@ -11,7 +11,9 @@ import { batchBounds, pickBlockRay } from '../../render/pick.ts';
 import { frustumPlanes, rayBox, rayThrough, viewProjection } from '../../render/camera.ts';
 import { fmtBlock } from '../../engine/world.ts';
 import { textureCanvas } from './glTextures.ts';
-import { collectBlocks, linksOf } from './model.ts';
+import { cellsIn, collectBlocks, linksOf } from './model.ts';
+import type { Dimension } from '../../language/dimension.ts';
+import { DimensionPicker } from './DimensionPicker.tsx';
 import { chainBatches, numberBatches } from './scene3d.ts';
 import { entityBatches } from '../../render/entities.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
@@ -40,7 +42,8 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   const [orbit, setOrbit] = useState<Orbit | null>(saved ?? null);
   useEffect(() => void (orbit && ctx.panelState.set('scene', orbit)), [orbit, ctx.panelState]);
   const data = pack.data;
-  const world = ctx.sim.world;
+  const [dim, setDim] = useState<Dimension>(() => (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld');
+  const world = ctx.sim.world.viewOf(dim);
 
   const chunked = useRef(new ChunkedScene());
   const stats = data ? chunked.current.update(world, data, BLOCK_LIMIT) : null;
@@ -142,10 +145,10 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   const extra: Batches = new Map();
   if (sel) boxFrame(extra, sel.lo, sel.hi, SOLID_WHITE);
   if (marks) {
-    const cbs = collectBlocks(ctx.sim);
+    const cbs = collectBlocks(ctx.sim, dim);
     if (cbs.length) {
-      const overlay = chainBatches(cbs, { links: linksOf(cbs), ran: ctx.sim.ranLastTick(), selected: null, step: ctx.sim.lastStep?.pos?.join(',') ?? null, cubes: false });
-      numberBatches(cbs, new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])), cam, THA, width, H, overlay);
+      const overlay = chainBatches(cbs, { links: linksOf(cbs), ran: new Set(cellsIn(ctx.sim.ranLastTick(), dim)), selected: null, step: dim === 'overworld' ? ctx.sim.lastStep?.pos?.join(',') ?? null : null, cubes: false });
+      numberBatches(cbs, new Map(cellsIn(ctx.sim.ranOrderLastTick(), dim).map((k, i) => [k, i + 1])), cam, THA, width, H, overlay);
       for (const [k, v] of overlay) extra.set(k, v);
     }
   }
@@ -199,6 +202,7 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
     <div className="nx" ref={box}>
       <div className="nxrow">
         <button onClick={() => setOrbit(null)}>{t('ch.reset')}</button>
+        <DimensionPicker world={ctx.sim.world} value={dim} onChange={(d) => { ctx.panelState.set('dim', d); setDim(d); setPicked(null); }} />
         <label><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> {t('sc.marks')}</label>
         <span className="muted">{t('sc.hint')}</span>
       </div>

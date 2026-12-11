@@ -1,3 +1,4 @@
+import type { Dimension } from '../language/dimension.ts';
 import { DEFAULT_REGION, DIR_ID, type Chain, type Program, type Vec3 } from '../language/types.ts';
 import { extent3 } from './extent.ts';
 import { captureStructure, type SavedEntity, type StructureTemplate } from './structure.ts';
@@ -20,6 +21,8 @@ export interface SceneExport {
   /** Where the chains without a position of their own were placed. */
   placed: { chain: string; pos: Vec3 }[];
   skippedPlayers: number;
+  /** Dimensions that have declarations but are not part of this export. */
+  otherDimensions: Dimension[];
 }
 
 const cell = (p: Vec3) => p.map(Math.floor) as Vec3;
@@ -89,6 +92,16 @@ function placeVirtualChains(world: World, chains: Chain[]): { chain: string; pos
   return placed;
 }
 
+/** The declarations of one dimension, as a program of the overworld (the structure formats have no dimension), and the dimensions left out. */
+function inDimension(program: Program, dim: Dimension): { program: Program; others: Dimension[] } {
+  const at = (d?: Dimension) => (d ?? 'overworld') === dim;
+  const others = new Set<Dimension>();
+  const keep = <T extends { dm?: Dimension }>(list: T[]): T[] => list.filter((x) => (at(x.dm) || (others.add(x.dm ?? 'overworld'), false))).map((x) => ({ ...x, dm: undefined }));
+  const items = program.items.filter((it) => ('handle' in it.target ? true : at(it.target.dm))).map((it) => ('handle' in it.target ? it : { ...it, target: { pos: it.target.pos } }));
+  const prog: Program = { ...program, blocks: keep(program.blocks), fills: keep(program.fills), entities: keep(program.entities), chains: keep(program.chains), items };
+  return { program: prog, others: [...others] };
+}
+
 function prepare(program: Program, unlimited: boolean): { world: World; placed: { chain: string; pos: Vec3 }[] } {
   let prog = program;
   if (unlimited) {
@@ -114,7 +127,8 @@ function prepare(program: Program, unlimited: boolean): { world: World; placed: 
  * Builds the starting scene of the script (after Reset) as one structure: every block, command block chain,
  * container and entity inside the smallest box that holds them. Chains without a position are laid out in free places first.
  */
-export function exportScene(program: Program): SceneExport {
+export function exportScene(full: Program, dim: Dimension = 'overworld'): SceneExport {
+  const { program, others } = inDimension(full, dim);
   const { world, placed } = prepare(program, false);
   const box = contentBox(world);
   if (!box || (![...world.blocks.values()].some((b) => b.id !== AIR) && !world.entities.some((e) => e.type !== 'minecraft:player'))) throw new SceneExportError('There is nothing to export');
@@ -125,7 +139,7 @@ export function exportScene(program: Program): SceneExport {
   const size = tooBig(box);
   if (size) throw new SceneExportError(`The scene is ${size.join(' x ')} blocks; a structure can be at most ${MAX_STRUCTURE_SIDE} blocks along each side`);
   const template = captureStructure(world, box.min, box.max, true, true);
-  return { template, placed, skippedPlayers: world.entities.filter((e) => e.type === 'minecraft:player').length };
+  return { template, placed, skippedPlayers: world.entities.filter((e) => e.type === 'minecraft:player').length, otherDimensions: others };
 }
 
 export interface SceneBlocks {
@@ -137,10 +151,13 @@ export interface SceneBlocks {
   origin: Vec3;
   size: Vec3;
   placed: { chain: string; pos: Vec3 }[];
+  /** Dimensions that have declarations but are not part of this export. */
+  otherDimensions: Dimension[];
 }
 
 /** The blocks of the starting scene without any size limit, for formats that are built block by block (BDX). */
-export function exportSceneBlocks(program: Program): SceneBlocks {
+export function exportSceneBlocks(full: Program, dim: Dimension = 'overworld'): SceneBlocks {
+  const { program, others } = inDimension(full, dim);
   const { world, placed } = prepare(program, true);
   const entries = [...world.blocks].filter(([, b]) => b.id !== AIR).map(([k, b]) => ({ pos: k.split(',').map(Number) as Vec3, block: b }));
   const ents = world.entities.filter((e) => e.type !== 'minecraft:player');
@@ -153,5 +170,6 @@ export function exportSceneBlocks(program: Program): SceneBlocks {
     origin: min,
     size: max.map((v, i) => v - min[i] + 1) as Vec3,
     placed,
+    otherDimensions: others,
   };
 }

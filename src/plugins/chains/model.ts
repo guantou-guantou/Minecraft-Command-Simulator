@@ -1,3 +1,4 @@
+import type { Dimension } from '../../language/dimension.ts';
 import type { Dir, Vec3 } from '../../language/types.ts';
 import { DIRS, DIR_ID, DIR_VEC } from '../../language/types.ts';
 import { COMMAND_BLOCK_MODE } from '../../engine/world.ts';
@@ -24,16 +25,22 @@ export interface BlockInfo {
 export const HOME_VIEW: View = { yaw: 0.6, pitch: -0.5, zoom: 1 };
 
 export const keyOf = (p: Vec3) => p.join(',');
+
+/** The simulation's cell keys of one dimension as plain `x,y,z` keys (the other dimensions' keys carry a `dim|` prefix). */
+export function cellsIn(keys: Iterable<string>, dim: Dimension): string[] {
+  const prefix = dim === 'overworld' ? '' : `${dim}|`;
+  return [...keys].filter((k) => (prefix ? k.startsWith(prefix) : !k.includes('|'))).map((k) => k.slice(prefix.length));
+}
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** Every command block in the world, with the chain that declared it. */
-export function collectBlocks(sim: Simulation): BlockInfo[] {
+export function collectBlocks(sim: Simulation, dim: Dimension = 'overworld'): BlockInfo[] {
   const declared = new Map<string, { chain: string; index: number }>();
-  for (const c of sim.program.chains) c.nodes.forEach((n, index) => n.pos && declared.set(keyOf(n.pos), { chain: c.name, index }));
+  for (const c of sim.program.chains) if ((c.dm ?? 'overworld') === dim) c.nodes.forEach((n, index) => n.pos && declared.set(keyOf(n.pos), { chain: c.name, index }));
   const out: BlockInfo[] = [];
-  for (const [key, data] of sim.world.blocks) {
+  for (const [key, data] of sim.world.dimension(dim).blocks) {
     const mode = COMMAND_BLOCK_MODE[data.id];
     if (!mode) continue;
     const pos = key.split(',').map(Number) as Vec3;

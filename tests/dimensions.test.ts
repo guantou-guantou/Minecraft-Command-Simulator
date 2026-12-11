@@ -147,3 +147,51 @@ test('command blocks run in their own dimension (chain dm=, structure-loaded blo
   assert.equal(sim.world.getBlock([20, 65, 20]), 'minecraft:air');
   assert.equal(sim.world.blocks.size, 0);
 });
+
+import { cellsIn } from '../src/plugins/chains/model.ts';
+import { exportScene, exportSceneBlocks } from '../src/engine/scene-export.ts';
+import { snapshot } from '../src/engine/snapshot.ts';
+
+test('viewOf: a world as one dimension shows it, the same object each time', () => {
+  const w = new World(null);
+  w.setBlock([1, 64, 1], 'minecraft:stone');
+  w.setBlock([2, 64, 2], 'minecraft:dirt', {}, 'nether');
+  w.addEntity('minecraft:pig', null, [0, 64, 0]);
+  w.addEntity('minecraft:cow', null, [0, 64, 0], [0, 0], { dim: 'nether' });
+  const nether = w.viewOf('nether');
+  assert.equal(nether, w.viewOf('nether'));
+  assert.deepEqual([...nether.blocks.keys()], ['2,64,2']);
+  assert.deepEqual(nether.entities.map((e) => e.type), ['minecraft:cow']);
+  assert.deepEqual(w.viewOf('overworld').entities.map((e) => e.type), ['minecraft:pig']);
+  const v = nether.version;
+  w.setBlock([3, 64, 3], 'minecraft:dirt', {}, 'nether');
+  assert.equal(nether.version, v + 1);
+  w.setBlock([4, 64, 4], 'minecraft:dirt');
+  assert.equal(nether.version, v + 1, 'an overworld write does not change the nether version');
+});
+
+test('cellsIn: the run keys of one dimension as plain cell keys', () => {
+  const keys = ['1,64,1', 'nether|2,64,2', 'dm5|3,64,3'];
+  assert.deepEqual(cellsIn(keys, 'overworld'), ['1,64,1']);
+  assert.deepEqual(cellsIn(keys, 'nether'), ['2,64,2']);
+  assert.deepEqual(cellsIn(keys, 'dm5'), ['3,64,3']);
+});
+
+test('scene export takes one dimension and says which it left out', () => {
+  const prog = parse('block(type=stone, pos=(1, 64, 1))\nblock(type=gold_block, pos=(5, 64, 5), dm=nether)\n');
+  const a = exportScene(prog);
+  assert.deepEqual(a.otherDimensions, ['nether']);
+  assert.equal(a.template.blocks.filter((b) => b.id !== 'minecraft:air').length, 1);
+  assert.equal(a.template.blocks.find((b) => b.id !== 'minecraft:air')!.id, 'minecraft:stone');
+  const n = exportSceneBlocks(prog, 'nether');
+  assert.deepEqual(n.otherDimensions, ['overworld']);
+  assert.deepEqual(n.cells.map((c) => c.block.id), ['minecraft:gold_block']);
+  assert.deepEqual(n.origin, [5, 64, 5]);
+});
+
+test('snapshot lists the blocks and entities of every dimension, naming the dimension when it is not the overworld', () => {
+  const sim = new Simulation(parse('block(type=stone, pos=(1, 64, 1))\nblock(type=gold_block, pos=(5, 64, 5), dm=dm9)\np = ent(type=pig, pos=(0.5, 64, 0.5), dm=nether)\n'));
+  const s = snapshot(sim);
+  assert.deepEqual(s.blocks.map((b) => [b.dim ?? 'overworld', b.id]).sort(), [['dm9', 'minecraft:gold_block'], ['overworld', 'minecraft:stone']]);
+  assert.equal(s.entities[0].dim, 'nether');
+});

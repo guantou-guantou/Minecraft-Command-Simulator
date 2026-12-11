@@ -391,7 +391,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
                   {sim.world.entities.map((e) => (
                     <tr key={e.id} className={sel?.kind === 'entity' && sel.id === e.id ? 'selrow' : ''} onClick={() => setSel({ kind: 'entity', id: e.id })}>
                       <td>{e.handle && <b>{e.handle} </b>}{e.name ? <>"{e.name}" </> : null}<span className="muted">{e.type.replace('minecraft:', '')}</span></td>
-                      <td>{fmtPos(e.pos)}</td>
+                      <td>{fmtPos(e.pos)}{e.dim !== 'overworld' && <span className="muted"> {e.dim}</span>}</td>
                       <td>{fmtPos(e.rot)}</td>
                       <td>{[...e.tags].map((t) => <span className="tag" key={t}>{t}</span>)}</td>
                     </tr>
@@ -401,9 +401,9 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               <table>
                 <thead><tr><th>{t('world.position')}</th><th>{t('world.type')}</th></tr></thead>
                 <tbody>
-                  {[...sim.world.blocks].map(([k, v]) => (
+                  {[...sim.world.dimensions].flatMap(([dm, d]) => [...d.blocks].map(([cell, v]) => [dm === 'overworld' ? cell : `${dm}|${cell}`, v] as const)).map(([k, v]) => (
                     <tr key={k} className={sel?.kind === 'block' && sel.key === k ? 'selrow' : ''} onClick={() => setSel({ kind: 'block', key: k })}>
-                      <td className="nowrap">{k.split(',').join(', ')}</td>
+                      <td className="nowrap">{k.split('|').reverse().join(' ').split(',').join(', ')}</td>
                       <td title={v.cb?.command ? `/${v.cb.command}` : undefined}>
                         {fmtBlock(v).replace('minecraft:', '')}
                         {v.cb && v.cb.command && <span className="muted"> : /{v.cb.command.length > 30 ? `${v.cb.command.slice(0, 30)}…` : v.cb.command}</span>}

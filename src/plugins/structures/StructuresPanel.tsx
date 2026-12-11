@@ -1,3 +1,4 @@
+import type { Dimension } from '../../language/dimension.ts';
 import { useState } from 'react';
 import { extent } from '../../engine/extent.ts';
 import { bdxToCells, buildBdx, cellsToTemplate, parseBdx, templateCells, type BdxCell } from '../../bdx/bdx.ts';
@@ -92,17 +93,20 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     setPending(null);
   };
 
+  /** The dimension the Chains panel shows is the one that is exported (structure files have no dimension). */
+  const exportDim = () => (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+  const dimNote = (others: Dimension[]) => (exportDim() !== 'overworld' || others.length ? t('struct.sceneDim', { dim: exportDim(), others: others.join(', ') || '-' }) : '');
   const sceneCommands = () => ctx.program.chains.flatMap((c) => c.nodes.map((n) => n.command));
   const doScene = async () => {
     try {
       if (!(await guardFunctions(ctx.program, sceneCommands(), t))) return;
-      const r = exportScene(ctx.program);
+      const r = exportScene(ctx.program, exportDim());
       const path = await desktop?.exportStructure('scene.mcstructure', toBase64(exportMcstructure(r.template)));
       if (!path) return;
       if (addToLibrary) ctx.sim.library.set(libraryName(baseName(path)), r.template);
       const blocks = r.template.blocks.filter((b) => b.id !== AIR).length;
       const placed = r.placed.map((p) => t('struct.scenePlaced', { chain: p.chain, pos: p.pos.join(', ') })).join('; ');
-      setMsg([t('struct.sceneDone', { size: r.template.size.join('x'), blocks, entities: r.template.entities.length }), placed, base(r.template.origin)].filter(Boolean).join('. '));
+      setMsg([t('struct.sceneDone', { size: r.template.size.join('x'), blocks, entities: r.template.entities.length }), placed, dimNote(r.otherDimensions), base(r.template.origin)].filter(Boolean).join('. '));
       ctx.refresh();
     } catch (e) {
       if (!(e instanceof SceneExportError)) throw e;
@@ -130,8 +134,8 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
   const doSceneBdx = async () => {
     try {
       if (!(await guardFunctions(ctx.program, sceneCommands(), t))) return;
-      const r = exportSceneBlocks(ctx.program);
-      await saveBdx('scene.bdx', r.cells, r.entities, r.origin, r.placed.map((p) => t('struct.scenePlaced', { chain: p.chain, pos: p.pos.join(', ') })).join('; '));
+      const r = exportSceneBlocks(ctx.program, exportDim());
+      await saveBdx('scene.bdx', r.cells, r.entities, r.origin, [r.placed.map((p) => t('struct.scenePlaced', { chain: p.chain, pos: p.pos.join(', ') })).join('; '), dimNote(r.otherDimensions)].filter(Boolean).join('. '));
     } catch (e) {
       if (!(e instanceof SceneExportError)) throw e;
       setMsg(e.message);

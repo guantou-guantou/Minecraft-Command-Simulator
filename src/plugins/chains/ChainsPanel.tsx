@@ -1,9 +1,11 @@
+import type { Dimension } from '../../language/dimension.ts';
+import { DimensionPicker } from './DimensionPicker.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 import { AXIS_VIEWS, MAX_PITCH, fitAround, type AxisView, type View } from '../particles/project.ts';
-import { HOME_VIEW, PERSPECTIVE, canvasSize, collectBlocks, linksOf, type Perspective } from './model.ts';
+import { HOME_VIEW, PERSPECTIVE, canvasSize, cellsIn, collectBlocks, linksOf, type Perspective } from './model.ts';
 import { chainBatches, numberBatches, pickBlockAt } from './scene3d.ts';
 import { textureCanvas } from './glTextures.ts';
 import { GlView } from '../../render/gl.ts';
@@ -28,6 +30,7 @@ interface Saved {
   mode?: 'chains' | 'scene';
   /** Where the camera looks (panned); null means the middle of the shown blocks. */
   focus?: Vec3 | null;
+  dim?: Dimension;
 }
 
 /** The command blocks of the world as textured cubes you can turn: arrows, kinds, chains and what ran in the last tick. */
@@ -70,7 +73,10 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
     patch({ view: viewRef.current });
   };
 
-  const all = collectBlocks(ctx.sim);
+  const dim = s.dim ?? (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+  const all = collectBlocks(ctx.sim, dim);
+  const ranKeys = new Set(cellsIn(ctx.sim.ranLastTick(), dim));
+  const ranOrder = cellsIn(ctx.sim.ranOrderLastTick(), dim);
   const chains = [...new Set(all.map((b) => b.chain).filter((c): c is string => !!c))];
   const layers = [...new Set(all.map((b) => b.pos[1]))].sort((a, b) => a - b);
   const blocks = all.filter((b) => (!s.chain || b.chain === s.chain) && (s.layer === null || b.pos[1] === s.layer));
@@ -102,8 +108,8 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
   useEffect(() => {
     const v = glView.current;
     if (!v) return;
-    const order = s.numbers ? new Map(ctx.sim.ranOrderLastTick().map((k, i) => [k, i + 1])) : null;
-    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ctx.sim.ranLastTick() : null, selected: selected?.key ?? null, step: ctx.sim.lastStep?.pos?.join(',') ?? null });
+    const order = s.numbers ? new Map(ranOrder.map((k, i) => [k, i + 1])) : null;
+    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ranKeys : null, selected: selected?.key ?? null, step: ctx.sim.lastStep?.pos?.join(',') ?? null });
     if (order) numberBatches(blocks, order, orbit, tanHalf, W, H, batches);
     for (const b of batches.values()) {
       if (v.hasTexture(b.texture)) continue;
@@ -158,7 +164,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
   });
 
   const stat = selected && ctx.sim.profile.lines.get(selected.line);
-  const place = selected ? ctx.sim.ranOrderLastTick().indexOf(selected.key) : -1;
+  const place = selected ? ranOrder.indexOf(selected.key) : -1;
   const statText = selected && t('ch.stat', { runs: stat?.runs ?? 0, fail: stat?.fail ?? 0, order: place >= 0 ? t('ch.orderN', { n: place + 1 }) : t('ch.orderNone') });
 
   return (
@@ -168,6 +174,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
           <option value="">{t('ch.all')}</option>
           {chains.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
+        <DimensionPicker world={ctx.sim.world} value={dim} onChange={(d) => { ctx.panelState.set('dim', d); patch({ dim: d, chain: '', layer: null, selected: null, focus: null }); }} />
         <select value={s.layer ?? ''} onChange={(e) => patch({ layer: e.target.value === '' ? null : Number(e.target.value), selected: null })}>
           <option value="">{t('ch.layerAll')}</option>
           {layers.map((y) => <option key={y} value={y}>{t('ch.layer', { y })}</option>)}
