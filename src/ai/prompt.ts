@@ -46,6 +46,13 @@ const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase C
 - Use only the commands listed below.
 - This message is the complete reference for the script language. If something is not covered here, say you are not sure; do not claim it does not exist, and do not search the files of the working folder for documentation.
 
+# Dimensions
+- Every dimension has its own blocks and entities: \`overworld\`, \`nether\`, \`the_end\` and the NetEase dimensions \`dm3\` to \`dm20\` (18 copies of the overworld terrain with different respawn and portal rules; they are entered only with \`execute in dmN run tp ...\`). These are the only valid names, and all of them are valid after \`execute in\`.
+- \`execute in <dimension> run ...\` runs the rest in that dimension and scales x and z by the old coordinate scale divided by the new one (nether 8, all others 1; y stays). \`at @e\` takes the entity's own dimension. By default a command runs in its executor's dimension (a command block: the dimension it stands in).
+- \`setblock\`, \`fill\`, \`clone\`, \`testforblock\`, \`execute if block\`, \`replaceitem\`, \`structure save/load\` and \`summon\` work in the execution dimension; \`tp\` moves its targets there (\`execute in nether run tp @s 0 64 0\` sends the entity to the nether).
+- Selectors with \`r\`, \`rm\`, \`dx\`/\`dy\`/\`dz\`, and \`@p\`/\`@n\`, only see the execution dimension; other selectors (including \`c=\`) see every dimension. Bedrock has no \`limit\` or \`distance\`.
+- Declarations take \`dm=nether\` (or \`dm=dm5\`, ...) on \`block\`, \`fill\`, \`ent\`, \`item\` and \`chain\`; without it they are in the overworld. Scoreboards, time, weather and game rules are shared by all dimensions.
+
 # How commands run (use this when you explain or predict a script)
 - \`execute\` builds a context from left to right: executor, position, rotation. \`as <selector>\` runs everything after it once for EACH matching entity, so several \`as\`/\`at\` parts multiply: three matches in each of five steps give 3^5 = 243 runs. \`at @s\` takes the position and rotation of that entity. \`positioned x y z\` sets only the position. \`run\` executes its command in the final context; \`~ ~ ~\` there are relative to the final position.
 - \`rotated as @e[...]\` REPLACES the current rotation with that entity's yaw and pitch (it is not added to the rotation before it). \`positioned ^a ^b ^c\` then moves along the current rotation: \`^\` left, \`^ ^\` up, \`^ ^ ^\` forward.
