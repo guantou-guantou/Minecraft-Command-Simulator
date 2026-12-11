@@ -70,7 +70,7 @@ test('selectors: kinds, parameters and their values', () => {
 });
 
 test('declarations: keys, used keys removed, values by key', () => {
-  assert.deepEqual(at('ent(|').labels.sort(), ['name=', 'pos=', 'rot=', 'selected=', 'tags=', 'type=']);
+  assert.deepEqual(at('ent(|').labels.sort(), ['dm=', 'name=', 'pos=', 'rot=', 'selected=', 'tags=', 'type=']);
   assert.ok(!at('ent(type=fox, |').labels.includes('type='));
   assert.ok(!at('ent(position=(0,0,0), |').labels.includes('pos='));
   assert.ok(at('ent(type=armor|').labels.includes('armor_stand'));

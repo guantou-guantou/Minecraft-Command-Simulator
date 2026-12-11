@@ -1,3 +1,4 @@
+import { DIMENSIONS } from './dimension.ts';
 import { GAMERULE_DEFAULTS } from '../engine/gamerules.ts';
 import { shortStructureName } from '../engine/structure.ts';
 import { INPUT_PERMISSIONS, ENCHANTS } from '../engine/player-commands.ts';
@@ -76,13 +77,13 @@ export function sceneFrom(text: string, program: Program, structures: string[] =
 }
 
 export const KEYS: Record<string, string[]> = {
-  ent: ['type', 'pos', 'name', 'rot', 'tags', 'selected'],
-  block: ['type', 'pos', 'states', 'nbt'],
-  item: ['target', 'slot', 'index', 'type', 'count', 'data', 'comp'],
+  ent: ['type', 'pos', 'name', 'rot', 'tags', 'selected', 'dm'],
+  block: ['type', 'pos', 'states', 'nbt', 'dm'],
+  item: ['target', 'slot', 'index', 'type', 'count', 'data', 'comp', 'dm'],
   region: ['from', 'to'],
-  fill: ['type', 'from', 'to', 'states'],
+  fill: ['type', 'from', 'to', 'states', 'dm'],
   cb: ['mode', 'conditional', 'power', 'delay', 'first_tick', 'facing'],
-  chain: ['pos', 'facing', 'rot'],
+  chain: ['pos', 'facing', 'rot', 'dm'],
   world: ['time', 'weather', 'difficulty', 'spawn', 'seed'],
 };
 const CANON: Record<string, string> = { position: 'pos', rotation: 'rot', components: 'comp' };
@@ -250,6 +251,7 @@ function declCandidates(head: string, partialOffset: number, scene: Scene, curso
     conditional: ['true', 'false'].map((v) => c(v, 'keyword')),
     power: ['needs_redstone', 'always_on'].map((v) => c(v, 'keyword')),
     facing: DIRS.map((v) => c(v, 'keyword')),
+    dm: DIMENSIONS.map((v) => c(v, 'keyword', 'dimension')),
     time: ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'].map((v) => c(v, 'keyword')),
     weather: ['clear', 'rain', 'thunder'].map((v) => c(v, 'keyword')),
     difficulty: ['peaceful', 'easy', 'normal', 'hard'].map((v) => c(v, 'keyword')),

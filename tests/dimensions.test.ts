@@ -195,3 +195,15 @@ test('snapshot lists the blocks and entities of every dimension, naming the dime
   assert.deepEqual(s.blocks.map((b) => [b.dim ?? 'overworld', b.id]).sort(), [['dm9', 'minecraft:gold_block'], ['overworld', 'minecraft:stone']]);
   assert.equal(s.entities[0].dim, 'nether');
 });
+
+
+import { complete, sceneFrom } from '../src/language/complete.ts';
+
+test('completion offers dm= and the dimension names', () => {
+  const at = (text: string) => complete(text, text.length, sceneFrom(text, parse(text))).items.map((i) => i.label);
+  assert.ok(at('block(type=stone, pos=(0, 0, 0), ').includes('dm='));
+  assert.ok(at('chain a(position=(0, 64, 0), ').includes('dm='));
+  assert.ok(at('block(type=stone, pos=(0, 0, 0), dm=ne').includes('nether'));
+  assert.ok(at('block(type=stone, pos=(0, 0, 0), dm=dm2').includes('dm20'));
+  assert.ok(at('block(type=stone, pos=(0, 0, 0), dm=the').includes('the_end'));
+});
