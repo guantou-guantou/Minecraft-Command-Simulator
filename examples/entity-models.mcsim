@@ -1,0 +1,58 @@
+# 生物模型渲染检查:把用到的生物按网格摆好,打开资源包后在"视图"面板的"场景"页签里一次看完。
+# 每一行的内容见各行上面的注释,从左(x 小)到右(x 大)按顺序排。末影龙很大,单独放在最后一行。
+world(time=noon, weather=clear)
+region(from=(-8, 60, -8), to=(60, 80, 60))
+fill(type=stone, from=(-6, 63, -4), to=(54, 63, 46))
+
+# 第 1 行(z=0): 史莱姆、旋风人、沼骸、苦力怕、溺尸、流浪者、凋灵骷髅、末影人
+ent(type=slime, pos=(0.5, 64, 0.5))
+ent(type=breeze, pos=(6.5, 64, 0.5))
+ent(type=bogged, pos=(12.5, 64, 0.5))
+ent(type=creeper, pos=(18.5, 64, 0.5))
+ent(type=drowned, pos=(24.5, 64, 0.5))
+ent(type=stray, pos=(30.5, 64, 0.5))
+ent(type=wither_skeleton, pos=(36.5, 64, 0.5))
+ent(type=enderman, pos=(42.5, 64, 0.5))
+
+# 第 2 行(z=6): 动物:北极熊、羊、山羊、兔子、雪傀儡、骷髅马、幻翼、女巫
+ent(type=polar_bear, pos=(0.5, 64, 6.5))
+ent(type=sheep, pos=(6.5, 64, 6.5))
+ent(type=goat, pos=(12.5, 64, 6.5))
+ent(type=rabbit, pos=(18.5, 64, 6.5))
+ent(type=snow_golem, pos=(24.5, 64, 6.5))
+ent(type=skeleton_horse, pos=(30.5, 64, 6.5))
+ent(type=phantom, pos=(36.5, 64, 6.5))
+ent(type=witch, pos=(42.5, 64, 6.5))
+
+# 第 3 行(z=12): 投射物:箭、风弹、火球、小火球、末影龙火球、烟花火箭、鱼钩、唤魔者尖牙
+ent(type=arrow, pos=(0.5, 64, 12.5))
+ent(type=wind_charge_projectile, pos=(6.5, 64, 12.5))
+ent(type=fireball, pos=(12.5, 64, 12.5))
+ent(type=small_fireball, pos=(18.5, 64, 12.5))
+ent(type=dragon_fireball, pos=(24.5, 64, 12.5))
+ent(type=fireworks_rocket, pos=(30.5, 64, 12.5))
+ent(type=fishing_hook, pos=(36.5, 64, 12.5))
+ent(type=evocation_fang, pos=(42.5, 64, 12.5))
+
+# 第 4 行(z=18): 载具和方块:船、箱子船、矿车、箱子矿车、命令方块矿车、漏斗矿车、TNT矿车、TNT
+ent(type=boat, pos=(0.5, 64, 18.5))
+ent(type=chest_boat, pos=(6.5, 64, 18.5))
+ent(type=minecart, pos=(12.5, 64, 18.5))
+ent(type=chest_minecart, pos=(18.5, 64, 18.5))
+ent(type=command_block_minecart, pos=(24.5, 64, 18.5))
+ent(type=hopper_minecart, pos=(30.5, 64, 18.5))
+ent(type=tnt_minecart, pos=(36.5, 64, 18.5))
+ent(type=tnt, pos=(42.5, 64, 18.5))
+
+# 第 5 行(z=24): 其他:agent、快乐恶魂、远古守卫者、经验球、闪电、守卫者、烈焰人、猫
+ent(type=agent, pos=(0.5, 64, 24.5))
+ent(type=happy_ghast, pos=(6.5, 64, 24.5))
+ent(type=elder_guardian, pos=(12.5, 64, 24.5))
+ent(type=xp_orb, pos=(18.5, 64, 24.5))
+ent(type=lightning_bolt, pos=(24.5, 64, 24.5))
+ent(type=guardian, pos=(30.5, 64, 24.5))
+ent(type=blaze, pos=(36.5, 64, 24.5))
+ent(type=cat, pos=(42.5, 64, 24.5))
+
+# 最后一行(z=38): 末影龙
+ent(type=ender_dragon, pos=(12.5, 64, 38.5))
