@@ -47,7 +47,9 @@
 - `MC Command Simulator x.y.z.exe`：便携版，无需安装
 - zip：解压后直接运行，不用每次启动都解压到临时文件夹
 
-目前只提供 Windows 版本。
+**桌面版**目前只提供 Windows 版本。
+
+**安卓版**由朋友另外构建,发布在同一个 Releases 页面里,标签以 `Android-v` 开头(`Android-v0.5.1` 的 `MC-Command-Simulator-0.5.1-android.apk`,以及更早的 `Android-v0.4.0`),用法见 [docs/android/README.md](docs/android/README.md)。它不是本仓库的构建流程产出的,版本停在桌面版 0.5.x:没有场景视图和资源包预览、导入到游戏、多维度这些后来的功能。
 
 ## VS Code 扩展
 
@@ -112,9 +114,10 @@ code --install-extension mcsim-vscode-x.y.z.vsix
 
 ## 系统要求
 
-- **Windows 10 及以上**(64 位)。不支持 Windows 7、8、8.1:桌面外壳使用的 Electron 版本已不再支持这些系统,在上面无法启动。
+- **桌面版:Windows 10 及以上**(64 位)。不支持 Windows 7、8、8.1:桌面外壳使用的 Electron 版本已不再支持这些系统,在上面无法启动。
 - 安装包没有代码签名,首次运行时 Windows SmartScreen 可能会提示"未知发布者",选择"更多信息 → 仍要运行"即可。
 - 运行时大约占用 400 MB 内存(4 个进程);可用内存太小的电脑可能启动失败。
+- **安卓版:Android 7.0 及以上**(见 [docs/android/README.md](docs/android/README.md))。
 
 ## 打不开怎么办
 
