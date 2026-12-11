@@ -171,15 +171,15 @@ export function buildWorld(program: Program): World {
     if (w.spawn) world.spawn = [...w.spawn];
     if (w.seed !== undefined) world.setSeed(w.seed);
   }
-  const put = (p: Vec3, data: BlockData) => {
-    if (world.inRegion(p)) world.setBlockData(p, data);
+  const put = (p: Vec3, data: BlockData, dim?: Dimension) => {
+    if (world.inRegion(p)) world.setBlockData(p, data, dim);
   };
   for (const f of program.fills) {
     const lo = f.from.map((v, i) => Math.max(v, world.region.min[i])) as Vec3;
     const hi = f.to.map((v, i) => Math.min(v, world.region.max[i])) as Vec3;
-    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) world.setBlockData([x, y, z], { id: f.type, states: f.states });
+    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) world.setBlockData([x, y, z], { id: f.type, states: f.states }, f.dm);
   }
-  for (const b of program.blocks) put(b.position, { id: b.type, states: b.states, ...(b.entityNbt ? { entityNbt: b.entityNbt } : {}) });
+  for (const b of program.blocks) put(b.position, { id: b.type, states: b.states, ...(b.entityNbt ? { entityNbt: b.entityNbt } : {}) }, b.dm);
   for (const c of program.chains) {
     for (const n of c.nodes) {
       if (!n.pos) continue;
@@ -187,19 +187,19 @@ export function buildWorld(program: Program): World {
         id: COMMAND_BLOCK_ID[n.cb.mode],
         states: { facing_direction: DIR_ID[n.facing], conditional_bit: n.cb.conditional },
         cb: { command: n.command, delay: n.cb.delay, power: n.cb.power, line: n.line, rotation: [...c.rotation], ...(n.cb.firstTick !== undefined ? { firstTick: n.cb.firstTick } : {}) },
-      });
+      }, c.dm);
     }
   }
   for (const e of program.entities) {
-    world.addEntity(e.type, e.name, e.position, [wrapYaw(e.rotation[0]), clampPitch(e.rotation[1])], { handle: e.handle, tags: e.tags, selected: e.selected });
+    world.addEntity(e.type, e.name, e.position, [wrapYaw(e.rotation[0]), clampPitch(e.rotation[1])], { handle: e.handle, tags: e.tags, selected: e.selected, ...(e.dm ? { dim: e.dm } : {}) });
   }
   for (const it of program.items) {
     if ('handle' in it.target) {
       const ent = world.entityByHandle(it.target.handle);
       if (ent) ent.items[entitySlotKey(ent.type === 'minecraft:player', ent.selected, it.slot, it.index)] = structuredClone(it.item);
     } else if (world.inRegion(it.target.pos)) {
-      const b = world.getBlockData(it.target.pos);
-      if (b.id !== AIR) world.setBlockData(it.target.pos, { ...b, items: { ...b.items, [slotKey(it.slot, it.index)]: structuredClone(it.item) } });
+      const b = world.getBlockData(it.target.pos, it.target.dm);
+      if (b.id !== AIR) world.setBlockData(it.target.pos, { ...b, items: { ...b.items, [slotKey(it.slot, it.index)]: structuredClone(it.item) } }, it.target.dm);
     }
   }
   return world;

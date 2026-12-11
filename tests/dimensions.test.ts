@@ -101,3 +101,32 @@ test('execute in rejects unknown dimensions and says which exist', () => {
   assert.equal(run(sim, '/execute in dm2 run say hi'), false);
   assert.ok(run(sim, '/execute in dm20 run say hi'));
 });
+
+test('language: dm= puts blocks, fills, entities, items and chains in a dimension', () => {
+  const src = [
+    'block(type=gold_block, pos=(1, 64, 1), dm=nether)',
+    'fill(type=stone, from=(5, 64, 5), to=(6, 64, 5), dm=dm7)',
+    'p = ent(type=pig, pos=(0.5, 64, 0.5), dm=the_end)',
+    'block(type=chest, pos=(8, 64, 8), dm=dm3)',
+    'item(target=(8, 64, 8), slot=slot.container, index=0, type=apple, dm=dm3)',
+    'chain n(position=(20, 64, 20), dm=nether):',
+    '    cb(mode=imp, power=always_on)',
+    '    /say hi',
+    '',
+  ].join('\n');
+  const prog = parse(src);
+  assert.deepEqual(prog.diagnostics ?? [], []);
+  const sim = new Simulation(prog);
+  assert.equal(sim.world.getBlock([1, 64, 1], 'nether'), 'minecraft:gold_block');
+  assert.equal(sim.world.getBlock([1, 64, 1]), 'minecraft:air');
+  assert.equal(sim.world.getBlock([6, 64, 5], 'dm7'), 'minecraft:stone');
+  assert.equal(sim.world.entityByHandle('p')!.dim, 'the_end');
+  assert.equal(sim.world.getBlockData([8, 64, 8], 'dm3').items?.['slot.container:0']?.id, 'minecraft:apple');
+  assert.equal(sim.world.getBlock([20, 64, 20], 'nether'), 'minecraft:command_block');
+  assert.equal(sim.world.getBlock([20, 64, 20]), 'minecraft:air');
+});
+
+test('language: a wrong dm= is an error that names the dimensions', () => {
+  const prog = parse('block(type=stone, pos=(1, 64, 1), dm=moon)\n');
+  assert.match(JSON.stringify(prog.diagnostics ?? []), /dm must be overworld, nether, the_end or dm3 to dm20/);
+});

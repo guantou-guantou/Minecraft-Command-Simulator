@@ -1,3 +1,4 @@
+import { DIMENSION_LIST_TEXT, parseDimension, type Dimension } from './dimension.ts';
 import {
   DEFAULT_REGION,
   DIRS,
@@ -12,7 +13,8 @@ import {
   type Program,
   type WorldDecl,
   type Vec3,
-} from './types.ts';
+} from './types.ts';
+
 import { parseSnbt } from '../nbt/snbt.ts';
 import { logicalLines, stripComment } from './lines.ts';
 import { extractFunctions } from './functions.ts';
@@ -195,6 +197,14 @@ function required(args: Record<string, string>, key: string, what: string): stri
   return args[key];
 }
 
+/** `dm=nether`, `dm=dm5`: the dimension of a declaration (undefined = the overworld). */
+function readDm(args: Record<string, string>, what: string): Dimension | undefined {
+  if (args.dm === undefined) return undefined;
+  const dim = parseDimension(args.dm.trim());
+  if (!dim) throw new Error(`${what}: dm must be ${DIMENSION_LIST_TEXT}, got "${args.dm}"`);
+  return dim === 'overworld' ? undefined : dim;
+}
+
 function checkKeys(args: Record<string, string>, allowed: string[], what: string): void {
   for (const k of Object.keys(args)) {
     if (!allowed.includes(k)) throw new Error(`${what}: unknown argument "${k}"`);
@@ -323,14 +333,16 @@ export function parse(input: string): Program {
 
   const declareEntity = (line: number, argText: string, handle: string | null) => {
     const args = parseArgs(argText);
-    checkKeys(args, ['type', 'position', 'name', 'rotation', 'tags', 'selected'], 'ent');
+    checkKeys(args, ['type', 'position', 'name', 'rotation', 'tags', 'selected', 'dm'], 'ent');
     if (handle) claim(handle);
     const type = normalizeId(required(args, 'type', 'ent'));
     const selected = args.selected !== undefined ? intArg(args.selected, 'ent: selected') : 0;
     if (selected < 0 || selected > 8) throw new Error('ent: selected must be a hotbar slot from 0 to 8');
     if (args.selected !== undefined && type !== 'minecraft:player') throw new Error('ent: selected only applies to players');
+    const entityDm = readDm(args, 'ent');
     prog.entities.push({
       line,
+      ...(entityDm ? { dm: entityDm } : {}),
       handle,
       type,
       position: resolveEntityPos(required(args, 'position', 'ent'), scope),
@@ -418,9 +430,11 @@ export function parse(input: string): Program {
         let position: Vec3 | null = header[2] ? resolveVec(header[2], scope) : null;
         let facing: Dir = 'east';
         let rotation: Rot = [0, 0];
+        let chainDm: Dimension | undefined;
         if (header[3] !== undefined) {
           const args = parseArgs(header[3]);
-          checkKeys(args, ['position', 'facing', 'rotation'], 'chain');
+          checkKeys(args, ['position', 'facing', 'rotation', 'dm'], 'chain');
+          chainDm = readDm(args, 'chain');
           if (args.position) position = resolveVec(args.position, scope);
           if (args.facing) {
             if (!args.position) throw new Error('chain: facing requires position=...');
@@ -429,7 +443,7 @@ export function parse(input: string): Program {
           if (args.rotation) rotation = resolveRot(args.rotation, scope);
         }
         current = {
-          name, line, position: position ? (position.map(Math.floor) as Vec3) : [0, 0, 0],
+          name, line, ...(chainDm ? { dm: chainDm } : {}), position: position ? (position.map(Math.floor) as Vec3) : [0, 0, 0],
           positioned: !!position, facing, rotation, nodes: [],
         };
         prog.chains.push(current);
@@ -472,11 +486,13 @@ export function parse(input: string): Program {
             declareEntity(line, call[2], null);
             return;
           case 'block': {
-            checkKeys(args, ['type', 'position', 'states', 'nbt'], 'block');
+            checkKeys(args, ['type', 'position', 'states', 'nbt', 'dm'], 'block');
             const entityNbt = args.nbt !== undefined ? parseSnbt(args.nbt) : undefined;
             if (entityNbt && entityNbt.t !== 'compound') throw new Error('block: nbt must be a compound like {id:\"Sign\"}');
+            const blockDm = readDm(args, 'block');
             prog.blocks.push({
               line,
+              ...(blockDm ? { dm: blockDm } : {}),
               type: normalizeId(required(args, 'type', 'block')),
               position: resolveVec(required(args, 'position', 'block'), scope).map(Math.floor) as Vec3,
               states: args.states ? parseStates(args.states) : {},
@@ -485,11 +501,13 @@ export function parse(input: string): Program {
             return;
           }
           case 'fill': {
-            checkKeys(args, ['type', 'from', 'to', 'states'], 'fill');
+            checkKeys(args, ['type', 'from', 'to', 'states', 'dm'], 'fill');
             const a = resolveVec(required(args, 'from', 'fill'), scope).map(Math.floor) as Vec3;
             const b = resolveVec(required(args, 'to', 'fill'), scope).map(Math.floor) as Vec3;
+            const fillDm = readDm(args, 'fill');
             prog.fills.push({
               line,
+              ...(fillDm ? { dm: fillDm } : {}),
               type: normalizeId(required(args, 'type', 'fill')),
               from: a.map((v, i) => Math.min(v, b[i])) as Vec3,
               to: a.map((v, i) => Math.max(v, b[i])) as Vec3,
@@ -498,7 +516,7 @@ export function parse(input: string): Program {
             return;
           }
           case 'item': {
-            checkKeys(args, ['target', 'slot', 'index', 'type', 'count', 'data', 'components'], 'item');
+            checkKeys(args, ['target', 'slot', 'index', 'type', 'count', 'data', 'components', 'dm'], 'item');
             const tgt = required(args, 'target', 'item').trim();
             const slot = required(args, 'slot', 'item');
             const index = args.index !== undefined ? intArg(args.index, 'item: index') : 0;
@@ -520,7 +538,7 @@ export function parse(input: string): Program {
               }
             }
             const ent = handles.has(tgt) ? prog.entities.find((e) => e.handle === tgt) : undefined;
-            let target: { handle: string } | { pos: Vec3 };
+            let target: { handle: string } | { pos: Vec3; dm?: Dimension };
             let dup: string;
             if (ent) {
               const isPlayer = ent.type === 'minecraft:player';
@@ -536,8 +554,9 @@ export function parse(input: string): Program {
                 throw new Error(`item: unknown target "${tgt}" (expected an entity handle or a block position)`);
               }
               if (slot !== 'slot.container') throw new Error('item: blocks only have slot.container slots');
-              dup = `b:${pos.join(',')}/${slotKey(slot, index)}`;
-              target = { pos };
+              const itemDm = readDm(args, 'item');
+              dup = `b:${itemDm ?? ''}:${pos.join(',')}/${slotKey(slot, index)}`;
+              target = { pos, ...(itemDm ? { dm: itemDm } : {}) };
             }
             const prev = itemSlots.get(dup);
             if (prev !== undefined) throw new Error(`item: that slot was already filled on line ${prev}`);

@@ -1,3 +1,4 @@
+import type { Dimension } from './dimension.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 import type { Item } from './items.ts';
 
@@ -26,6 +27,8 @@ export type BlockStates = Record<string, string | number | boolean>;
 
 export interface EntityDecl {
   line: number;
+  /** `dm=nether`, `dm=dm5`, ...: the dimension; the overworld when absent. */
+  dm?: Dimension;
   handle: string | null;
   type: string;
   name: string | null;
@@ -37,6 +40,7 @@ export interface EntityDecl {
 
 export interface BlockDecl {
   line: number;
+  dm?: Dimension;
   type: string;
   position: Vec3;
   states: BlockStates;
@@ -47,6 +51,7 @@ export interface BlockDecl {
 /** `fill(type=..., from=..., to=...)`: a whole box of one block. */
 export interface FillDecl {
   line: number;
+  dm?: Dimension;
   type: string;
   /** Lowest and highest corner, whole numbers. */
   from: Vec3;
@@ -56,7 +61,7 @@ export interface FillDecl {
 
 export interface ItemDecl {
   line: number;
-  target: { handle: string } | { pos: Vec3 };
+  target: { handle: string } | { pos: Vec3; dm?: Dimension };
   slot: string;
   index: number;
   item: Item;
@@ -91,6 +96,8 @@ export interface ChainNode {
 
 export interface Chain {
   name: string;
+  /** The dimension the chain's blocks are in (`dm=` in the header); the overworld when absent. */
+  dm?: Dimension;
   line: number;
   position: Vec3;
   positioned: boolean;
