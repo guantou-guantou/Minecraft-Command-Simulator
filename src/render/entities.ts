@@ -28,7 +28,13 @@ const restQuery = (name: string): number => (name === 'tail_angle' ? Math.PI / 5
 const aliveQuery = (name: string): number => (name === 'life_time' ? 0.5 : name === 'life_span' ? 22 : restQuery(name));
 
 /** Queries whose answer at rest is not 0 for one kind of entity (an elder guardian is elder: its render controller picks the elder texture by it). */
-const REST_QUERIES: Record<string, Record<string, number>> = { 'minecraft:elder_guardian': { is_elder: 1 } };
+const REST_QUERIES: Record<string, Record<string, number>> = {
+  'minecraft:elder_guardian': { is_elder: 1, is_in_water: 1 },
+  'minecraft:guardian': { is_in_water: 1 },
+};
+
+/** Entities whose scripts move a variable a little closer to its goal on every evaluation (a guardian's spikes), so they are run until it has settled: a guardian that lies still in the water has its spikes out. */
+const SETTLE: Record<string, number> = { 'minecraft:guardian': 200, 'minecraft:elder_guardian': 200 };
 const queryFor = (id: string, base: (name: string) => number): ((name: string) => number) => {
   const extra = REST_QUERIES[id];
   return extra ? (name) => extra[name] ?? base(name) : base;
@@ -121,7 +127,23 @@ export function mendDragon(g: Geometry): Geometry {
   const tip = g.bones.find((b) => b.name === 'wingtip');
   if (!neck || !wing || !tip) return g;
   const copies = [...Array(5)].map((_, i) => ({ ...neck, name: `neck${i + 1}` })).concat([...Array(12)].map((_, i) => ({ ...neck, name: `tail${i + 1}` })));
-  const bones = g.bones.filter((b) => !['neck', 'wing1', 'wingtip1'].includes(b.name));
+  // The lower legs and feet are written like the game's code writes them, relative to the part above (pivot and boxes), with no parent.
+  const chain: Record<string, string> = { rearlegtip: 'rearleg', rearfoot: 'rearlegtip', rearlegtip1: 'rearleg1', rearfoot1: 'rearlegtip1', frontlegtip: 'frontleg', frontfoot: 'frontlegtip', frontlegtip1: 'frontleg1', frontfoot1: 'frontlegtip1' };
+  const byName = new Map(g.bones.map((b) => [b.name, b]));
+  const absolute = new Map<string, [number, number, number]>();
+  const place = (b: Geometry['bones'][number]): Geometry['bones'][number] => {
+    const parentName = chain[b.name];
+    const up = parentName ? byName.get(parentName) : undefined;
+    if (!up) return b;
+    const at = absolute.get(parentName) ?? (up.pivot as [number, number, number]);
+    const pivot: [number, number, number] = [at[0] + b.pivot[0], at[1] + b.pivot[1], at[2] + b.pivot[2]];
+    absolute.set(b.name, pivot);
+    return { ...b, parent: parentName, pivot, cubes: b.cubes.map((c) => ({ ...c, origin: [c.origin[0] + at[0], c.origin[1] + at[1], c.origin[2] + at[2]] as [number, number, number] })) };
+  };
+  const ordered = ['rearlegtip', 'rearfoot', 'rearlegtip1', 'rearfoot1', 'frontlegtip', 'frontfoot', 'frontlegtip1', 'frontfoot1'];
+  const placed = new Map<string, Geometry['bones'][number]>();
+  for (const name of ordered) if (byName.has(name)) placed.set(name, place(byName.get(name)!));
+  const bones = g.bones.filter((b) => !['neck', 'wing1', 'wingtip1'].includes(b.name)).map((b) => placed.get(b.name) ?? b);
   return { ...g, bones: [...bones, mirrored(wing, 'wing1'), mirrored(tip, 'wingtip1'), ...copies] };
 }
 
@@ -137,13 +159,19 @@ const FIXES: Record<string, (g: Geometry) => Geometry> = {
 export function restVars(client: ClientEntity): Record<string, MolangValue> {
   const query = queryFor(client.id, aliveQuery);
   const vars: Record<string, MolangValue> = { ...REST_VARS[client.id] };
-  for (const statement of client.preAnimation ?? []) {
-    try {
-      evaluate(parseAnimationMolang(statement), { vars, temp: {}, query });
-    } catch {
-      // a statement our Molang cannot read leaves its variable unset
+  const run = (statements: string[], rounds: number) => {
+    for (let round = 0; round < rounds; round++) {
+      for (const statement of statements) {
+        try {
+          evaluate(parseAnimationMolang(statement), { vars, temp: {}, query });
+        } catch {
+          // a statement our Molang cannot read leaves its variable unset
+        }
+      }
     }
-  }
+  };
+  run(client.initialize ?? [], 1);
+  run(client.preAnimation ?? [], SETTLE[client.id] ?? 1);
   return vars;
 }
 

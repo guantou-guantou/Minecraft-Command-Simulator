@@ -78,6 +78,8 @@ const MATH_ARITY: Record<string, number> = {
   lerprotate: 3, ln: 1, max: 2, min: 2, min_angle: 1, mod: 2, pi: 0, pow: 2, round: 1, sign: 1, sin: 1, sqrt: 1, trunc: 1,
 };
 const MATH_RANDOM = ['random', 'die_roll', 'die_roll_integer', 'random_integer'];
+/** Resource pack Molang may call them (a guardian's spikes pick a random speed out of the water): the preview takes the middle of the range. */
+const MATH_RANDOM_ARITY: Record<string, number> = { random: 2, random_integer: 2, die_roll: 3, die_roll_integer: 3 };
 export const QUERY_ARITY: Record<string, number> = { life_time: 0, anim_time: 0, position: 1, is_alive: 0, is_baby: 0, modified_distance_moved: 0, modified_move_speed: 0, target_x_rotation: 0, body_y_rotation: 1, is_name_any: -1 };
 const UNSUPPORTED_WORDS = ['loop', 'for_each', 'break', 'continue'];
 
@@ -246,10 +248,11 @@ class Parser {
       return { k: 'var', scope: prefix[0] === 'v' ? 'v' : 't', name };
     }
     if (prefix === 'math') {
-      if (MATH_RANDOM.includes(name)) throw new MolangError(`math.${name} is not simulated (the simulator is deterministic)`, t.i);
-      if (!(name in MATH_ARITY)) throw new MolangError(`Unknown function math.${name}`, t.i);
+      if (MATH_RANDOM.includes(name) && !this.anim) throw new MolangError(`math.${name} is not simulated (the simulator is deterministic)`, t.i);
+      if (!(name in MATH_ARITY) && !(this.anim && name in MATH_RANDOM_ARITY)) throw new MolangError(`Unknown function math.${name}`, t.i);
       const args = this.eat('(') ? this.args() : [];
-      if (args.length !== MATH_ARITY[name]) throw new MolangError(`math.${name} takes ${MATH_ARITY[name]} argument(s), got ${args.length}`, t.i);
+      const arity = MATH_ARITY[name] ?? MATH_RANDOM_ARITY[name];
+      if (args.length !== arity) throw new MolangError(`math.${name} takes ${arity} argument(s), got ${args.length}`, t.i);
       return { k: 'call', name: `math.${name}`, args, i: t.i };
     }
     if (prefix === 'q' || prefix === 'query') {
@@ -309,6 +312,7 @@ function wrap180(a: number): number {
 }
 
 const MATH: Record<string, (...a: number[]) => number> = {
+  random: (a, b) => (a + b) / 2, random_integer: (a, b) => Math.round((a + b) / 2), die_roll: (n, a, b) => (n * (a + b)) / 2, die_roll_integer: (n, a, b) => Math.round((n * (a + b)) / 2),
   abs: Math.abs, acos: (x) => Math.acos(x) / RAD, asin: (x) => Math.asin(x) / RAD, atan: (x) => Math.atan(x) / RAD,
   atan2: (y, x) => Math.atan2(y, x) / RAD, ceil: Math.ceil, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
   cos: (x) => Math.cos(x * RAD), exp: Math.exp, floor: Math.floor, hermite_blend: (t) => 3 * t * t - 2 * t * t * t,

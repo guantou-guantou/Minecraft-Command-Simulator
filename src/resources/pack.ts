@@ -25,8 +25,10 @@ export interface ClientEntity {
   renderRefs?: AnimRef[];
   /** Short name to material name (`Material.default` in a render controller stands for materials.default). */
   materials?: Record<string, string>;
-  /** `scripts.initialize` and `scripts.pre_animation`: Molang statements that set the variables (`v.swelling_scale1`, ...) the animations read. */
+  /** `scripts.pre_animation`: Molang statements, run before every frame, that set the variables (`v.swelling_scale1`, ...) the animations read. */
   preAnimation?: string[];
+  /** `scripts.initialize`: run once, when the entity appears. */
+  initialize?: string[];
   /** `min_engine_version` as numbers (empty when missing): files for newer engines replace older ones with the same identifier. */
   minEngine: number[];
   /** The `scripts.scale` expression (a number or Molang), or null. */
@@ -158,7 +160,8 @@ export class PackData {
         controllers: Object.assign({}, ...(Array.isArray(d.animation_controllers) ? d.animation_controllers : []).filter(isObj).map((o) => rec(o))),
         scale: typeof scripts.scale === 'number' || typeof scripts.scale === 'string' ? String(scripts.scale) : null,
         renderRefs: animRefs(d.render_controllers), materials: rec(d.materials),
-        preAnimation: [scripts.initialize, scripts.pre_animation].flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [])),
+        preAnimation: (Array.isArray(scripts.pre_animation) ? scripts.pre_animation : []).filter((x): x is string => typeof x === 'string'),
+        initialize: (Array.isArray(scripts.initialize) ? scripts.initialize : []).filter((x): x is string => typeof x === 'string'),
         renderControllers: (Array.isArray(d.render_controllers) ? d.render_controllers : []).flatMap((c) => (typeof c === 'string' ? [c] : isObj(c) ? Object.keys(c) : [])),
       });
     }

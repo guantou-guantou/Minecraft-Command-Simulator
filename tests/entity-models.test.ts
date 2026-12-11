@@ -7,7 +7,7 @@ import { entityBatches, entityLayers, mendDragon, pickName, restVars } from '../
 import { cargoOf } from '../src/render/entityExtras.ts';
 import { cubeUvs } from '../src/render/mesh.ts';
 import { batchBounds } from '../src/render/pick.ts';
-import { evaluate, parseAnimationMolang } from '../src/engine/molang.ts';
+import { evaluate, parseAnimationMolang, parseMolang } from '../src/engine/molang.ts';
 import { entityTga } from '../src/resources/tga.ts';
 import { World } from '../src/engine/world.ts';
 
@@ -155,4 +155,15 @@ test('a goat has its horns, a rabbit its own size', () => {
   p.entities.set('minecraft:rabbit', client({ id: 'minecraft:rabbit', scale: 'query.is_baby ? (1 / 0.4) : (1 / 0.6)' }));
   const { bounds } = draw(p, 'minecraft:rabbit');
   assert.ok(bounds && Math.abs(bounds.hi[1] - bounds.lo[1] - 1) < 0.01, 'the 1 / 0.6 of the client script cancels the rabbit\'s own 0.6');
+});
+
+test('a guardian lying still in the water has its spikes out: the speed variable moves toward 1 on every evaluation, so it is run until it settles; resource pack Molang may call math.random', () => {
+  const c = client({
+    id: 'minecraft:guardian',
+    initialize: ['variable.speed = 0.0;'],
+    preAnimation: ['variable.speed = query.life_time < 0.1 ? 0.0 : (!query.is_in_water ? math.random(0.0, 1.0) : (query.is_moving ? variable.speed * 0.94 : variable.speed + (1.0 - variable.speed) * 0.06));', 'variable.extension = (1.0 - variable.speed) * 0.55;'],
+  });
+  const vars = restVars(c);
+  assert.ok(Number(vars.speed) > 0.99 && Number(vars.extension) < 0.01);
+  assert.throws(() => parseMolang('math.random(0, 1)'), /not simulated/, 'a command still refuses it');
 });
