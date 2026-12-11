@@ -1,6 +1,7 @@
 import { maxHealthOf } from './entity-data.ts';
 import { DEFAULT_REGION, DIR_ID, type BlockStates, type CbMode, type Program, type Region, type Vec3 } from '../language/types.ts';
 import { entitySlotKey, slotKey } from '../language/items.ts';
+import type { Dimension } from '../language/dimension.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { GAMERULE_DEFAULTS, type GameRuleValue } from './gamerules.ts';
 import { CommandError, type BlockData, type Difficulty, type Entity, type TickingArea, type Weather } from './types.ts';
@@ -17,6 +18,15 @@ export const COMMAND_BLOCK_MODE: Record<string, CbMode> = Object.fromEntries(
 
 const key = (p: Vec3) => p.join(',');
 
+/** The blocks of one dimension, and how many times each cell was written there. */
+export class DimState {
+  blocks = new Map<string, BlockData>();
+  /** How many times each cell was written: a command block that was written again is a new block (it has not run yet). */
+  writes = new Map<string, number>();
+  /** Counts every block write, so a renderer can tell whether the blocks changed. */
+  version = 0;
+}
+
 export function fmtStates(s: BlockStates): string {
   const keys = Object.keys(s).sort();
   return keys.length ? `[${keys.map((k) => `"${k}"=${typeof s[k] === 'string' ? `"${s[k]}"` : s[k]}`).join(',')}]` : '';
@@ -28,11 +38,32 @@ export class World {
   entities: Entity[] = [];
   /** Molang temporary variables (`t.x`): one store shared by every expression and every entity, kept until the world is reset (as in game, user-confirmed 2026-12). */
   molangTemp: Record<string, string | number | null> = {};
-  blocks = new Map<string, BlockData>();
-  /** How many times each cell was written: a command block that was written again is a new block (it has not run yet). */
-  private writes = new Map<string, number>();
-  /** Counts every block write, so a renderer can tell whether the blocks changed. */
-  version = 0;
+  /** The blocks of every dimension that has been used; a dimension nobody wrote to has no entry yet. */
+  readonly dimensions = new Map<Dimension, DimState>();
+  /** The overworld's blocks (what every caller that does not name a dimension means). */
+  get blocks(): Map<string, BlockData> {
+    return this.dimension('overworld').blocks;
+  }
+  /** Counts the block writes of all dimensions together. */
+  get version(): number {
+    let n = 0;
+    for (const d of this.dimensions.values()) n += d.version;
+    return n;
+  }
+
+  dimension(dim: Dimension = 'overworld'): DimState {
+    let d = this.dimensions.get(dim);
+    if (!d) this.dimensions.set(dim, (d = new DimState()));
+    return d;
+  }
+
+  /** The dimensions that have blocks or entities, the overworld first. */
+  usedDimensions(): Dimension[] {
+    const used = new Set<Dimension>(['overworld']);
+    for (const [dim, d] of this.dimensions) if (d.blocks.size) used.add(dim);
+    for (const e of this.entities) used.add(e.dim);
+    return [...used];
+  }
   scores = new Map<string, Map<string, number>>();
   gamerules: Record<string, GameRuleValue> = { ...GAMERULE_DEFAULTS };
   region: Region;
@@ -75,10 +106,10 @@ export class World {
 
   addEntity(
     type: string, name: string | null, pos: Vec3, rot: [number, number] = [0, 0],
-    opts: { handle?: string | null; tags?: string[]; selected?: number; born?: number } = {},
+    opts: { handle?: string | null; tags?: string[]; selected?: number; born?: number; dim?: Dimension } = {},
   ): Entity {
     const e: Entity = {
-      id: this.nextId++, handle: opts.handle ?? null, type, name,
+      id: this.nextId++, handle: opts.handle ?? null, type, name, dim: opts.dim ?? 'overworld',
       pos: [...pos], rot: [...rot], tags: new Set(opts.tags ?? []), items: {}, selected: opts.selected ?? 0, effects: {},
       health: maxHealthOf(type), maxHealth: maxHealthOf(type), born: opts.born ?? 0, gamemode: 'survival', spawn: null, xpLevel: 0, xpPoints: 0, inputs: {}, molang: {}, anims: {},
     };
@@ -102,30 +133,31 @@ export class World {
     if (!this.inRegion(p)) throw new CommandError('failed', `(${p.join(', ')}) is outside the simulated region`);
   }
 
-  getBlockData(p: Vec3): BlockData {
+  getBlockData(p: Vec3, dim: Dimension = 'overworld'): BlockData {
     this.check(p);
-    return this.blocks.get(key(p)) ?? { id: AIR, states: {} };
+    return this.dimensions.get(dim)?.blocks.get(key(p)) ?? { id: AIR, states: {} };
   }
 
-  getBlock(p: Vec3): string {
-    return this.getBlockData(p).id;
+  getBlock(p: Vec3, dim: Dimension = 'overworld'): string {
+    return this.getBlockData(p, dim).id;
   }
 
-  setBlock(p: Vec3, id: string, states: BlockStates = {}): void {
-    this.setBlockData(p, { id, states });
+  setBlock(p: Vec3, id: string, states: BlockStates = {}, dim: Dimension = 'overworld'): void {
+    this.setBlockData(p, { id, states }, dim);
   }
 
   /** Counts the writes to a cell (setblock, fill, clone, structure load, ...). */
-  generation(p: Vec3): number {
-    return this.writes.get(key(p)) ?? 0;
+  generation(p: Vec3, dim: Dimension = 'overworld'): number {
+    return this.dimensions.get(dim)?.writes.get(key(p)) ?? 0;
   }
 
-  setBlockData(p: Vec3, data: BlockData): void {
+  setBlockData(p: Vec3, data: BlockData, dim: Dimension = 'overworld'): void {
     this.check(p);
-    this.writes.set(key(p), this.generation(p) + 1);
-    this.version++;
-    if (data.id === AIR) this.blocks.delete(key(p));
-    else this.blocks.set(key(p), structuredClone(data));
+    const d = this.dimension(dim);
+    d.writes.set(key(p), this.generation(p, dim) + 1);
+    d.version++;
+    if (data.id === AIR) d.blocks.delete(key(p));
+    else d.blocks.set(key(p), structuredClone(data));
   }
 }
 

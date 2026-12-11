@@ -61,6 +61,8 @@ export interface Entity {
   handle: string | null;
   type: string;
   name: string | null;
+  /** The dimension the entity is in. */
+  dim: Dimension;
   pos: Vec3;
   rot: [number, number];
   tags: Set<string>;
@@ -89,14 +91,15 @@ export type SimEvent =
   | { type: 'trace'; tick: number; line: number; branch: string | null; status: Status | null; message: string }
   | { type: 'change'; tick: number; line: number; target: string; what: string };
 
-export type Dimension = 'overworld' | 'nether' | 'the_end';
+import type { Dimension } from '../language/dimension.ts';
+export type { Dimension };
 
 export interface Ctx {
   executor: Entity | null;
   pos: Vec3;
   rot: [number, number];
   anchor: 'feet' | 'eyes';
-  /** The execution dimension (the main world when absent). Only the position is affected: the simulator has one world. */
+  /** The execution dimension (the overworld when absent). */
   dim?: Dimension;
 }
 

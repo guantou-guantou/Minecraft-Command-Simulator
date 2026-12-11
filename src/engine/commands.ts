@@ -8,10 +8,9 @@ import { clampPitch, wrapYaw } from './geometry.ts';
 import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, label, type Ctx, type Dimension, type Entity, type Env } from './types.ts';
+import { coordinateScale, DIMENSION_LIST_TEXT, parseDimension } from '../language/dimension.ts';
+import { CommandError, label, type Ctx, type Entity, type Env } from './types.ts';
 
-/** `coordinate_scale` of each dimension: `execute in` moves the position by the ratio of the old to the new scale. */
-const COORDINATE_SCALE: Record<Dimension, number> = { overworld: 1, nether: 8, the_end: 1 };
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
 export function executeCommand(src: string, ctx: Ctx, env: Env): number {
@@ -74,13 +73,13 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
       );
     }
     case 'in': {
-      const dim = need(i + 1, 'dimension');
-      if (!['overworld', 'nether', 'the_end'].includes(dim)) throw syntax(`execute in: dimension must be overworld, nether or the_end, got "${dim}"`);
-      const from = ctx.dim ?? 'overworld';
-      const k = COORDINATE_SCALE[from] / COORDINATE_SCALE[dim as Dimension];
+      const name = need(i + 1, 'dimension');
+      const dim = parseDimension(name);
+      if (!dim) throw syntax(`execute in: dimension must be ${DIMENSION_LIST_TEXT}, got "${name}"`);
+      const k = coordinateScale(ctx.dim ?? 'overworld') / coordinateScale(dim);
       const pos: Vec3 = [ctx.pos[0] * k, ctx.pos[1], ctx.pos[2] * k];
-      trace(env, ctx, `execute in ${dim}: position ${fmt(ctx.pos)} becomes ${fmt(pos)} (x and z times ${k}); the blocks and entities are still those of the one simulated world`);
-      return executeFrom(src, tokens, i + 2, { ...ctx, pos, dim: dim as Dimension }, env);
+      trace(env, ctx, `execute in ${dim}: position ${fmt(ctx.pos)} becomes ${fmt(pos)} (x and z times ${k})`);
+      return executeFrom(src, tokens, i + 2, { ...ctx, pos, dim }, env);
     }
     case 'positioned': {
       if (tokens[i + 1]?.text === 'as') {
