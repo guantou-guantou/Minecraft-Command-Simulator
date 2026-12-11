@@ -63,7 +63,12 @@ export function faceCorners(lo: Vec3, hi: Vec3): Record<FaceName, Vec3[]> {
 export function cubeUvs(c: Cube): Partial<Record<FaceName, number[]>> {
   if (!Array.isArray(c.uv)) {
     const out: Partial<Record<FaceName, number[]>> = {};
-    for (const [f, e] of Object.entries(c.uv)) out[f as FaceName] = [e!.uv[0], e!.uv[1], e!.uv[0] + e!.size[0], e!.uv[1] + e!.size[1]];
+    const [w, h, d] = c.size;
+    const own: Record<FaceName, [number, number]> = { east: [d, h], west: [d, h], north: [w, h], south: [w, h], up: [w, d], down: [w, d] };
+    for (const [f, e] of Object.entries(c.uv)) {
+      const size = e!.size ?? own[f as FaceName];
+      out[f as FaceName] = [e!.uv[0], e!.uv[1], e!.uv[0] + size[0], e!.uv[1] + size[1]];
+    }
     return out;
   }
   const [u, v] = c.uv;
@@ -82,8 +87,8 @@ export function cubeUvs(c: Cube): Partial<Record<FaceName, number[]>> {
 }
 
 /** The triangles of every visible cube of `geo`, posed by `bones` (model space) and moved by `world`. */
-export function geometryBatches(geo: Geometry, bones: Map<string, Mat4>, world: Mat4, texture: string, hidden: Set<string> = new Set(), out: Batches = new Map()): Batches {
-  const b = batch(out, texture);
+export function geometryBatches(geo: Geometry, bones: Map<string, Mat4>, world: Mat4, texture: string, hidden: Set<string> = new Set(), out: Batches = new Map(), alpha?: number): Batches {
+  const b = batch(out, texture, undefined, alpha);
   const byName = new Map(geo.bones.map((x) => [x.name.toLowerCase(), x]));
   const isHidden = (name: string, depth = 0): boolean => {
     if (hidden.has(name)) return true;

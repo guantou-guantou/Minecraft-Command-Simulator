@@ -5,7 +5,8 @@ export const FACE_NAMES: FaceName[] = ['north', 'south', 'east', 'west', 'up', '
 
 export interface FaceUv {
   uv: [number, number];
-  size: [number, number];
+  /** `uv_size`; when the file has none the face's own size in pixels is used (see `cubeUvs`). */
+  size?: [number, number];
   /** Turns the texture rectangle a quarter: 1 puts its top-left on the face's bottom-left, 2 on the top-right (for faces whose texture runs the other way, like the sides of a bed). */
   rotate?: 1 | 2;
 }
@@ -49,8 +50,7 @@ function faceUvs(uv: Obj): Partial<Record<FaceName, FaceUv>> {
   for (const f of FACE_NAMES) {
     const e = uv[f];
     if (!isObj(e) || !Array.isArray(e.uv)) continue;
-    const size = Array.isArray(e.uv_size) ? e.uv_size : [0, 0];
-    out[f] = { uv: [Number(e.uv[0]), Number(e.uv[1])], size: [Number(size[0]), Number(size[1])] };
+    out[f] = { uv: [Number(e.uv[0]), Number(e.uv[1])], ...(Array.isArray(e.uv_size) ? { size: [Number(e.uv_size[0]), Number(e.uv_size[1])] as [number, number] } : {}) };
   }
   return out;
 }
@@ -104,12 +104,20 @@ export function parseGeometryFile(json: unknown, known: Map<string, Geometry> = 
     }
     return out;
   }
-  for (const [key, g] of Object.entries(json)) {
-    if (!key.startsWith('geometry.') || !isObj(g)) continue;
+  // A child may be written before its parent (models/mobs.json): wait for the parent while some other entry can still make progress.
+  const pending = Object.entries(json).filter(([key, g]) => key.startsWith('geometry.') && isObj(g)) as [string, Obj][];
+  const ready = (key: string) => {
+    const parentId = key.split(':')[1];
+    return !parentId || out.has(parentId) || known.has(parentId) || !pending.some(([k]) => k.split(':')[0] === parentId);
+  };
+  for (let guard = pending.length * pending.length + 1; pending.length && guard > 0; guard--) {
+    const at = pending.findIndex(([key]) => ready(key));
+    const [key, g] = pending.splice(at < 0 ? 0 : at, 1)[0];
     const [id, parentId] = key.split(':');
     const parent = parentId ? out.get(parentId) ?? known.get(parentId) : undefined;
-    const own = (Array.isArray(g.bones) ? g.bones : []).filter(isObj).map(parseBone);
-    const bones = parent ? [...parent.bones.filter((b) => !own.some((o) => o.name === b.name)), ...own] : own;
+    const raw = (Array.isArray(g.bones) ? g.bones : []).filter(isObj);
+    const own = raw.map(parseBone);
+    const bones = parent ? mergeBones(parent.bones, own, raw) : own;
     out.set(id, {
       id,
       textureWidth: Number(g.texturewidth ?? parent?.textureWidth ?? 64),
@@ -118,6 +126,34 @@ export function parseGeometryFile(json: unknown, known: Map<string, Geometry> = 
     });
   }
   return out;
+}
+
+const sameBox = (a: Cube, b: Cube) => a.origin.every((v, i) => v === b.origin[i]) && a.size.every((v, i) => v === b.size[i]) && a.inflate === b.inflate && JSON.stringify(a.rotation) === JSON.stringify(b.rotation);
+
+/**
+ * An old-format child on top of its parent's bones. A bone with the same name keeps what the child does not write (pivot,
+ * rotation, ...) and gets the child's cubes ADDED to the parent's: a sheep's wool is the child, its face and skin the parent
+ * (the game shows both), a witch's mole is the child and her nose the parent, an evoker's nose bone has no cubes of its own.
+ * A child cube with the same box as a parent cube replaces it (the child's texture coordinates win), so nothing is drawn twice.
+ */
+function mergeBones(parent: Bone[], own: Bone[], raw: Obj[]): Bone[] {
+  const merged = parent.map((pb) => {
+    const i = own.findIndex((o) => o.name === pb.name);
+    if (i < 0) return pb;
+    const ob = own[i];
+    const r = raw[i];
+    return {
+      ...pb,
+      parent: 'parent' in r ? ob.parent : pb.parent,
+      pivot: 'pivot' in r ? ob.pivot : pb.pivot,
+      rotation: 'rotation' in r ? ob.rotation : pb.rotation,
+      bindRotation: 'bind_pose_rotation' in r ? ob.bindRotation : pb.bindRotation,
+      mirror: 'mirror' in r ? ob.mirror : pb.mirror,
+      cubes: [...pb.cubes.filter((c) => !ob.cubes.some((k) => sameBox(c, k))), ...ob.cubes],
+      locators: { ...pb.locators, ...ob.locators },
+    };
+  });
+  return [...merged, ...own.filter((o) => !parent.some((pb) => pb.name === o.name))];
 }
 
 /**

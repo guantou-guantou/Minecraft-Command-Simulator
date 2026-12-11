@@ -1,0 +1,130 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PackData, type ClientEntity } from '../src/resources/pack.ts';
+import { parseGeometryFile } from '../src/resources/geometry.ts';
+import { parseAnimationFile } from '../src/resources/animation.ts';
+import { entityBatches, entityLayers, pickName, restVars } from '../src/render/entities.ts';
+import { cargoOf } from '../src/render/entityExtras.ts';
+import { cubeUvs } from '../src/render/mesh.ts';
+import { batchBounds } from '../src/render/pick.ts';
+import { evaluate, parseAnimationMolang } from '../src/engine/molang.ts';
+import { entityTga } from '../src/resources/tga.ts';
+import { World } from '../src/engine/world.ts';
+
+const client = (over: Partial<ClientEntity>): ClientEntity => ({
+  id: 'minecraft:thing', minEngine: [], textures: { default: 'textures/entity/thing' }, geometry: { default: 'geometry.thing' }, animations: {}, animate: [],
+  animateRefs: [], controllers: {}, renderControllers: [], scale: null, ...over,
+});
+const cubeGeo = (id: string, extra: Record<string, unknown> = {}) => parseGeometryFile({ 'minecraft:geometry': [{ description: { identifier: id, texture_width: 16, texture_height: 16 }, bones: [
+  { name: 'body', pivot: [0, 0, 0], cubes: [{ origin: [-8, 0, -8], size: [16, 16, 16], uv: [0, 0] }], ...extra },
+] }] }).get(id)!;
+const draw = (p: PackData, type: string) => {
+  const out = new Map();
+  const status = entityBatches(p, new World(null).addEntity(type, null, [0, 0, 0]), out);
+  return { status, out, bounds: batchBounds(out) };
+};
+
+test('pre_animation sets the variables the animations read: a creeper with unset swelling variables would shrink to nothing', () => {
+  const p = new PackData();
+  p.geometries.set('geometry.thing', cubeGeo('geometry.thing'));
+  for (const [k, v] of parseAnimationFile({ animations: { 'animation.thing.swell': { bones: { body: { scale: ['variable.s', 'variable.s', 'variable.s'] } } } } })) p.animations.set(k, v);
+  p.entities.set('minecraft:thing', client({
+    animations: { swell: 'animation.thing.swell' }, animateRefs: [{ name: 'swell' }],
+    preAnimation: ['variable.s = (Math.pow(Math.clamp(query.swell_amount, 0.0, 1.0), 4.0) * 0.4 + 1.0);'],
+  }));
+  const { bounds } = draw(p, 'minecraft:thing');
+  assert.ok(bounds && bounds.hi[1] - bounds.lo[1] > 0.9, 'the cube keeps its size (variable.s is 1 at rest)');
+  const vars = restVars(p.entities.get('minecraft:thing')!);
+  assert.equal(vars.s, 1);
+});
+
+test('pre_animation reads the float suffix of resource pack Molang (3.975f)', () => {
+  assert.equal(evaluate(parseAnimationMolang('3.975f / 4.0f'), { vars: {}, temp: {}, query: () => 0 }).value, 3.975 / 4);
+  assert.equal(evaluate(parseAnimationMolang('variable.x1f + 1'), { vars: { x1f: 2 }, temp: {}, query: () => 0 }).value, 3);
+});
+
+test('render controllers are layers: each draws its own geometry and texture, a blending material is drawn blended', () => {
+  const p = new PackData();
+  p.geometries.set('geometry.thing', cubeGeo('geometry.thing'));
+  p.geometries.set('geometry.outer', cubeGeo('geometry.outer'));
+  p.renderControllers.set('controller.a', { partVisibility: [], geometry: 'Geometry.default', textures: ['Texture.default'], materials: ['Material.default'] });
+  p.renderControllers.set('controller.b', { partVisibility: [], geometry: 'Geometry.outer', textures: ['Texture.default'], materials: ['Material.outer'] });
+  p.renderControllers.set('controller.c', { partVisibility: [], geometry: 'Geometry.default', textures: ['Texture.default'], materials: ['Material.default'] });
+  const c = client({
+    geometry: { default: 'geometry.thing', outer: 'geometry.outer' }, materials: { default: 'thing', outer: 'thing_outer' },
+    renderControllers: ['controller.a', 'controller.b', 'controller.c'],
+    renderRefs: [{ name: 'controller.a' }, { name: 'controller.b' }, { name: 'controller.c', cond: 'query.is_powered' }],
+  });
+  p.entities.set('minecraft:thing', c);
+  const layers = entityLayers(p, c);
+  assert.deepEqual(layers.map((l) => [l.controller, l.blend]), [['controller.a', false], ['controller.b', true]], 'the powered layer is left out at rest');
+  const { out } = draw(p, 'minecraft:thing');
+  assert.deepEqual([...out.values()].map((b) => b.alpha), [undefined, 0.999]);
+});
+
+test('render controller expressions: ternaries and arrays name a geometry, a texture and a material', () => {
+  const rc = { partVisibility: [], arrays: { skins: ['Texture.brown', 'Texture.white'], geos: ['Geometry.default', 'Geometry.sheared'] } };
+  assert.equal(pickName('query.is_baby ? Texture.baby : Texture.default', 'Texture', rc), 'default');
+  assert.equal(pickName('Array.skins[query.variant]', 'Texture', rc), 'brown');
+  assert.equal(pickName('query.is_baby ? Geometry.baby : Array.geos[query.is_sheared]', 'Geometry', rc), 'default');
+  assert.equal(pickName('Material.outer', 'Material', rc), 'outer');
+});
+
+test('a per-face UV without uv_size is as big as the face itself (an arrow\'s planes)', () => {
+  const g = parseGeometryFile({ 'minecraft:geometry': [{ description: { identifier: 'a', texture_width: 32, texture_height: 32 }, bones: [
+    { name: 'body', cubes: [{ origin: [0, -2.5, -3], size: [0, 5, 16], uv: { east: { uv: [0, 0] } } }] },
+  ] }] }).get('a')!;
+  assert.deepEqual(cubeUvs(g.bones[0].cubes[0]).east, [0, 0, 16, 5]);
+});
+
+test('an old-format child ADDS its cubes to a bone of the parent with the same name (sheep wool over the face, a witch\'s mole on the nose)', () => {
+  const g = parseGeometryFile({
+    'geometry.base': { texturewidth: 64, textureheight: 64, bones: [
+      { name: 'head', pivot: [0, 18, -8], cubes: [{ origin: [-3, 16, -14], size: [6, 6, 8], uv: [0, 0] }] },
+      { name: 'nose', pivot: [0, 26, 0], cubes: [{ origin: [-1, 23, -6], size: [2, 4, 2], uv: [24, 0] }] },
+    ] },
+    'geometry.child:geometry.base': { bones: [
+      { name: 'head', cubes: [{ origin: [-3, 16, -12], size: [6, 6, 6], uv: [0, 32], inflate: 0.6 }] },
+      { name: 'nose', cubes: [{ origin: [-1, 23, -6], size: [2, 4, 2], uv: [30, 0] }] },
+    ] },
+  }).get('geometry.child')!;
+  const head = g.bones.find((b) => b.name === 'head')!;
+  assert.equal(head.cubes.length, 2, 'face and wool');
+  assert.deepEqual(head.pivot, [0, 18, -8], 'the pivot the child does not write stays');
+  const nose = g.bones.find((b) => b.name === 'nose')!;
+  assert.deepEqual(nose.cubes.map((c) => c.uv), [[30, 0]], 'the same box is not drawn twice: the child\'s texture coordinates win');
+});
+
+test('an old-format child written before its parent in the same file still finds it (models/mobs.json)', () => {
+  const m = parseGeometryFile({ 'geometry.child:geometry.base': { bones: [{ name: 'b', cubes: [{ origin: [0, 0, 0], size: [1, 1, 1], uv: [0, 0] }] }] }, 'geometry.base': { bones: [{ name: 'a' }] } });
+  assert.deepEqual(m.get('geometry.child')!.bones.map((b) => b.name).sort(), ['a', 'b']);
+});
+
+test('a boat has no geometry in the pack: the game builds it, so the model is built in', () => {
+  const p = new PackData();
+  p.entities.set('minecraft:boat', client({ id: 'minecraft:boat', geometry: { default: 'geometry.boat' } }));
+  const { status, bounds } = draw(p, 'minecraft:boat');
+  assert.equal(status, 'drawn');
+  assert.ok(bounds && bounds.hi[2] - bounds.lo[2] > 1.8, 'about two blocks long');
+});
+
+test('what a minecart carries', () => {
+  assert.equal(cargoOf('minecraft:tnt_minecart'), 'minecraft:tnt');
+  assert.equal(cargoOf('minecraft:chest_minecart'), 'minecraft:chest');
+  assert.equal(cargoOf('minecraft:minecart'), undefined);
+});
+
+test('.tga entity textures: cut-out transparency stays, a material mask in the alpha channel is drawn opaque', () => {
+  const img = (alphas: number[]) => ({ width: alphas.length, height: 1, data: new Uint8ClampedArray(alphas.flatMap((a) => [10, 20, 30, a])) });
+  assert.deepEqual([...entityTga(img([0, 255, 255, 255])).data].filter((_, i) => i % 4 === 3), [0, 255, 255, 255], 'wing tips of a phantom');
+  assert.deepEqual([...entityTga(img([0, 90, 90, 0])).data].filter((_, i) => i % 4 === 3), [255, 255, 255, 255], 'a blaze\'s emissive mask');
+});
+
+test('a goat has its horns, a rabbit its own size', () => {
+  const p = new PackData();
+  assert.deepEqual([restVars(client({ id: 'minecraft:goat' })).goat_has_left_horn, restVars(client({ id: 'minecraft:goat' })).goat_has_right_horn], [1, 1]);
+  p.geometries.set('geometry.thing', cubeGeo('geometry.thing'));
+  p.entities.set('minecraft:rabbit', client({ id: 'minecraft:rabbit', scale: 'query.is_baby ? (1 / 0.4) : (1 / 0.6)' }));
+  const { bounds } = draw(p, 'minecraft:rabbit');
+  assert.ok(bounds && Math.abs(bounds.hi[1] - bounds.lo[1] - 1) < 0.01, 'the 1 / 0.6 of the client script cancels the rabbit\'s own 0.6');
+});

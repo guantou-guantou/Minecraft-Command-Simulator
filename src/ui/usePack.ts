@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { desktop, type PackStatus } from './desktop.ts';
 import { PackData, type PackReader } from '../resources/pack.ts';
-import { cornerOf, decodeTga, frameOf, opaque, tintByMask } from '../resources/tga.ts';
+import { cornerOf, decodeTga, entityTga, frameOf, tintByMask } from '../resources/tga.ts';
 import { GRASS_TOP } from '../render/shapes.ts';
 
 export interface PackState {
@@ -68,7 +68,7 @@ export function packImage(path: string): Promise<ImageBitmap | null> {
       let img = tga ? decodeTga(bytesOf(tga)) : null;
       if (!img) return null;
       if (state.data?.overlays.has(path)) img = tintByMask(img, GRASS_TOP);
-      else img = opaque(img);
+      else img = entityTga(img);
       const first = state.data?.flipbooks.get(path);
       if (first !== undefined) img = frameOf(img, first);
       if (/_flow/.test(path) && img.width >= 32) img = cornerOf(img, img.width / 2);

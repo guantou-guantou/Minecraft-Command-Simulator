@@ -1,7 +1,7 @@
 import { parseLenientJson } from './json.ts';
 import { parseGeometryFile, type FaceName, type Geometry } from './geometry.ts';
 import { parseAnimationFile, type Animation } from './animation.ts';
-import { evaluate, parseAnimationMolang } from '../engine/molang.ts';
+import { evaluate, parseAnimationMolang, type MolangValue } from '../engine/molang.ts';
 
 /** How the pack's files are reached (the desktop bridge in the app, the file system in tests). Paths use `/`. */
 export interface PackReader {
@@ -21,6 +21,12 @@ export interface ClientEntity {
   animateRefs: AnimRef[];
   controllers: Record<string, string>;
   renderControllers: string[];
+  /** The `render_controllers` entries with the Molang condition each is drawn under (a layer: the model, an outer shell, glowing eyes, ...). */
+  renderRefs?: AnimRef[];
+  /** Short name to material name (`Material.default` in a render controller stands for materials.default). */
+  materials?: Record<string, string>;
+  /** `scripts.initialize` and `scripts.pre_animation`: Molang statements that set the variables (`v.swelling_scale1`, ...) the animations read. */
+  preAnimation?: string[];
   /** `min_engine_version` as numbers (empty when missing): files for newer engines replace older ones with the same identifier. */
   minEngine: number[];
   /** The `scripts.scale` expression (a number or Molang), or null. */
@@ -39,6 +45,11 @@ export interface AnimController {
 }
 
 export interface RenderController {
+  /** The `geometry`, `textures` and `materials` expressions (`Geometry.default`, `query.is_baby ? Texture.baby : Texture.default`, ...), and the `arrays` they index. */
+  geometry?: string | null;
+  textures?: string[];
+  materials?: string[];
+  arrays?: Record<string, string[]>;
   /** Bone name patterns (`*` matches anything) with the Molang that says whether they are shown. */
   partVisibility: { pattern: string; expr: string }[];
 }
@@ -110,6 +121,7 @@ export class PackData {
 
   static async load(r: PackReader): Promise<PackData> {
     const p = new PackData();
+    const mobs = await json(r, 'models/mobs.json');
     const [geos, anims, ents, rcs, acs, blocks, terrain, items, itemFiles, flips, entityFiles, bedFiles, chestFiles] = await Promise.all([
       eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'), eachJson(r, 'animation_controllers'),
       json(r, 'blocks.json'), json(r, 'textures/terrain_texture.json'), json(r, 'textures/item_texture.json'),
@@ -129,7 +141,7 @@ export class PackData {
     p.bedFiles = png(bedFiles);
     p.chestFiles = png(chestFiles);
     p.itemFiles = new Set(itemFiles.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)));
-    for (const g of geos) for (const [k, v] of parseGeometryFile(g, p.geometries)) p.geometries.set(k, v);
+    for (const g of [mobs, ...geos]) for (const [k, v] of parseGeometryFile(g, p.geometries)) p.geometries.set(k, v);
     for (const a of anims) for (const [k, v] of parseAnimationFile(a)) p.animations.set(k, v);
     for (const e of ents) {
       const d = isObj(e) && isObj(e['minecraft:client_entity']) && isObj((e['minecraft:client_entity'] as Obj).description) ? ((e['minecraft:client_entity'] as Obj).description as Obj) : null;
@@ -145,6 +157,8 @@ export class PackData {
         animateRefs: animRefs(scripts.animate),
         controllers: Object.assign({}, ...(Array.isArray(d.animation_controllers) ? d.animation_controllers : []).filter(isObj).map((o) => rec(o))),
         scale: typeof scripts.scale === 'number' || typeof scripts.scale === 'string' ? String(scripts.scale) : null,
+        renderRefs: animRefs(d.render_controllers), materials: rec(d.materials),
+        preAnimation: [scripts.initialize, scripts.pre_animation].flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [])),
         renderControllers: (Array.isArray(d.render_controllers) ? d.render_controllers : []).flatMap((c) => (typeof c === 'string' ? [c] : isObj(c) ? Object.keys(c) : [])),
       });
     }
@@ -162,7 +176,19 @@ export class PackData {
       for (const [id, c] of Object.entries(all)) {
         if (!isObj(c)) continue;
         const partVisibility = (Array.isArray(c.part_visibility) ? c.part_visibility : []).flatMap((o) => (isObj(o) ? Object.entries(o).map(([pattern, expr]) => ({ pattern, expr: String(expr) })) : []));
-        p.renderControllers.set(id, { partVisibility });
+        const arrays: Record<string, string[]> = {};
+        for (const group of Object.values(isObj(c.arrays) ? c.arrays : {})) {
+          for (const [name, list] of Object.entries(isObj(group) ? group : {})) arrays[name.toLowerCase().replace(/^array\./, '')] = (Array.isArray(list) ? list : []).filter((x): x is string => typeof x === 'string');
+        }
+        const materials = (Array.isArray(c.materials) ? c.materials : [])
+          .flatMap((o) => (isObj(o) ? Object.entries(o) : []))
+          .sort(([a], [b]) => (a === '*' ? -1 : b === '*' ? 1 : 0))
+          .flatMap(([, v]) => (typeof v === 'string' ? [v] : []));
+        p.renderControllers.set(id, {
+          partVisibility, arrays, materials,
+          geometry: typeof c.geometry === 'string' ? c.geometry : null,
+          textures: (Array.isArray(c.textures) ? c.textures : []).filter((x): x is string => typeof x === 'string'),
+        });
       }
     }
     for (const entry of Object.values(isObj(terrain) && isObj(terrain.texture_data) ? terrain.texture_data : {})) {
@@ -206,14 +232,14 @@ export class PackData {
    * a saddle, armour, ...), so a bone is hidden only when every controller hides it; inside one controller a later entry for
    * the same bone wins, as in the game.
    */
-  hiddenBones(entity: ClientEntity, geo: Geometry, query: (name: string) => number): Set<string> {
+  hiddenBones(entity: ClientEntity, geo: Geometry, query: (name: string) => number, only?: string[], vars: Record<string, MolangValue> = {}): Set<string> {
     const layers: Set<string>[] = [];
-    for (const id of entity.renderControllers) {
+    for (const id of only ?? entity.renderControllers) {
       const shown = new Map<string, boolean>();
       for (const { pattern, expr } of this.renderControllers.get(id)?.partVisibility ?? []) {
         let on = true;
         try {
-          const v = evaluate(parseAnimationMolang(expr), { vars: {}, temp: {}, query: (n) => query(n) }).value;
+          const v = evaluate(parseAnimationMolang(expr), { vars: { ...vars }, temp: {}, query: (n) => query(n) }).value;
           on = v !== 0 && v !== null && v !== '';
         } catch {
           // keep the bone shown when the expression cannot be read

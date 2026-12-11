@@ -267,8 +267,9 @@ export function parseMolang(src: string): Script {
 }
 
 /** Parses an expression of a resource-pack animation: `this` is allowed and every query is accepted (the context answers it). */
+/** Resource pack Molang (animations, render controllers, scripts) also allows a float suffix on numbers (`3.975f`). */
 export function parseAnimationMolang(src: string): Script {
-  return new Parser(src, true).script();
+  return new Parser(src.replace(/\b(\d+\.?\d*|\.\d+)[fF](?![A-Za-z0-9_])/g, '$1'), true).script();
 }
 
 /** Returns the first syntax problem in `src`, or null. An empty string is valid. */

@@ -80,6 +80,22 @@ export function opaque(img: Rgba): Rgba {
   return { ...img, data };
 }
 
+/**
+ * A .tga entity texture as it is drawn. Its alpha is either a material mask (glowing eyes, a cat's collar: soft values spread
+ * over the used texels, so the image must be drawn opaque) or real cut-out transparency (a phantom's wing tips, the outer layer
+ * of a drowned, a dragon's wings: almost only 0 and nearly 255). The two are told apart by how many texels have a soft alpha.
+ */
+export function entityTga(img: Rgba): Rgba {
+  let soft = 0;
+  let clear = 0;
+  for (let i = 3; i < img.data.length; i += 4) {
+    if (img.data[i] === 0) clear++;
+    else if (img.data[i] < 128) soft++;
+  }
+  const texels = img.data.length / 4;
+  return clear > 0 && soft <= texels * 0.01 ? img : opaque(img);
+}
+
 /** The top-left `size` x `size` part of an image (the texture of a flowing liquid is drawn at twice the size). */
 export function cornerOf(img: Rgba, size: number): Rgba {
   if (img.width <= size || img.height < size) return img;
