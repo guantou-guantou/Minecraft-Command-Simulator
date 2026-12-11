@@ -144,6 +144,8 @@ export interface DesktopApi {
   importerForgetSession(): Promise<{ saved: boolean }>;
   /** 选一个结构文件，返回绝对路径（子进程要自己读盘）。 */
   importerPickFile(): Promise<string | null>;
+  /** Writes the BDX content (base64, uncompressed) to a temporary .bdx file and returns its path. */
+  importerStageBdx(base64: string): Promise<string>;
   /** 发短信验证码；需要"上行短信"时返回号码与内容。 */
   importerSendSms(mobile: string): Promise<ImporterSmsResult>;
   onImporterEvent(cb: (event: ImporterEvent) => void): () => void;

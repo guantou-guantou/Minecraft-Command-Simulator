@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { desktop, type ImporterEvent, type ImporterStatus } from '../../ui/desktop.ts';
 import { useT } from '../../ui/I18n.tsx';
+import type { PluginContext } from '../host.ts';
+import type { Dimension } from '../../language/dimension.ts';
+import { SceneExportError } from '../../engine/scene-export.ts';
+import { guardFunctions } from '../../ui/functionsGuard.ts';
+import { sceneToBdx, toBase64 } from './sceneBdx.ts';
 
 /**
  * 导入面板：登录一次（邮箱密码 / 手机验证码），之后每次只需要结构文件 + 坐标。
@@ -8,7 +13,7 @@ import { useT } from '../../ui/I18n.tsx';
  * 渲染层**不碰**协议代码，也不碰密码：一切通过 `desktop.importer*` 交给主进程，
  * 真正的导入跑在打包进来的子进程里（`dist-importer/importer/cli.js gui`）。
  */
-export function ImporterPanel() {
+export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
   const [status, setStatus] = useState<ImporterStatus | null>(null);
   const [tab, setTab] = useState<'password' | 'sms'>('password');
@@ -143,7 +148,7 @@ export function ImporterPanel() {
     if (path) setFile(path);
   };
 
-  const start = async () => {
+  const start = async (over?: { file: string; at: [number, number, number] }) => {
     setLog([]);
     setResult('');
     setProgress(null);
@@ -155,12 +160,28 @@ export function ImporterPanel() {
         serverNumber,
         ...(serverId ? { serverId } : {}),
         ...(serverPassword ? { serverPassword } : {}),
-        file,
-        at: at.map(Number) as [number, number, number],
+        file: over?.file ?? file,
+        at: over?.at ?? (at.map(Number) as [number, number, number]),
       });
     } catch (err) {
       setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
       setRunning(false);
+    }
+  };
+
+  /** Builds the current script's scene as a temporary BDX and imports it at the scene's own coordinates, in one click. */
+  const saveAndImport = async () => {
+    try {
+      const dim = (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+      if (!(await guardFunctions(ctx.program, ctx.program.chains.flatMap((c) => c.nodes.map((n) => n.command)), t))) return;
+      const r = sceneToBdx(ctx.program, dim);
+      const path = await api.importerStageBdx(toBase64(r.content));
+      setFile(path);
+      setAt([String(r.origin[0]), String(r.origin[1]), String(r.origin[2])]);
+      setResult('');
+      await start({ file: path, at: r.origin });
+    } catch (err) {
+      setResult(`${t('importer.failed')}: ${err instanceof SceneExportError ? err.message : err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -295,8 +316,11 @@ export function ImporterPanel() {
       )}
 
       <div className="row">
-        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={start}>
+        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={() => void start()}>
           {running ? t('importer.running') : t('importer.start')}
+        </button>
+        <button disabled={running || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
+          {t('importer.saveImport')}
         </button>
         <button disabled={!running} onClick={() => void api.importerCancel()}>
           {t('importer.cancel')}

@@ -294,6 +294,15 @@ function registerIpc() {
       return null;
     }
   });
+  // 导入面板的"保存并导入"：把当前场景写成临时 BDX（只有结构，不含任何账号信息），返回路径交给导入器
+  ipcMain.handle('importer:stage-bdx', (_e, base64) => {
+    if (typeof base64 !== 'string') throw new Error('缺少结构内容');
+    const dir = path.join(app.getPath('temp'), 'mcsim-import');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'scene.bdx');
+    atomicWrite(fs, file, bdxFile(Buffer.from(base64, 'base64')));
+    return file;
+  });
   ipcMain.handle('structure:export-bdx', async (_e, suggested, base64) => {
     if (typeof base64 !== 'string') return null;
     const r = await dialog.showSaveDialog(win, { defaultPath: String(suggested || 'structure.bdx'), filters: [{ name: 'BDX', extensions: ['bdx'] }] });

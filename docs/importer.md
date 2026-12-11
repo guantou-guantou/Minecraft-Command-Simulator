@@ -276,3 +276,7 @@ On 2026-12-09 the whole flow ran on a live rental server with the default settin
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
+
+## 保存并导入(0.8.0 开发中)
+
+导入面板的“保存并导入”按钮:渲染进程用 `src/plugins/importer/sceneBdx.ts` 把当前脚本场景(`panelState` 里的 `dim`,默认主世界)生成 BDX 内容,主进程 `importer:stage-bdx` 写到系统临时目录的 `mcsim-import/scene.bdx`(只含结构),再按场景原点走原来的 `importer:start`。导入流程本身没有改动,协议和风险提示同前。

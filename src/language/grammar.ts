@@ -1,3 +1,4 @@
+import { DIMENSIONS } from './dimension.ts';
 import { ADMIN_COMMANDS, KNOWN_COMMANDS, PRESENTATION_COMMANDS } from '../engine/known-commands.ts';
 import { posSpan } from './coords.ts';
 /** Declarative syntax of the commands the simulator knows, shared by completion and its tests. */
@@ -42,7 +43,7 @@ const chain = (): G =>
       A(
         S(L('as'), target()),
         S(L('at'), target()),
-        S(L('in'), KW('dimension', ['overworld', 'nether', 'the_end'])),
+        S(L('in'), KW('dimension', DIMENSIONS)),
         S(L('positioned'), A(S(L('as'), target()), pos('position'))),
         S(L('rotated'), A(S(L('as'), target()), rotPair)),
         S(L('facing'), A(S(L('entity'), target(), KW('anchor', ['feet', 'eyes'])), pos('position'))),

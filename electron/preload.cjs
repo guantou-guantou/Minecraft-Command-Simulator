@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('desktop', {
   importerForgetSession: () => ipcRenderer.invoke('importer:forget-session'),
   importerLogin: (req) => ipcRenderer.invoke('importer:login', req),
   importerPickFile: () => ipcRenderer.invoke('importer:pick-file'),
+  importerStageBdx: (base64) => ipcRenderer.invoke('importer:stage-bdx', base64),
   importerSendSms: (mobile) => ipcRenderer.invoke('importer:send-sms', mobile),
   onImporterEvent: listen('importer:event'),
   exportFolder: (files) => ipcRenderer.invoke('file:export-folder', files),

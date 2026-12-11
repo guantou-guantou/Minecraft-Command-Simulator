@@ -23,13 +23,14 @@ const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k
 const mid = (c: Vec3[]): Vec3 => [0, 1, 2].map((i) => c.reduce((s, p) => s + p[i], 0) / c.length) as Vec3;
 
 /** A frame (four strips) lying just above a face, `width` blocks wide and inset by `inset` from its edge. */
-function frame(out: Batches, corners: Vec3[], normal: Vec3, color: string, width: number, overlay = false): void {
+/** An outline ring on a face: `edge` is how far out it starts (1 = the face edge), `width` its thickness; rings of different kinds use different `edge` so they sit side by side. */
+function frame(out: Batches, corners: Vec3[], normal: Vec3, color: string, width: number, overlay = false, edge = 0.9): void {
   const b = batch(out, solidTexture(color), undefined, undefined, overlay);
   const c = mid(corners);
   const lift = overlay ? 0.01 : 0.006;
   const shrink = (p: Vec3, k: number): Vec3 => add(add(c, sub(p, c), k), normal, lift);
-  const outer = corners.map((p) => shrink(p, 0.9));
-  const inner = corners.map((p) => shrink(p, 0.9 - width));
+  const outer = corners.map((p) => shrink(p, edge));
+  const inner = corners.map((p) => shrink(p, edge - width));
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
     quad(b, [outer[i], outer[j], inner[j], inner[i]], [0, 0, 1, 1]);
@@ -48,9 +49,9 @@ export function chainBatches(blocks: BlockInfo[], o: ChainSceneOptions): Batches
         quadUv(b, f.corners, f.uv.map(([u, v]) => [u / 16, v / 16] as [number, number]));
       }
       const kind = f.role === 'front' ? linkOf.get(blk.key) : undefined;
-      if (kind) frame(out, f.corners, f.normal, LINK[kind], 0.12);
-      if (o.ran?.has(blk.key)) frame(out, f.corners, f.normal, '#ffd34a', 0.08);
-      if (o.step === blk.key) frame(out, f.corners, f.normal, '#4aa3ff', 0.12);
+      if (kind) frame(out, f.corners, f.normal, LINK[kind], 0.06, false, 0.96);
+      if (o.ran?.has(blk.key)) frame(out, f.corners, f.normal, '#ffd34a', 0.06, false, 0.89);
+      if (o.step === blk.key) frame(out, f.corners, f.normal, '#4aa3ff', 0.06, false, 0.82);
       if (o.selected === blk.key) frame(out, f.corners, f.normal, '#ffffff', 0.1, true);
     }
   });

@@ -322,6 +322,7 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
         continue;
       }
     }
+    const oldDim = v.dim;
     v.dim = ctxDim(ctx);
     if (to) {
       v.pos = [...to.pos];
@@ -335,7 +336,7 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
     moved++;
     env.emit({
       type: 'change', tick: env.tick, line: env.line, target: label(v),
-      what: `moved ${oldPos} -> ${fmt(v.pos)}, rotation ${oldRot} -> ${fmt(v.rot)}`,
+      what: `moved ${oldPos} -> ${fmt(v.pos)}, rotation ${oldRot} -> ${fmt(v.rot)}${oldDim !== v.dim ? `; dimension ${oldDim} -> ${v.dim}` : ''}`,
     });
   }
   if (!moved) throw new CommandError('failed', 'tp: no target could be teleported');

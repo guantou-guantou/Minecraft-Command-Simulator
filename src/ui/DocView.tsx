@@ -1,3 +1,4 @@
+import type { Key } from './i18n.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 
@@ -35,6 +36,9 @@ import { parseMcText } from './mctext.ts';
 import { Splitter } from './Splitter.tsx';
 
 const MAX_ROWS = 500;
+
+/** Plugin panel titles are registered in English; these keys give the shown name in the current language. */
+const PANEL_KEYS: Record<string, Key> = {'Chains': 'panel.chains', 'FMBE': 'panel.fmbe', 'Import': 'panel.import', 'nx tree': 'panel.nxtree', 'Particles': 'panel.particles', 'Profile': 'panel.profile', 'Scoreboard': 'panel.scoreboard', 'SDBE': 'panel.sdbe', 'Structures': 'panel.structures', 'Tests': 'panel.tests'};
 
 export interface ViewActions {
   run(): void;
@@ -278,7 +282,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
         {desktop && <button disabled={!program.functions.length} onClick={() => void desktop?.exportFolder(exportFunctionFiles(program))}>{t('tb.exportFunctions')}</button>}
         <span className="sep" />
         {host.panels.map((p) => (
-          <button key={p.id} className={panelId === p.id ? 'on' : ''} onClick={() => setPanelId(panelId === p.id ? null : p.id)}>{p.title}</button>
+          <button key={p.id} className={panelId === p.id ? 'on' : ''} onClick={() => setPanelId(panelId === p.id ? null : p.id)}>{PANEL_KEYS[p.title] ? t(PANEL_KEYS[p.title]) : p.title}</button>
         ))}
         <button className={aiOpen ? 'on' : ''} onClick={() => setPanelId(aiOpen ? null : 'ai')}>{t('ai.title')}</button>
         <span className="sep" />
@@ -441,7 +445,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onReset={() => setLayout({ ...layout, drawer: DEFAULT_LAYOUT.drawer })}
             />
             <div className="drawer" ref={drawerRef} style={{ flex: `0 1 ${layout.drawer}px`, minWidth: MIN.drawer }}>
-              <h3>{aiOpen ? t('ai.title') : panel?.title}<button className="close" onClick={() => setPanelId(null)}>x</button></h3>
+              <h3>{aiOpen ? t('ai.title') : panel && PANEL_KEYS[panel.title] ? t(PANEL_KEYS[panel.title]) : panel?.title}<button className="close" onClick={() => setPanelId(null)}>x</button></h3>
               <div className="drawerbody">
                 {aiOpen ? <AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} /> : panel?.render({ sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const s = new Simulation(program); s.library = library.current; host.apply(s); return s; }, insertText: (t) => setText(`${text.replace(/\s*$/, '')}\n${t}\n`) })}
               </div>

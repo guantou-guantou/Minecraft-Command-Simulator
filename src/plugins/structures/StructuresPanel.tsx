@@ -33,6 +33,7 @@ interface Pending {
 export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
   const [msg, setMsg] = useState('');
+  const [chosenDim, setChosenDim] = useState<Dimension | null>(null);
   const [addToLibrary, setAddToLibrary] = useState(true);
   const [entityCmds, setEntityCmds] = useState(true);
   const [selfDestruct, setSelfDestruct] = useState(true);
@@ -93,8 +94,9 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     setPending(null);
   };
 
-  /** The dimension the Chains panel shows is the one that is exported (structure files have no dimension). */
-  const exportDim = () => (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+  /** The dimension to export (structure files have no dimension): the one picked here, else the one the Chains panel shows. */
+  const exportDim = (): Dimension => chosenDim ?? (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+  const declaredDims = (): Dimension[] => [...new Set<Dimension>(['overworld', exportDim(), ...[...ctx.program.blocks, ...ctx.program.fills, ...ctx.program.entities, ...ctx.program.chains].map((d) => d.dm ?? 'overworld')])];
   const dimNote = (others: Dimension[]) => (exportDim() !== 'overworld' || others.length ? t('struct.sceneDim', { dim: exportDim(), others: others.join(', ') || '-' }) : '');
   const sceneCommands = () => ctx.program.chains.flatMap((c) => c.nodes.map((n) => n.command));
   const doScene = async () => {
@@ -154,6 +156,11 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
       <div className="nxrow">
         <button onClick={doImport}>{t('struct.import')}</button>
         <button onClick={doToScript}>{t('struct.toScript')}</button>
+        <label title={t('struct.dimTitle')}>{t('dim.label')}{' '}
+          <select value={exportDim()} onChange={(e) => setChosenDim(e.target.value as Dimension)}>
+            {declaredDims().map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </label>
         <button onClick={doScene}>{t('struct.scene')}</button>
         <button onClick={doSceneBdx}>{t('struct.sceneBdx')}</button>
         <label><input type="checkbox" checked={addToLibrary} onChange={(e) => setAddToLibrary(e.target.checked)} /> {t('struct.sceneAdd')}</label>

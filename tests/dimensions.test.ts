@@ -207,3 +207,35 @@ test('completion offers dm= and the dimension names', () => {
   assert.ok(at('block(type=stone, pos=(0, 0, 0), dm=dm2').includes('dm20'));
   assert.ok(at('block(type=stone, pos=(0, 0, 0), dm=the').includes('the_end'));
 });
+
+import { diagnose } from '../src/diagnose.ts';
+
+test('the command check accepts execute in for every dimension and rejects others', () => {
+  const bad = (d: string) => diagnose(`chain a:\n    cb(mode=imp)\n    /execute in ${d} run say hi\n`).all.map((x) => x.message).join('|');
+  for (const d of ['overworld', 'nether', 'the_end', 'dm3', 'dm20']) assert.equal(bad(d), '', d);
+  assert.notEqual(bad('dm21'), '');
+});
+
+test('tp across dimensions says so in the log', () => {
+  const sim = new Simulation(parse(''));
+  run(sim, '/summon pig 1 64 1');
+  run(sim, '/execute in dm9 run tp @e[type=pig] 2 70 2');
+  const text = sim.events.map((e) => (e.type === 'change' ? e.what : '')).join('\n');
+  assert.match(text, /dimension overworld -> dm9/);
+  run(sim, '/execute in dm9 run tp @e[type=pig] 3 70 3');
+  assert.equal(sim.events.filter((e) => e.type === 'change' && /dimension/.test(e.what)).length, 1, 'no note when the dimension stays');
+});
+
+import { sceneToBdx } from '../src/plugins/importer/sceneBdx.ts';
+import { parseBdx, bdxToCells } from '../src/bdx/bdx.ts';
+
+test('save and import: the scene of one dimension becomes BDX content with its origin', () => {
+  const prog = parse('block(type=stone, pos=(3, 64, 4))\nblock(type=gold_block, pos=(7, 65, 9), dm=nether)\nblock(type=dirt, pos=(9, 65, 9), dm=nether)\n');
+  const a = sceneToBdx(prog, 'overworld');
+  assert.deepEqual(a.origin, [3, 64, 4]);
+  assert.equal(a.blocks, 1);
+  const n = sceneToBdx(prog, 'nether');
+  assert.deepEqual(n.origin, [7, 65, 9]);
+  assert.equal(n.blocks, 2);
+  assert.deepEqual(bdxToCells(parseBdx(n.content)).cells.map((c) => c.block.id).sort(), ['minecraft:dirt', 'minecraft:gold_block']);
+});
