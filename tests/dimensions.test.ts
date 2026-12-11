@@ -130,3 +130,20 @@ test('language: a wrong dm= is an error that names the dimensions', () => {
   const prog = parse('block(type=stone, pos=(1, 64, 1), dm=moon)\n');
   assert.match(JSON.stringify(prog.diagnostics ?? []), /dm must be overworld, nether, the_end or dm3 to dm20/);
 });
+
+test('command blocks run in their own dimension (chain dm=, structure-loaded blocks), cell by cell', () => {
+  const src = [
+    'chain n(position=(20, 64, 20), dm=nether):',
+    '    cb(mode=imp, power=always_on)',
+    '    /setblock ~ ~1 ~ gold_block',
+    '    cb(mode=cha)',
+    '    /setblock ~ ~2 ~ iron_block',
+    '',
+  ].join('\n');
+  const sim = new Simulation(parse(src));
+  sim.advance(3);
+  assert.equal(sim.world.getBlock([20, 65, 20], 'nether'), 'minecraft:gold_block', 'the command ran in the nether');
+  assert.equal(sim.world.getBlock([21, 66, 20], 'nether'), 'minecraft:iron_block', 'and so did the chained block');
+  assert.equal(sim.world.getBlock([20, 65, 20]), 'minecraft:air');
+  assert.equal(sim.world.blocks.size, 0);
+});

@@ -1,3 +1,4 @@
+import type { Dimension } from '../language/dimension.ts';
 import { DIRS, DIR_ID, DIR_VEC, type Chain, type ChainNode, type Dir, type FunctionDecl, type Program, type Vec3 } from '../language/types.ts';
 import type { StructureTemplate } from './structure.ts';
 import { createBuiltinRegistry } from './builtins.ts';
@@ -51,10 +52,12 @@ export interface LineStat {
   leaves: number;
 }
 
-type Job = { tick: number; chain: Chain; idx: number } | { tick: number; pos: Vec3 };
+type Job = { tick: number; chain: Chain; idx: number } | { tick: number; pos: Vec3; dim?: Dimension };
 
 const CHAIN_BLOCK = 'minecraft:chain_command_block';
 const key = (p: Vec3) => p.join(',');
+/** The key of a command block cell: the overworld ones stay `x,y,z`, the others get their dimension in front. */
+const ck = (p: Vec3, dim?: Dimension) => (dim && dim !== 'overworld' ? `${dim}|${key(p)}` : key(p));
 const add = (p: Vec3, d: Vec3) => p.map((v, i) => v + d[i]) as Vec3;
 const dirOf = (data: BlockData): Dir => DIRS.find((d) => DIR_ID[d] === data.states.facing_direction) ?? 'east';
 
@@ -131,7 +134,7 @@ export class Simulation {
     this.ranOrder = [];
     this.ran.clear();
     this.declared.clear();
-    for (const c of this.program.chains) c.nodes.forEach((n, index) => n.pos && this.declared.set(key(n.pos), { chain: c.name, index }));
+    for (const c of this.program.chains) c.nodes.forEach((n, index) => n.pos && this.declared.set(ck(n.pos, c.dm), { chain: c.name, index }));
     this.states.clear();
     this.blockRt.clear();
     for (const c of this.program.chains) this.states.set(c.name, { powered: false, last: c.nodes.map(() => false) });
@@ -151,9 +154,9 @@ export class Simulation {
     return chain;
   }
 
-  private rt(p: Vec3): BlockRuntime {
-    let r = this.blockRt.get(key(p));
-    if (!r) this.blockRt.set(key(p), (r = { powered: false, last: false }));
+  private rt(p: Vec3, dim?: Dimension): BlockRuntime {
+    let r = this.blockRt.get(ck(p, dim));
+    if (!r) this.blockRt.set(ck(p, dim), (r = { powered: false, last: false }));
     return r;
   }
 
@@ -164,10 +167,10 @@ export class Simulation {
     return resolveTargets(selector, { executor: null, pos: from, rot: [0, 0], anchor: 'feet' }, this.world);
   }
 
-  runCommand(text: string, executor: Entity | null, pos: Vec3, line = 0, rotation?: [number, number], source: 'block' | 'console' = 'console'): boolean {
+  runCommand(text: string, executor: Entity | null, pos: Vec3, line = 0, rotation?: [number, number], source: 'block' | 'console' = 'console', dim?: Dimension): boolean {
     const t0 = performance.now();
     const leaves = this.leafCount;
-    const ok = this.runCommandCore(text, executor, pos, line, rotation, source);
+    const ok = this.runCommandCore(text, executor, pos, line, rotation, source, dim);
     if (line > 0) {
       const s = this.profile.lines.get(line) ?? { runs: 0, fail: 0, ms: 0, leaves: 0 };
       s.runs++;
@@ -179,7 +182,7 @@ export class Simulation {
     return ok;
   }
 
-  private runCommandCore(text: string, executor: Entity | null, pos: Vec3, line: number, rotation: [number, number] | undefined, source: 'block' | 'console'): boolean {
+  private runCommandCore(text: string, executor: Entity | null, pos: Vec3, line: number, rotation: [number, number] | undefined, source: 'block' | 'console', dim?: Dimension): boolean {
     const rot: [number, number] = rotation ? [...rotation] : executor ? [...executor.rot] : [0, 0];
     const src = text.trim().replace(/^\//, '');
     if (!src) return false;
@@ -209,7 +212,7 @@ export class Simulation {
     };
     const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++ };
     try {
-      const ok = executeCommand(src, { executor, pos, rot, anchor: 'feet' as const }, env) > 0;
+      const ok = executeCommand(src, { executor, pos, rot, anchor: 'feet' as const, ...(dim ? { dim } : {}) }, env) > 0;
       if (dropped) {
         this.note(line, 'unimplemented', ` further trace/change event(s) were not recorded (budget: ${this.traceBudget} per command)`);
       }
@@ -243,7 +246,7 @@ export class Simulation {
       return { line: node.line, success: false, skipped: true };
     }
     this.executed++;
-    last[idx] = this.runCommand(node.command, null, this.origin(node), node.line, chain.rotation, 'block');
+    last[idx] = this.runCommand(node.command, null, this.origin(node), node.line, chain.rotation, 'block', chain.dm);
     return { line: node.line, success: last[idx], skipped: false };
   }
 
@@ -265,7 +268,7 @@ export class Simulation {
     const entry = chain.nodes[0];
     if (!entry) return;
     if (entry.pos) {
-      this.activateAt(entry.pos, chain.nodes.flatMap((n) => (n.pos ? [n.pos] : [])), entry.line);
+      this.activateAt(entry.pos, chain.nodes.flatMap((n) => (n.pos ? [n.pos] : [])), entry.line, chain.dm);
       return;
     }
     const st = this.states.get(name)!;
@@ -279,28 +282,28 @@ export class Simulation {
   }
 
   /** Powers the command block at a world position (and optionally more blocks) and triggers it. */
-  activateAt(pos: Vec3, alsoPower: Vec3[] = [], line = 0): void {
-    const data = this.blockAt(pos);
+  activateAt(pos: Vec3, alsoPower: Vec3[] = [], line = 0, dim?: Dimension): void {
+    const data = this.blockAt(pos, dim);
     const mode = data && COMMAND_BLOCK_MODE[data.id];
     if (!data || !mode) {
       this.note(line, 'condition_false', `not activated: (${pos.join(', ')}) is not a command block`);
       return;
     }
-    if (mode === 'rep' && this.rt(pos).powered) return;
-    this.rt(pos).powered = true;
-    for (const p of alsoPower) this.rt(p).powered = true;
+    if (mode === 'rep' && this.rt(pos, dim).powered) return;
+    this.rt(pos, dim).powered = true;
+    for (const p of alsoPower) this.rt(p, dim).powered = true;
     if (mode === 'cha') {
-      if (!this.fedBy(pos)) this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
+      if (!this.fedBy(pos, dim)) this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
       return;
     }
-    this.enqueueOnce({ tick: this.tick + (mode === 'rep' && cbOf(data).firstTick ? 0 : cbOf(data).delay), pos });
+    this.enqueueOnce({ tick: this.tick + (mode === 'rep' && cbOf(data).firstTick ? 0 : cbOf(data).delay), pos, dim });
   }
 
   /** True when a command block next to `pos` points at it (that block triggers it when it runs). */
-  private fedBy(pos: Vec3): boolean {
+  private fedBy(pos: Vec3, dim?: Dimension): boolean {
     return DIRS.some((d) => {
       const nb = add(pos, DIR_VEC[d]);
-      const data = this.blockAt(nb);
+      const data = this.blockAt(nb, dim);
       if (!data || !COMMAND_BLOCK_MODE[data.id]) return false;
       const to = add(nb, DIR_VEC[dirOf(data)]);
       return to[0] === pos[0] && to[1] === pos[1] && to[2] === pos[2];
@@ -310,18 +313,18 @@ export class Simulation {
   /** A block that is triggered twice in the same tick (for example by initChains and an explicit activate) still runs once. */
   private enqueueOnce(job: Job): void {
     const same = (j: Job) =>
-      j.tick === job.tick && ('pos' in j && 'pos' in job ? key(j.pos) === key(job.pos) : 'chain' in j && 'chain' in job && j.chain === job.chain && j.idx === job.idx);
+      j.tick === job.tick && ('pos' in j && 'pos' in job ? ck(j.pos, j.dim) === ck(job.pos, job.dim) : 'chain' in j && 'chain' in job && j.chain === job.chain && j.idx === job.idx);
     if (!this.queue.some(same)) this.queue.push(job);
   }
 
-  deactivateAt(pos: Vec3): void {
-    this.rt(pos).powered = false;
+  deactivateAt(pos: Vec3, dim?: Dimension): void {
+    this.rt(pos, dim).powered = false;
   }
 
   deactivate(name: string): void {
     const chain = this.chain(name);
     this.states.get(name)!.powered = false;
-    for (const n of chain.nodes) if (n.pos) this.rt(n.pos).powered = false;
+    for (const n of chain.nodes) if (n.pos) this.rt(n.pos, chain.dm).powered = false;
   }
 
   advance(ticks = 1): void {
@@ -356,9 +359,9 @@ export class Simulation {
     const job = this.queue.find((j) => j.tick <= this.tick);
     if (!job) return null;
     if ('pos' in job) {
-      const data = this.blockAt(job.pos);
+      const data = this.blockAt(job.pos, job.dim);
       const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
-      const d = this.declared.get(key(job.pos));
+      const d = this.declared.get(ck(job.pos, job.dim));
       return { tick: this.tick, line: cb?.line ?? 0, chain: d?.chain ?? null, index: d?.index ?? -1, pos: job.pos, command: cb?.command ?? '' };
     }
     const n = job.chain.nodes[job.idx];
@@ -415,16 +418,16 @@ export class Simulation {
     let command = '';
     let ok: boolean | null = null;
     if ('pos' in job) {
-      this.runBlock(job.pos);
-      const data = this.blockAt(job.pos);
+      this.runBlock(job.pos, job.dim);
+      const data = this.blockAt(job.pos, job.dim);
       const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
-      const d = this.declared.get(key(job.pos));
+      const d = this.declared.get(ck(job.pos, job.dim));
       pos = job.pos;
       line = cb?.line ?? 0;
       command = cb?.command ?? '';
       chain = d?.chain ?? null;
       index = d?.index ?? -1;
-      ok = this.rt(job.pos).last;
+      ok = this.rt(job.pos, job.dim).last;
     } else {
       this.runVirtual(job.chain, job.idx);
       const n = job.chain.nodes[job.idx];
@@ -476,20 +479,20 @@ export class Simulation {
     return false;
   }
 
-  private blockAt(p: Vec3): BlockData | null {
+  private blockAt(p: Vec3, dim?: Dimension): BlockData | null {
     try {
-      return this.world.getBlockData(p);
+      return this.world.getBlockData(p, dim);
     } catch {
       return null;
     }
   }
 
-  private runBlock(pos: Vec3): void {
-    const data = this.blockAt(pos);
+  private runBlock(pos: Vec3, dim?: Dimension): void {
+    const data = this.blockAt(pos, dim);
     const mode = data && COMMAND_BLOCK_MODE[data.id];
     if (!data || !mode) return;
     const cb = cbOf(data);
-    const rt = this.rt(pos);
+    const rt = this.rt(pos, dim);
     if (!this.enabled(cb.line)) return;
     if (mode === 'rep' && !rt.powered) return;
     if (mode === 'cha' && cb.power === 'needs_redstone' && !rt.powered) {
@@ -497,8 +500,8 @@ export class Simulation {
       rt.last = false;
       return;
     }
-    const cell = key(pos);
-    const gen = this.world.generation(pos);
+    const cell = ck(pos, dim);
+    const gen = this.world.generation(pos, dim);
     if (this.ran.get(cell) === gen) {
       this.note(cb.line, 'condition_false', 'skipped: this command block already ran in this tick; writing it again (structure load, clone, setblock) makes it run again');
       return;
@@ -507,19 +510,19 @@ export class Simulation {
     this.ranOrder.push(cell);
     const facing = dirOf(data);
     const behind = add(pos, DIR_VEC[facing].map((v) => -v) as Vec3);
-    if (data.states.conditional_bit === true && !this.blockRt.get(key(behind))?.last) {
+    if (data.states.conditional_bit === true && !this.blockRt.get(ck(behind, dim))?.last) {
       this.note(cb.line, 'condition_false', 'skipped: conditional block, previous block did not succeed');
       rt.last = false;
     } else if (cb.command) {
       this.executed++;
-      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5], cb.line, cb.rotation, 'block');
+      rt.last = this.runCommand(cb.command, null, [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5], cb.line, cb.rotation, 'block', dim);
     } else {
       rt.last = false;
     }
     const target = add(pos, DIR_VEC[facing]);
-    const next = this.blockAt(target);
-    if (next?.id === CHAIN_BLOCK) this.queue.push({ tick: this.tick + cbOf(next).delay, pos: target });
-    if (mode === 'rep' && rt.powered) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos });
+    const next = this.blockAt(target, dim);
+    if (next?.id === CHAIN_BLOCK) this.queue.push({ tick: this.tick + cbOf(next).delay, pos: target, dim });
+    if (mode === 'rep' && rt.powered) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos, dim });
   }
 
   private runVirtual(chain: Chain, idx: number): void {
