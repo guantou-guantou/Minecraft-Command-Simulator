@@ -137,6 +137,9 @@ test('the dragon: a neck and a tail made of the neck box, and a second wing that
     { name: 'wingtip', pivot: [-56, 24, 0], cubes: [{ origin: [-112, 22, -2], size: [56, 4, 4], uv: [112, 136] }] },
     { name: 'wing1', pivot: [12, 19, 2], cubes: [{ origin: [-44, 15, -2], size: [56, 8, 8], uv: [112, 88] }] },
     { name: 'wingtip1', pivot: [-56, 24, 0], cubes: [{ origin: [-112, 22, -2], size: [56, 4, 4], uv: [112, 136] }] },
+    { name: 'rearleg', pivot: [-16, 8, 42], cubes: [{ origin: [-24, -20, 34], size: [16, 32, 16], uv: [0, 0] }] },
+    { name: 'rearlegtip', pivot: [0, -8, -4], cubes: [{ origin: [-6, -38, -4], size: [12, 32, 12], uv: [0, 0] }] },
+    { name: 'rearfoot', pivot: [0, -7, 4], cubes: [{ origin: [-9, -13, -16], size: [18, 6, 24], uv: [0, 0] }] },
   ] }] })) p.geometries.set(k, v);
   const g = mendDragon(p.geometries.get('geometry.dragon')!);
   const names = g.bones.map((b) => b.name);
@@ -146,6 +149,11 @@ test('the dragon: a neck and a tail made of the neck box, and a second wing that
   const wing1 = g.bones.find((b) => b.name === 'wing1')!;
   assert.deepEqual([wing1.pivot[0], wing1.cubes[0].origin[0]], [12, 12], 'the second wing reaches out to the left, from x = 12 to 68');
   assert.deepEqual(g.bones.find((b) => b.name === 'wingtip1')!.pivot, [56, 24, 0]);
+  const leg = (n: string) => g.bones.find((x) => x.name === n)!;
+  assert.deepEqual([leg('rearlegtip').parent, leg('rearfoot').parent], ['rearleg', 'rearlegtip']);
+  assert.deepEqual(leg('rearlegtip').pivot, [-16, -24, 38], 'the game puts the lower leg 32 pixels below the thigh joint, a foot 31 below that');
+  assert.deepEqual(leg('rearfoot').pivot, [-16, -55, 42]);
+  assert.deepEqual(leg('rearlegtip').cubes[0].origin, [-22, -54, 38], 'and its box hangs from there');
 });
 
 test('a goat has its horns, a rabbit its own size', () => {

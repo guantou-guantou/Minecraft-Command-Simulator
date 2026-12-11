@@ -136,9 +136,10 @@ export function mendDragon(g: Geometry): Geometry {
     const up = parentName ? byName.get(parentName) : undefined;
     if (!up) return b;
     const at = absolute.get(parentName) ?? (up.pivot as [number, number, number]);
-    const pivot: [number, number, number] = [at[0] + b.pivot[0], at[1] + b.pivot[1], at[2] + b.pivot[2]];
+    // the file's y of a part written relative to the one above has 24 added (the conversion from the code's y-down turned a distance into a height)
+    const pivot: [number, number, number] = [at[0] + b.pivot[0], at[1] + b.pivot[1] - 24, at[2] + b.pivot[2]];
     absolute.set(b.name, pivot);
-    return { ...b, parent: parentName, pivot, cubes: b.cubes.map((c) => ({ ...c, origin: [c.origin[0] + at[0], c.origin[1] + at[1], c.origin[2] + at[2]] as [number, number, number] })) };
+    return { ...b, parent: parentName, pivot, cubes: b.cubes.map((c) => ({ ...c, origin: [c.origin[0] + at[0], c.origin[1] - 24 + at[1], c.origin[2] + at[2]] as [number, number, number] })) };
   };
   const ordered = ['rearlegtip', 'rearfoot', 'rearlegtip1', 'rearfoot1', 'frontlegtip', 'frontfoot', 'frontlegtip1', 'frontfoot1'];
   const placed = new Map<string, Geometry['bones'][number]>();
