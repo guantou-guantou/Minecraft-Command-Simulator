@@ -246,7 +246,7 @@ Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LIN
 | error `kind: risk` | the account hit risk control: stop, verify manually, then `rm` the marker / wait out `NC_RISK_COOLDOWN_MS` |
 | `缺少链接握手的私钥` | import the link key in the panel (it is not shipped) |
 | `设备注册失败` | the device registration was refused: check the reply text; as a fallback give `NC_DEVICE_*` of a device you own |
-| `verify_sms` says the code is wrong | the code is single-use and short-lived; request a new one |
+| `verify_sms` says the code is wrong | the code is single-use and short-lived; request a new one. If you changed the phone number: `importer:login` uses the SAVED number, so the panel now saves the typed number/account before it logs in (before 0.8.0 the code was sent to the new number and checked against the old one) |
 | every command `rejected` | first check op (see "Waiting for op"), then whether the bot reached the area |
 | `kind: permission` | the bot has no rights yet: `/op <bot>` in the game, then retry |
 | import "finishes" but chat shows nothing | `NC_DEBUG=1` and look for `[raw] → id=78` and the flush |

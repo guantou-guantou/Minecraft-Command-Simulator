@@ -120,6 +120,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const login = async () => {
     setResult('');
     try {
+      // The code was sent to the number typed here, but the main process logs in with the SAVED number: save what is typed first,
+      // otherwise a new number is verified as the old one and the (correct) code is rejected.
+      if (tab === 'sms' && mobile) await api.importerSaveCredentials({ mobile });
+      else if (tab === 'password' && account && password) await api.importerSaveCredentials({ account, password });
       await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code, ...(upstream && !code ? { upstream: upstream.content } : {}) } : {}) });
       setUpstream(null);
       setStatus(await api.importerStatus());

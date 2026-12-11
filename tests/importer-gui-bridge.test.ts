@@ -110,6 +110,11 @@ test('主进程桥：凭据经 encrypt/decrypt 存回，清除后为空', () => 
     assert.equal(bridge.loadCredentials(ctx), null);
     assert.deepEqual(bridge.saveCredentials(ctx, { account: 'a@b.c', password: 'p' }), { saved: true });
     assert.deepEqual(bridge.loadCredentials(ctx), { account: 'a@b.c', password: 'p' });
+    // saving the phone number keeps the account, and a new number replaces the old one
+    bridge.saveCredentials(ctx, { mobile: '13800138000' });
+    assert.deepEqual(bridge.loadCredentials(ctx), { account: 'a@b.c', password: 'p', mobile: '13800138000' });
+    bridge.saveCredentials(ctx, { mobile: '13900139000' });
+    assert.equal(bridge.loadCredentials(ctx)?.mobile, '13900139000');
     assert.deepEqual(bridge.clearCredentials(ctx), { saved: false });
     assert.equal(bridge.loadCredentials(ctx), null);
   } finally {

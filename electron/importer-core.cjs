@@ -51,7 +51,9 @@ const saveCredentials = ({ userData, crypto: crypt }, payload) => {
   if (!Object.keys(clean).length) throw new Error('没有可保存的凭据');
   const file = settingsFile(userData);
   const settings = readJson(file) || {};
-  settings.credentials = crypt.encrypt(JSON.stringify(clean)).toString('base64');
+  // merge: saving the typed phone number must not drop a saved account and password (and the other way round)
+  const before = loadCredentials({ userData, crypto: crypt }) || {};
+  settings.credentials = crypt.encrypt(JSON.stringify({ ...before, ...clean })).toString('base64');
   settings.savedAt = new Date().toISOString();
   writeJson(file, settings);
   return { saved: true };
