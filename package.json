@@ -1,8 +1,8 @@
 {
     "name": "mc-command-sim",
     "productName": "MC Command Simulator",
-    "version": "0.7.0",
-    "description": "Offline simulator for Minecraft Bedrock commands",
+    "version": "0.8.0",
+    "description": "Development toolchain for Minecraft Bedrock (NetEase) command projects: write, check, test, preview, export and import",
     "author": "MC Command Simulator",
     "private": true,
     "bin": {

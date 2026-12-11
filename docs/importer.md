@@ -277,6 +277,6 @@ On 2026-12-09 the whole flow ran on a live rental server with the default settin
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
 
-## 导入当前场景(0.8.0 开发中)
+## 导入当前场景(0.8.0)
 
-导入面板的“导入当前场景”按钮:渲染进程用 `src/plugins/importer/sceneBdx.ts` 把当前脚本场景(`panelState` 里的 `dim`,默认主世界)生成 BDX 内容,主进程 `importer:stage-bdx` 写到系统临时目录的 `mcsim-import/scene.bdx`(只含结构),再按场景原点走原来的 `importer:start`。导入流程本身没有改动,协议和风险提示同前。
+导入面板的“导入当前场景”按钮:渲染进程用 `src/plugins/importer/sceneBdx.ts` 把当前脚本场景(`panelState` 里的 `dim`,即视图面板正在看的维度,默认主世界)生成 BDX 内容,主进程 `importer:stage-bdx` 写到系统临时目录的 `mcsim-import/scene.bdx`(只含结构),再按场景原点走原来的 `importer:start`。导入流程本身没有改动,协议和风险提示同前。

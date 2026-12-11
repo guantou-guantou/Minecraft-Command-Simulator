@@ -94,7 +94,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     setPending(null);
   };
 
-  /** The dimension to export (structure files have no dimension): the one picked here, else the one the Chains panel shows. */
+  /** The dimension to export (structure files have no dimension): the one picked here, else the one the View panel shows. */
   const exportDim = (): Dimension => chosenDim ?? (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
   const declaredDims = (): Dimension[] => [...new Set<Dimension>(['overworld', exportDim(), ...[...ctx.program.blocks, ...ctx.program.fills, ...ctx.program.entities, ...ctx.program.chains].map((d) => d.dm ?? 'overworld')])];
   const dimNote = (others: Dimension[]) => (exportDim() !== 'overworld' || others.length ? t('struct.sceneDim', { dim: exportDim(), others: others.join(', ') || '-' }) : '');
