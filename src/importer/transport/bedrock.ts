@@ -255,7 +255,7 @@ export class BedrockTransport implements Transport {
     const itemId = this.findItemId(0) ?? Number(process.env.NC_SIGN_ITEM ?? 383);
     const rid = this.blockRids.get(base.join(',')) ?? 0;
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] place itemId=${itemId} baseRid=${rid}\n`);
-    this.link.send(this.buildPlaceTransaction(base, 1, 0, itemId, rid));   // face 1 = 上面
+    this.link.send(this.buildItemUseTransaction(base, 1, 0, itemId, rid));   // face 1 = 上面
     await wait(Number(process.env.NC_PLACE_WAIT_MS ?? 900));
     const root: Nbt = { t: 'compound', v: {} };
     if (front) root.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
@@ -357,24 +357,45 @@ export class BedrockTransport implements Transport {
    * 服务端收到后才会给这块牌子**开编辑会话**（回 `OpenSignEditor(51)`），之后 56 才生效。
    * 用 /setblock 放的牌子不会有这个会话，这就是我们一直写不进去的原因。
    */
-  private buildPlaceTransaction(
+  /**
+   * 「手持物品点方块」事务 —— 这就是玩家**放置方块**时发的包（协议里没有单独的 "place"：
+   * `action_type` 只有 click_block / click_air / break_block，放置就是 click_block + 手里拿着物品）。
+   *
+   * 物品字段按 minecraft-data 1.21.93 的 `Item` 定义写：
+   *   network_id(zigzag) | count(lu16) | metadata(varint) | has_stack_id(u8) | block_runtime_id(zigzag)
+   *   | extra(varint 长度 + { has_nbt(lu16) can_place_on(li32 数组) can_destroy(li32 数组) })
+   */
+  private buildItemUseTransaction(
     pos: [number, number, number], face: number, hotbar: number, itemId: number, runtimeId: number,
   ): Uint8Array {
     const w = new Writer();
     w.varint(30);            // InventoryTransaction
     w.zigzag(0);             // LegacyRequestID
     w.varint(2);             // UseItem
-    w.varint(0);             // Actions
-    w.varint(2);             // ActionType = Place
-    w.varint(1);             // TriggerType = PlayerInput
+    w.varint(0);             // Actions 数量
+    w.varint(0);             // action_type = click_block
+    w.varint(1);             // trigger_type = player_input
     w.zigzag(pos[0]); w.varint(pos[1] >>> 0); w.zigzag(pos[2]);
     w.zigzag(face);
     w.zigzag(hotbar);
-    w.zigzag(itemId);        // 手持物品的 network id
+    // held_item
+    if (itemId > 0) {
+      w.zigzag(itemId);
+      w.u16le(1);            // count
+      w.varint(0);           // metadata
+      w.u8(0);               // has_stack_id
+      w.zigzag(0);           // block_runtime_id
+      const extra = new Writer().u16le(0).u32le(0).u32le(0);   // has_nbt=false, 两个空列表
+      const body = extra.end();
+      w.varint(body.length);
+      w.bytes(body);
+    } else {
+      w.zigzag(0);           // 空手：一个 0 就结束
+    }
     w.f32le(this.selfPos[0]); w.f32le(this.selfPos[1]); w.f32le(this.selfPos[2]);
     w.f32le(pos[0] + 0.5); w.f32le(pos[1] + 1); w.f32le(pos[2] + 0.5);
     w.varint(runtimeId);
-    w.varint(1);             // ClientPrediction = Success
+    w.varint(1);             // client_prediction = success
     return w.end();
   }
 
