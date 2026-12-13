@@ -93,6 +93,13 @@ export interface AuthInputState {
    * 新版把"点方块放方块"这类交互放在这里，而不是单独的 InventoryTransaction 包。
    */
   transaction?: Uint8Array;
+  /**
+   * `input_data` 的编码：
+   *  - `list`（默认，网易实测）：个数 + 每个 flag 的 zigzag id；
+   *  - `varint`：1.21.93 协议定义里的 `InputFlag = bitflags(varint128, big)`，即 LEB128 位图。
+   * 编码不对时服务端会把整包解析错位——表现就是"命令能执行、但位置/朝向一直不更新"。
+   */
+  bitsetStyle?: 'list' | 'varint';
 }
 
 /**
@@ -103,6 +110,17 @@ export interface AuthInputState {
  *  - `list`（默认，实测可用）：先写标志个数（varuint），再写每个标志的 id（zigzag varint32）；
  *  - `bytes`：定长位图，每个 bit 占一个字节（65 个）。
  */
+/** LEB128 位图（协议里的 varint128 bitflags）。 */
+function writeBitsetVarint(w: Writer, value: bigint): void {
+  let v = value < 0n ? 0n : value;
+  do {
+    let b = Number(v & 0x7fn);
+    v >>= 7n;
+    if (v > 0n) b |= 0x80;
+    w.u8(b);
+  } while (v > 0n);
+}
+
 function writeBitset(w: Writer, value: bigint): void {
   if (value < 0n) throw new Error('input_data 不能为负');
   if (value >> 65n) throw new Error('input_data 超出 65 位');
@@ -157,7 +175,9 @@ export function buildPlayerAuthInput(state: AuthInputState, idOverride?: number)
   vec3(w, state.position);
   vec2(w, state.moveVector ?? [0, 0]);
   w.f32le(state.headYaw ?? state.yaw);
-  writeBitset(w, BigInt(state.inputData ?? DEFAULT_INPUT_DATA));
+  const bits = BigInt(state.inputData ?? DEFAULT_INPUT_DATA);
+  if (state.bitsetStyle === 'varint') writeBitsetVarint(w, bits);
+  else writeBitset(w, bits);
   w.varint(state.inputMode ?? Number(process.env.NC_AUTH_INPUT_MODE ?? INPUT_MODE_MOUSE));
   w.varint(state.playMode ?? Number(process.env.NC_AUTH_PLAY_MODE ?? PLAY_MODE_NORMAL));
   w.varint(state.interactionModel ?? Number(process.env.NC_AUTH_MODEL ?? INTERACTION_MODEL_CROSSHAIR));
@@ -235,6 +255,21 @@ class Reader2 {
     this.o += 4;
     return v;
   }
+  varint(): number {
+    return Number(this.varint64());
+  }
+  zigzag(): number {
+    const v = this.varint64();
+    return Number((v >> 1n) ^ -(v & 1n));
+  }
+  bytes(n: number): Uint8Array {
+    const out = this.b.subarray(this.o, this.o + n);
+    this.o += n;
+    return out;
+  }
+  skip(n: number): void {
+    this.o += n;
+  }
 }
 
 /**
@@ -253,6 +288,41 @@ class Reader2 {
  * 真客户端收到 StartGame 后立刻用这个位置发第一个 `PlayerAuthInput`。我们以前报 `0,0,0`，
  * 服务端判「位置异常」直接 Disconnect(180) —— 这是 2 Hz 也被踢的真正原因。
  */
+/**
+ * `StartGame` 里的 `spawn_position`（世界出生点，真实坐标）。
+ *
+ * 实测 BDS 1.21.94 的 `player_position` 是 `(0.5, 32769.62, 0.5)`——**32768 是"位置未定"的哨兵**，
+ * 不是真坐标。把哨兵当自身位置一直上报，服务端会认为这个玩家没真正进入世界：
+ * 命令照常执行，但朝向/位置更新被忽略，方块实体写入也被丢弃（和"没进全"的症状一致）。
+ */
+export function readStartGameSpawnBlock(packet: Uint8Array): [number, number, number] | null {
+  try {
+    const r = new Reader2(packet);
+    r.u8();          // packet id
+    r.zigzag64();    // entity_id
+    r.varint64();    // runtime_entity_id
+    r.zigzag();      // player_gamemode
+    for (let i = 0; i < 3; i += 1) r.f32le();   // player_position
+    for (let i = 0; i < 2; i += 1) r.f32le();   // rotation
+    r.skip(8);       // seed（lu64）
+    r.skip(2);       // biome_type（li16）
+    const nameLen = r.varint();
+    r.skip(nameLen);           // biome_name
+    r.zigzag();      // dimension
+    r.zigzag();      // generator
+    r.zigzag();      // world_gamemode
+    r.u8();          // hardcore
+    r.zigzag();      // difficulty
+    const x = r.zigzag();
+    const y = r.zigzag();
+    const z = r.zigzag();
+    if (![x, y, z].every(Number.isFinite)) return null;
+    return [x, y, z];
+  } catch {
+    return null;
+  }
+}
+
 export function readStartGameSpawn(packet: Uint8Array): { position: [number, number, number]; pitch: number; yaw: number } | null {
   try {
     const r = new Reader2(packet);

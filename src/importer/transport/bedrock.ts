@@ -5,13 +5,13 @@
  * `loginLayout`, `checksum`, ids) rather than constants, because the NetEase build's exact
  * shapes have to come from one real capture - see `docs/导入器-登录层.md`.
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { Reader, Writer } from '../net/bytes.ts';
 import { buildBlockEntityData, buildClickBlock, buildSignClick, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import type { SignResult, SignTask } from '../nbt/sign.ts';
-import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
+import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn, readStartGameSpawnBlock } from '../proto/player-auth-input.ts';
 import { readRuntimeEntityId } from './netease.ts';
 import { BedrockLink, type LinkOptions, type RawChannel } from '../net/link.ts';
 import { LoginClient, PacketId, type LoginLayout } from '../net/login.ts';
@@ -122,11 +122,25 @@ export class BedrockTransport implements Transport {
       if (process.env.NC_DEBUG) process.stderr.write(`[init] SetLocalPlayerAsInitialized runtimeId=${runtimeId}\n`);
     }
     const spawn = readStartGameSpawn(result.startGame);
-    if (spawn) this.selfPos = spawn.position;
+    // `player_position` 在 BDS 上是 (0.5, 32769.6, 0.5) 这种"位置未定"哨兵；换成世界出生点。
+    const bogus = !spawn || Math.abs(spawn.position[1]) > 30000;
+    const block = readStartGameSpawnBlock(result.startGame);
+    if (bogus && block) this.selfPos = [block[0] + 0.5, block[1], block[2] + 0.5];
+    else if (spawn) this.selfPos = spawn.position;
+    process.stderr.write(`[spawn] ${this.selfPos.map((n) => n.toFixed(2)).join(',')}\n`);
+    if (process.env.NC_DUMP_SG) {
+      try { writeFileSync(process.env.NC_DUMP_SG, Buffer.from(result.startGame)); } catch { /* 调试 */ }
+    }
     // 先报几帧位置，再要区块：服务端可能要到知道玩家在哪之后才推真实区块。
     for (let i = 0; i < Number(process.env.NC_INIT_AUTH ?? 4); i += 1) this.authInput();
     link.send(new Uint8Array([0x45, 0x08, 0x40])); // RequestChunkRadius(8)
     this.state = 'connected';
+    // 持续上报（真实客户端 20Hz）。只在初始化/点击时发几帧时，服务端会逐渐不把这个玩家
+    // 当成"在世界里"：命令还能跑，但朝向/交互被忽略。
+    const hz = Number(process.env.NC_AUTH_HZ ?? 20);
+    if (hz > 0) {
+      this.authTimer = setInterval(() => this.authInput(), Math.max(20, Math.round(1000 / hz)));
+    }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_INIT_MS ?? 1200)));
     return { identity, encrypted: result.encrypted };
   }
@@ -142,6 +156,7 @@ export class BedrockTransport implements Transport {
   private selfPitch = 0;
   private selfYaw = 0;
   private authTick = 0n;
+  private authTimer: ReturnType<typeof setInterval> | null = null;
   /** StartGame 里的 runtimeEntityId（PlayerAction 要带它）。 */
   private runtimeIdBig = 0n;
   /** 最近一次服务端下发的背包内容（放置事务要从中取物品 network id）。 */
@@ -214,6 +229,7 @@ export class BedrockTransport implements Transport {
         if (id === 19) {
           const mv = readMovePlayer(packet);
           if (mv) {
+            if (process.env.NC_DEBUG) process.stderr.write(`[mv] ${mv.position.map((n) => n.toFixed(2)).join(',')}\n`);
             this.selfPos = mv.position;
             this.selfPitch = mv.pitch;
             this.selfYaw = mv.yaw;
@@ -298,6 +314,7 @@ export class BedrockTransport implements Transport {
         position: this.selfPos,
         tick: this.authTick,
         neteaseReserved: false,
+      bitsetStyle: 'varint',
         inputData: (1n << 42n) | (1n << 34n),   // start_flying + item_interact
         transaction: useItem,
       }));
@@ -314,6 +331,44 @@ export class BedrockTransport implements Transport {
     return { ok: true, detail: `place itemId=${itemId} rid=${rid}` };
   }
 
+  /**
+   * 把"点击方块"塞进 `PlayerAuthInput` 的 `item_interact` 分支（新版客户端的交互通道），
+   * 而不是单独的 `InventoryTransaction(30)`。手上可以是空气。
+   */
+  private authInputClick(pos: [number, number, number], face: number, itemId = 0, runtimeId = 0) {
+    if (!this.link) return;
+    const w = new Writer();
+    w.zigzag(0);                       // legacy_request_id
+    w.varint(0);                       // actions
+    w.varint(0);                       // action_type = click_block
+    w.varint(1);                       // trigger_type = player_input
+    w.zigzag(pos[0]); w.varint(pos[1] >>> 0); w.zigzag(pos[2]);
+    w.zigzag(face);
+    w.zigzag(0);                       // hotbar slot
+    if (itemId > 0) {
+      w.zigzag(itemId); w.u16le(1); w.varint(0); w.u8(0); w.zigzag(0);
+      const extra = new Writer().u16le(0).u32le(0).u32le(0).end();
+      w.varint(extra.length); w.bytes(extra);
+    } else {
+      w.zigzag(0);
+    }
+    w.f32le(this.selfPos[0]); w.f32le(this.selfPos[1]); w.f32le(this.selfPos[2]);
+    w.f32le(pos[0] + 0.5); w.f32le(pos[1] + 0.5); w.f32le(pos[2] + 0.5);
+    w.varint(runtimeId);
+    w.varint(1);                       // client_prediction = success
+    this.authTick += 1n;
+    this.link.send(buildPlayerAuthInput({
+      pitch: this.selfPitch,
+      yaw: this.selfYaw,
+      position: this.selfPos,
+      tick: this.authTick,
+      neteaseReserved: false,
+      bitsetStyle: 'varint',
+      inputData: (1n << 42n) | (1n << 34n),
+      transaction: w.end(),
+    }));
+  }
+
   /** 原版服的 `PlayerAuthInput`：没有网易那个保留字节。 */
   private authInput() {
     if (!this.link) return;
@@ -324,6 +379,7 @@ export class BedrockTransport implements Transport {
       position: this.selfPos,
       tick: this.authTick,
       neteaseReserved: false,
+      bitsetStyle: 'varint',
     }));
   }
 
@@ -524,6 +580,18 @@ export class BedrockTransport implements Transport {
     const runtimeId = rid ?? 0;
     const face = faceOverride ?? 0;
     if (process.env.NC_SIGN_PLACE === '1') return this.placeSignWrite(pos, front, back);
+    if (process.env.NC_SIGN_AUTHCLICK === '1') {
+      const rid0 = this.blockRids.get(pos.join(',')) ?? 0;
+      await this.standAt(pos);
+      this.authInputClick(pos, face, 0, rid0);
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+      const root: Nbt = { t: 'compound', v: {} };
+      if (front) root.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
+      if (back) root.v.BackText = { t: 'compound', v: { Text: { t: 'string', v: back } } };
+      this.link.send(this.blockActorData(pos, root));
+      await new Promise((r) => setTimeout(r, 500));
+      return { ok: true, detail: `authclick rid=${rid0} face=${face}` };
+    }
     if (process.env.NC_SIGN_HELPER === '1') return this.helperSignWrite(pos, front, back, face);
     await this.standAt(pos);
     const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
@@ -677,6 +745,10 @@ export class BedrockTransport implements Transport {
   }
 
   async close(): Promise<void> {
+    if (this.authTimer) {
+      clearInterval(this.authTimer);
+      this.authTimer = null;
+    }
     this.link?.close();
     this.link = null;
     this.session = null;

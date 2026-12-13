@@ -522,6 +522,7 @@ export class NeteaseTransport implements Transport {
           yaw: this.selfYaw,
           position: this.selfPos,
           tick: this.authTick,
+          ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
         }));
         void this.link.flush();
         if (process.env.NC_AUTH_DEBUG) {
@@ -624,6 +625,7 @@ export class NeteaseTransport implements Transport {
       if (id === 19) {
         const mv = readMovePlayer(packet);
         if (mv && this.runtimeEntityId && mv.runtimeId === this.runtimeEntityId) {
+          if (process.env.NC_DEBUG) process.stderr.write(`[mv] pos=${mv.position.map((n) => n.toFixed(2)).join(',')} pitch=${mv.pitch.toFixed(1)} yaw=${mv.yaw.toFixed(1)}\n`);
           this.selfPos = mv.position;
           this.selfPitch = mv.pitch;
           this.selfYaw = mv.yaw;
@@ -876,7 +878,9 @@ export class NeteaseTransport implements Transport {
     if (process.env.NC_SIGN_OFFICIAL !== '0') return this.writeSignOfficial(pos, front, back);
     // 方块"没有变化"时这个服不推 UpdateBlock（`setblock` 是幂等的），而 `ClickBlock` 的
     // BlockRuntimeID 实测不被校验，所以等不到就用 0 继续——在第二遍导入里放弃才是错的。
-    const rid = (await this.waitBlockRid(pos)) ?? 0;
+    // 参考实现把告示牌的 block runtime id 写死成 3253555881（真人抓包所得）：
+    // 这个服不推 UpdateBlock，我们只能靠常量。可用 NC_SIGN_RID 覆盖。
+    const rid = (await this.waitBlockRid(pos)) ?? Number(process.env.NC_SIGN_RID ?? 0);
     if (process.env.NC_SIGN_ECHO === '1') {
       // 判别实验：点击之后把服务端发来的编辑态 NBT **原样**回发。
       // 若这个都没反应，说明 56 通道另有前提条件（不是内容问题）。
@@ -891,7 +895,8 @@ export class NeteaseTransport implements Transport {
       }
     }
     // BlockFace 传 0：实测传 1 时服务端直接无视这次点击。
-    const face = Number(process.env.NC_SIGN_FACE ?? 0);
+    // 命令行传进来的 face 优先；没有再用环境变量/0。0 是"点底面"，服务端通常不认这次交互。
+    const face = faceOverride ?? Number(process.env.NC_SIGN_FACE ?? 0);
     if (this.editorEcho) {
       const raw = this.lastEditorPacket;
       if (raw) {
@@ -924,6 +929,20 @@ export class NeteaseTransport implements Transport {
       await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_TP_MS ?? 400)));
       this.selfPos = [stand[0] + 0.5, stand[1], stand[2] + 0.5];
       if (standMode !== 'inside') this.selfPos = [stand[0] + 0.5, stand[1] + 1.5, stand[2] + 0.5];
+      // tp … facing 的结果会被我们每帧上报的 auth input 覆盖（客户端权威）。
+      // 所以这里要把上报的朝向算成"正对目标方块"，否则机器人一直拿旧角度（比如抬头 45°）顶着。
+      const eye = this.selfPos;
+      const dx = pos[0] + 0.5 - eye[0];
+      const dy = pos[1] + 0.5 - eye[1];
+      const dz = pos[2] + 0.5 - eye[2];
+      const yaw = (Math.atan2(-dx, dz) * 180) / Math.PI;
+      const flat = Math.hypot(dx, dz);
+      const pitch = (-Math.atan2(dy, flat) * 180) / Math.PI;
+      this.selfYaw = yaw;
+      this.selfPitch = pitch;
+      if (process.env.NC_DEBUG) {
+        process.stderr.write(`[sign] 朝向 → yaw=${yaw.toFixed(1)} pitch=${pitch.toFixed(1)}\n`);
+      }
     }
     // 点击落点必须在**方块包围盒之内**。原来用的是 `pos+[0.5,1.5,0.5]`（方块顶面上方半格），
     // 落在告示牌外面，服务端不当成"打开编辑"——编辑态 NBT 里 `LockedForEditingBy` 一直是 -1。
@@ -955,10 +974,20 @@ export class NeteaseTransport implements Transport {
         yaw: this.selfYaw,
         position: this.selfPos,
         tick: this.authTick,
+        ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
       }));
       await this.link.flush();
     }
     // 发两次（间隔 800ms）：56 是静默失败的常客，第二次常能补上
+    if (process.env.NC_SIGN_SAMEBATCH === '1') {
+      const payload = process.env.NC_SIGN_NBT === 'minimal'
+        ? buildSignNbtMinimal(pos, front, back)
+        : buildSignNbt(pos, front, back, this.signLock());
+      this.link.send(buildClickBlock(pos, rid, clickAt, face), buildBlockEntityData(pos, payload));
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 900));
+      return { ok: true, detail: `samebatch rid=${rid} face=${face}` };
+    }
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
       let packet: Uint8Array;
       if (process.env.NC_SIGN_SPLICE === '1') {
