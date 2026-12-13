@@ -284,11 +284,18 @@ export class BedrockTransport implements Transport {
 
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number) {
     if (!this.link) return { ok: false, detail: 'not connected' };
-    const rid = this.blockRids.get(pos.join(',')) ?? 0;
+    // vanilla 会在 setblock 之后推 UpdateBlock(21)；等它一下，别用 0 去点
+    let rid = this.blockRids.get(pos.join(','));
+    for (let i = 0; i < 20 && rid === undefined; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      rid = this.blockRids.get(pos.join(','));
+    }
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] rid=${rid ?? 'none'}\n`);
+    const runtimeId = rid ?? 0;
     const face = faceOverride ?? 0;
     await this.standAt(pos);
     const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
-    this.link.send(buildClickBlock(pos, rid, clickAt, face));
+    this.link.send(buildClickBlock(pos, runtimeId, clickAt, face));
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
     // 发两次（间隔 600ms）：56 是静默失败的常客
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
@@ -331,7 +338,7 @@ export class BedrockTransport implements Transport {
       }
       await new Promise((r) => setTimeout(r, 600));
     }
-    return { ok: true, detail: `rid=${rid} face=${face}` };
+    return { ok: true, detail: `rid=${runtimeId} face=${face}` };
   }
 
   /** 读一块告示牌的两面文字（网络 NBT）。 */
