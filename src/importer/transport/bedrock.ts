@@ -255,7 +255,23 @@ export class BedrockTransport implements Transport {
     const itemId = this.findItemId(0) ?? Number(process.env.NC_SIGN_ITEM ?? 383);
     const rid = this.blockRids.get(base.join(',')) ?? 0;
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] place itemId=${itemId} baseRid=${rid}\n`);
-    this.link.send(this.buildItemUseTransaction(base, 1, 0, itemId, rid));   // face 1 = 上面
+    const useItem = this.buildItemUseTransaction(base, 1, 0, itemId, rid);
+    if (process.env.NC_PLACE_IN_AUTH === '1') {
+      // 走新版位置：交互塞进 PlayerAuthInput 的 item_interact 分支（同时保留 flying 位）。
+      this.authTick += 1n;
+      this.link.send(buildPlayerAuthInput({
+        pitch: this.selfPitch,
+        yaw: this.selfYaw,
+        position: this.selfPos,
+        tick: this.authTick,
+        neteaseReserved: false,
+        inputData: (1n << 42n) | (1n << 34n),   // start_flying + item_interact
+        transaction: useItem,
+      }));
+    } else {
+      const w = new Writer().varint(30).zigzag(0).varint(2).bytes(useItem);
+      this.link.send(w.end());
+    }
     await wait(Number(process.env.NC_PLACE_WAIT_MS ?? 900));
     const root: Nbt = { t: 'compound', v: {} };
     if (front) root.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
@@ -369,10 +385,10 @@ export class BedrockTransport implements Transport {
     pos: [number, number, number], face: number, hotbar: number, itemId: number, runtimeId: number,
   ): Uint8Array {
     const w = new Writer();
-    w.varint(30);            // InventoryTransaction
-    w.zigzag(0);             // LegacyRequestID
-    w.varint(2);             // UseItem
-    w.varint(0);             // Actions 数量
+    // 直接产出 `TransactionUseItem` 本体（不含 InventoryTransaction 包头）：
+    // 它既可以在 30 号包里用，也可以塞进 PlayerAuthInput 的交互分支。
+    w.zigzag(0);             // legacy_request_id
+    w.varint(0);             // actions 数量
     w.varint(0);             // action_type = click_block
     w.varint(1);             // trigger_type = player_input
     w.zigzag(pos[0]); w.varint(pos[1] >>> 0); w.zigzag(pos[2]);

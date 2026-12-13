@@ -87,6 +87,12 @@ export interface AuthInputState {
    * 发了会让后面所有字段整体错位。默认发（网易），原版传 `false`。
    */
   neteaseReserved?: boolean;
+  /**
+   * `input_data.item_interact` 为真时，`delta` 之后紧跟交互事务：
+   * `legacy_request_id(zigzag)=0` + `actions 数量(varint)=0` + `TransactionUseItem`。
+   * 新版把"点方块放方块"这类交互放在这里，而不是单独的 InventoryTransaction 包。
+   */
+  transaction?: Uint8Array;
 }
 
 /**
@@ -165,6 +171,7 @@ export function buildPlayerAuthInput(state: AuthInputState, idOverride?: number)
   if (state.neteaseReserved !== false) w.u8(state.reservedFlag ?? 0);
   // 四个可选分支由 input_data 的**位**控制，位为 0 时一个字节都不写
   // （不是「每个字段先写一个 present 标志」那种形式）。
+  if (state.transaction) w.bytes(state.transaction);
   vec2(w, state.analogueMove ?? [0, 0]);
   vec3(w, state.cameraOrientation ?? [0, 0, 1]);
   vec2(w, state.rawMoveVector ?? [0, 0]);
