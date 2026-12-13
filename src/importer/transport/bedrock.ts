@@ -122,6 +122,8 @@ export class BedrockTransport implements Transport {
     }
     const spawn = readStartGameSpawn(result.startGame);
     if (spawn) this.selfPos = spawn.position;
+    // 先报几帧位置，再要区块：服务端可能要到知道玩家在哪之后才推真实区块。
+    for (let i = 0; i < Number(process.env.NC_INIT_AUTH ?? 4); i += 1) this.authInput();
     link.send(new Uint8Array([0x45, 0x08, 0x40])); // RequestChunkRadius(8)
     this.state = 'connected';
     await new Promise((r) => setTimeout(r, Number(process.env.NC_INIT_MS ?? 1200)));
@@ -152,6 +154,10 @@ export class BedrockTransport implements Transport {
         } catch {
           continue;
         }
+        if (process.env.NC_DUMP_IDS) process.stderr.write(`[in] id=${id} len=${packet.length}\n`);
+        if (id === 58 && process.env.NC_CHUNK_STATS) {
+          process.stderr.write(`[chunk] len=${packet.length}\n`);
+        }
         if (id === 58 && process.env.NC_DUMP_CHUNKS) {
           // 原版把方块实体塞在区块包里，文字是明文 UTF-8：整包落盘后直接搜字符串就能判定写没写进去。
           try {
@@ -180,7 +186,21 @@ export class BedrockTransport implements Transport {
             const y = r.varint() | 0;
             const z = r.zigzag();
             const raw = r.rest();
-            readNbt(raw);
+            if (process.env.NC_DUMP_IDS) process.stderr.write(`[be] ${x},${y},${z} len=${raw.length}\n`);
+            if (process.env.NC_DUMP_BE) {
+              try {
+                const head = Buffer.alloc(8);
+                head.writeInt32LE(x, 0); head.writeInt16LE(y, 4); head.writeInt16LE(z, 6);
+                const len = Buffer.alloc(4); len.writeUInt32LE(raw.length, 0);
+                appendFileSync(process.env.NC_DUMP_BE, Buffer.concat([head, len, Buffer.from(raw)]));
+              } catch { /* 调试用 */ }
+            }
+            try {
+              readNbt(raw);
+            } catch (e) {
+              process.stderr.write(`[block] 小端解析失败 @${x},${y},${z}: ${(e as Error).message} head=${Buffer.from(raw.subarray(0, 16)).toString('hex')}\n`);
+              throw e;
+            }
             this.rawByPos.set([x, y, z].join(','), raw);
             if (this.signWait && [x, y, z].join(',') === this.signWait.key) {
               const resolve = this.signWait.resolve;
