@@ -872,6 +872,44 @@ export class NeteaseTransport implements Transport {
     }
   }
 
+  /**
+   * 把「点击方块」也塞进 `PlayerAuthInput` 的 `item_interact` 分支。
+   * 抓包显示真实客户端点开告示牌时发的是**两个包**：很可能 auth input 与传统 InventoryTransaction 各一路。
+   */
+  private sendAuthInputClick(pos: [number, number, number], face: number, runtimeId: number, itemId = 0) {
+    if (!this.link) return;
+    const w = new Writer();
+    w.zigzag(0);                    // legacy_request_id
+    w.varint(0);                    // actions
+    w.varint(0);                    // action_type = click_block
+    w.varint(1);                    // trigger_type = player_input
+    w.zigzag(pos[0]); w.varint(pos[1] >>> 0); w.zigzag(pos[2]);
+    w.zigzag(face);
+    w.zigzag(0);                    // hotbar slot
+    if (itemId > 0) {
+      w.zigzag(itemId); w.u16le(1); w.varint(0); w.u8(0); w.zigzag(0);
+      const extra = new Writer().u16le(0).u32le(0).u32le(0).end();
+      w.varint(extra.length); w.bytes(extra);
+    } else {
+      w.zigzag(0);
+    }
+    w.f32le(this.selfPos[0]); w.f32le(this.selfPos[1]); w.f32le(this.selfPos[2]);
+    w.f32le(pos[0] + 0.5); w.f32le(pos[1] + 0.5); w.f32le(pos[2] + 0.5);
+    w.varint(runtimeId);
+    w.varint(1);
+    this.authTick += 1n;
+    this.link.send(buildPlayerAuthInput({
+      pitch: this.selfPitch,
+      yaw: this.selfYaw,
+      position: this.selfPos,
+      tick: this.authTick,
+      inputData: (1n << 42n) | (1n << 34n),
+      transaction: w.end(),
+      ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
+    }));
+  }
+
+
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
@@ -957,7 +995,32 @@ export class NeteaseTransport implements Transport {
       await this.link.flush();
       await new Promise((r) => setTimeout(r, Number(process.env.NC_EQUIP_MS ?? 200)));
     }
-    this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, rid, face) : buildClickBlock(pos, rid, clickAt, face));
+    if (process.env.NC_SIGN_TRIPLE === '1') {
+      const eid = this.runtimeEntityId ? BigInt(this.runtimeEntityId) : 0n;
+      let [rx, ry, rz] = pos;
+      if (face === 2) rz = pos[2] - 1;
+      else if (face === 3) rz = pos[2] + 1;
+      else if (face === 4) rx = pos[0] - 1;
+      else if (face === 5) rx = pos[0] + 1;
+      const press = new Writer();
+      press.varint(36).varint64(eid).u8(0x38);
+      press.zigzag(pos[0]).varint(pos[1] >>> 0).zigzag(pos[2]);
+      press.zigzag(rx).varint(ry >>> 0).zigzag(rz).zigzag(face);
+      this.link.send(press.end());
+      await new Promise((r) => setTimeout(r, 30));
+      this.link.send(buildClickBlock(pos, rid, clickAt, face));
+      await new Promise((r) => setTimeout(r, 30));
+      const rel = new Writer();
+      rel.varint(36).varint64(eid).u8(0x3a);
+      rel.zigzag(rx).varint(ry >>> 0).zigzag(rz).u8(0).u8(0).u8(0).u8(0);
+      this.link.send(rel.end());
+    } else {
+      this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, rid, face) : buildClickBlock(pos, rid, clickAt, face));
+    }
+    if (process.env.NC_SIGN_DOUBLECLICK === '1') {
+      // 真实客户端点开告示牌时发两个包：传统事务 + auth input 里的交互。两路一起发试试。
+      this.sendAuthInputClick(pos, face, rid);
+    }
     await this.link.flush();
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
     // v1.20.50 之后：点击必须再用 **两帧 PlayerAuthInput** 提交，否则服务端根本不认这次编辑。
@@ -983,6 +1046,14 @@ export class NeteaseTransport implements Transport {
       const payload = process.env.NC_SIGN_NBT === 'minimal'
         ? buildSignNbtMinimal(pos, front, back)
         : buildSignNbt(pos, front, back, this.signLock());
+      // 抓包显示真实客户端两面都带 8 位十六进制的 TextOwner；我们一直是空串。
+      const owner = process.env.NC_SIGN_TEXTOWNER ?? '';
+      if (owner && payload.t === 'compound') {
+        for (const face of ['FrontText', 'BackText'] as const) {
+          const node = payload.v[face];
+          if (node?.t === 'compound') node.v.TextOwner = { t: 'string', v: owner };
+        }
+      }
       this.link.send(buildClickBlock(pos, rid, clickAt, face), buildBlockEntityData(pos, payload));
       await this.link.flush();
       await new Promise((r) => setTimeout(r, 900));
