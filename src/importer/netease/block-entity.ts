@@ -275,7 +275,12 @@ export function buildSignNbtMinimal(pos: [number, number, number], front: string
   return { t: 'compound', v: { FrontText: side(front), BackText: side(back) } };
 }
 
-export function buildSignNbt(pos: [number, number, number], front: string, back = ''): Nbt {
+/**
+ * @param lock `LockedForEditingBy`：实测客户端**发出去**时写的是自己的 runtime entity id
+ *   （抓到的是 `ed ff ff ff 1f` = -4294967287），而服务端存下来之后才变成 -1。
+ *   一直写 -1 等于告诉服务端"没人在编辑"，整包会被静默丢弃。
+ */
+export function buildSignNbt(pos: [number, number, number], front: string, back = '', lock: bigint = -1n): Nbt {
   const side = (text: string): Nbt => ({
     t: 'compound',
     v: {
@@ -296,7 +301,7 @@ export function buildSignNbt(pos: [number, number, number], front: string, back 
       y: { t: 'int', v: pos[1] },
       z: { t: 'int', v: pos[2] },
       FrontText: side(front),
-      LockedForEditingBy: { t: 'long', v: -1n },
+      LockedForEditingBy: { t: 'long', v: lock },
       id: { t: 'string', v: 'Sign' },
       BackText: side(back),
       IsWaxed: { t: 'byte', v: 0 },

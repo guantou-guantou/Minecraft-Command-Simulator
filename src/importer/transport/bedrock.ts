@@ -406,6 +406,7 @@ export class BedrockTransport implements Transport {
         await new Promise((r) => setTimeout(r, 600));
         return { ok: true, detail: `re-encode rid=${rid}` };
       }
+      if (process.env.NC_DEBUG) process.stderr.write(`[sign] lock=${this.runtimeIdBig} rid=${runtimeId}\n`);
       if (process.env.NC_SIGN_SPLICE === '1') {
         let raw = this.rawByPos.get(pos.join(','));
         for (let i = 0; i < 50 && !raw; i += 1) {
@@ -424,7 +425,9 @@ export class BedrockTransport implements Transport {
         const w = new Writer().varint(56).zigzag(pos[0]).varint(pos[1] >>> 0).zigzag(pos[2]).bytes(out);
         this.link.send(w.end());
       } else {
-        const nbt = process.env.NC_SIGN_NBT === 'minimal' ? buildSignNbtMinimal(pos, front, back) : buildSignNbt(pos, front, back);
+        const nbt = process.env.NC_SIGN_NBT === 'minimal'
+          ? buildSignNbtMinimal(pos, front, back)
+          : buildSignNbt(pos, front, back, this.runtimeIdBig || -1n);
         this.link.send(this.blockActorData(pos, nbt));
       }
       await new Promise((r) => setTimeout(r, 600));
