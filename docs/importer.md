@@ -466,13 +466,15 @@ is `minecraft:standing_sign`.
    correctness, `TextOwner` ownership, standing position (2 blocks away / inside the block / in front
    and one lower), `tp … facing`, fresh vs. existing sign, rental vs. lobby, `MobEquipment`, the two
    follow-up `PlayerAuthInput` frames, `BlockFace` 0 vs. 1, and the block id spelling.
-   **Measured on a live rental server, 2026-12-13:** the server answers the click with `BlockActorData`
-   every time (312 B for a `standing_sign`), but the payload always carries `LockedForEditingBy: -1`,
-   i.e. the server does not consider anyone to have that sign open. Two suspects were fixed that
-   day — the commit frames reported the *sign's* centre instead of the player's own position, and a
-   missing `UpdateBlock` aborted the write instead of falling back to block id 0 — and neither
-   changed the result. `NC_SIGN_DUMP=<file>` now appends every inbound 56 as `[u32 len][bytes]` so
-   the next attempt can be diffed offline instead of guessed at.
+   **Measured on a live rental server, 2026-12-13 — the answer is no.** A sign written by hand in
+   the game (`AAA`/`BBB`) reads back correctly, so the read path is fine, but every write is
+   dropped: our full NBT, the minimal shape another implementation uses, and — decisively — the
+   server's *own* `BlockActorData` packet with only six text bytes replaced (same length, every
+   other byte identical). A packet the server itself just produced is refused. So the encoding,
+   the field set, the timing, the skin and the standing position are all ruled out; that server
+   simply does not accept client-written sign text. `LockedForEditingBy` stays `-1` throughout,
+   which means "nobody else is editing" and is not a failure signal.
+   `NC_SIGN_DUMP=<file>` writes every inbound 56 as `[u32 len][bytes]` for offline comparison.
 2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 3. A performance baseline on a large structure, recorded next to the plan numbers.
 4. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
