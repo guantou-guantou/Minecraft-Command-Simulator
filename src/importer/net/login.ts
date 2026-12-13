@@ -6,6 +6,7 @@
  * loudly with the server's own Disconnect text instead of hanging.
  */
 import { Reader, Writer } from './bytes.ts';
+import { Compression } from './batch.ts';
 import { SessionCipher, deriveSessionKey, type KeyPair } from './crypto.ts';
 import type { Link } from './link.ts';
 
@@ -137,6 +138,8 @@ export class LoginClient {
                 this.compression = r.u16le();
                 this.networkSettingsSeen = true;
                 this.o.onCompression?.(this.compression);
+                // 协商之后批次要按算法压缩：0=deflate（原版）、2=网易的连续 zlib、0xFFFF=不压缩。
+                this.o.link.setBatchOptions?.({ compression: this.compression === 0 || this.compression === 2 ? Compression.zlib : Compression.none });
                 this.o.onPacket?.('in', id, packet);
             if (process.env.NC_DEBUG) process.stderr.write(`[login] in id=${id} len=${packet.length}\n`);
                 this.sendLogin();
@@ -174,8 +177,11 @@ export class LoginClient {
               case PacketId.Disconnect: {
                 const reason = readVarintSafe(r);
                 const message = safeString(r);
+                // 服务端的原话有时藏在别的字段里（原版 1.21 的 Disconnect 还有 skipMessage / filtered），
+                // 失败时把整包里的可打印串也带出来，省得再猜。
+                const printable = Array.from(packet, (b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
                 throw new LoginError(
-                  `the server disconnected us during login: reason=${reason ?? '?'} ${message ? `message=${JSON.stringify(message)}` : '(no message)'}`,
+                  `the server disconnected us during login: reason=${reason ?? '?'} ${message ? `message=${JSON.stringify(message)}` : `(no message) text=${JSON.stringify(printable.slice(0, 120))}`}`,
                   reason,
                   message,
                 );
@@ -294,7 +300,9 @@ export class LoginClient {
       // (`{"Certificate":"<chain json>","AuthenticationType":2,"Token":""}`) and the client
       // data JWT. gophertunnel's login.encodeRequest, not the `json.jwt` form.
       const encoder = new TextEncoder();
-      const head = encoder.encode(JSON.stringify({ Certificate: chainText, AuthenticationType: 0, Token: '' }));
+      // 认证类型：网易那条线用 0；原版服（BDS）要 2（full），用 NC_AUTH_TYPE 可覆盖。
+      const authType = Number(process.env.NC_AUTH_TYPE ?? 0);
+      const head = encoder.encode(JSON.stringify({ Certificate: chainText, AuthenticationType: authType, Token: '' }));
       const tail = encoder.encode(this.o.identity.clientData);
       const body = new Uint8Array(4 + head.length + 4 + tail.length);
       const view = new DataView(body.buffer);

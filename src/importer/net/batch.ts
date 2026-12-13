@@ -14,6 +14,13 @@ export const Compression = { none: 0xff, zlib: 0x00, snappy: 0x01 } as const;
 
 export interface BatchOptions {
   compression?: number;
+  /**
+   * `vanilla`：标准 Bedrock（BDS / 公开服，协议 >= 818）的批次形态。
+   *   协商前：`0xFE | [varint 长度][包]...`（**没有**压缩字节，也没有总长度）
+   *   协商后：`0xFE | alg | deflate([varint 长度][包]...)`（alg 0 = deflate，255 = 不压缩）
+   * 网易那条线是 `0xFE | alg | varint 总长度 | ...`，两者不能混。
+   */
+  batchStyle?: 'netease' | 'vanilla';
   /** How the length after the compression byte is read. Current versions write it; older ones do not. */
   lengthPrefix?: 'varint' | 'none';
 }
@@ -25,6 +32,13 @@ export function encodeBatch(packets: Uint8Array[], o: BatchOptions = {}): Uint8A
     inner.bytes(p);
   }
   const raw = inner.end();
+  if (o.batchStyle === 'vanilla') {
+    if ((o.compression ?? Compression.none) === Compression.none) {
+      return concat(new Uint8Array([BATCH_HEADER]), raw);
+    }
+    const packed = new Uint8Array(deflateSync(raw));
+    return concat(new Uint8Array([BATCH_HEADER, o.compression ?? Compression.zlib]), packed);
+  }
   const compression = o.compression ?? Compression.zlib;
   if (compression === Compression.none) {
     return concat(new Uint8Array([BATCH_HEADER, Compression.none]), raw);
@@ -50,6 +64,17 @@ export function decodeBatch(payload: Uint8Array): DecodedBatch {
   const next = r.buf[r.off];
   if (next === Compression.zlib || next === Compression.snappy || next === Compression.none) {
     compression = r.u8();
+  } else {
+    // 原版服（实测 1.21.94）在开始压缩之前发的是 `<0xFE><varint 长度><原始包>`：
+    // 头后面**没有压缩算法字节**。按"无压缩、带长度"再解一次，解不通才回到 zlib 分支。
+    try {
+      const ir = new Reader(payload.subarray(r.off));
+      const packets: Uint8Array[] = [];
+      while (ir.remaining > 0) packets.push(ir.bytes(ir.varint()));
+      return { packets, compression: Compression.none };
+    } catch {
+      /* 可能是真的压缩批次，走下面的路径 */
+    }
   }
   if (compression === Compression.snappy) throw new Error('snappy batches are not supported; the server sent one, so it expects snappy');
   if (compression === Compression.none) {
@@ -65,7 +90,8 @@ export function decodeBatch(payload: Uint8Array): DecodedBatch {
   if (withLength.ok) return { packets: splitPackets(withLength.raw), compression };
   const withoutLength = tryInflate(peekRest(payload, afterHeader, false));
   if (withoutLength.ok) return { packets: splitPackets(withoutLength.raw), compression };
-  throw new RangeError(`the compressed batch could not be unpacked (${withLength.error})`);
+  const head16 = Array.from(payload.subarray(0, 24), (b) => b.toString(16).padStart(2, '0')).join(' ');
+  throw new RangeError(`the compressed batch could not be unpacked (${withLength.error}) head=${head16} len=${payload.length}`);
 }
 
 const peekRest = (payload: Uint8Array, from: number, skipVarint: boolean): Uint8Array => {

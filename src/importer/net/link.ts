@@ -7,6 +7,8 @@ import type { SessionCipher } from './crypto.ts';
 
 export interface Link {
   send(...packets: Uint8Array[]): void;
+  /** 运行中切换批次头形式（协商压缩前后不一样）。 */
+  setBatchOptions?(o: Partial<BatchOptions>): void;
   onPackets(cb: (packets: Uint8Array[]) => void): void;
   close(): void;
 }
@@ -51,6 +53,11 @@ export class BedrockLink implements Link {
 
   close() {
     this.raw.close();
+  }
+
+  /** 协商出压缩算法之后，批次头要改回"带压缩字节"的形式。 */
+  setBatchOptions(o: Partial<BatchOptions>) {
+    Object.assign(this.o, o);
   }
 
   enableEncryption(cipher: SessionCipher) {

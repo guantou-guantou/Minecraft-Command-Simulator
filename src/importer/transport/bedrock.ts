@@ -87,7 +87,8 @@ export class BedrockTransport implements Transport {
       },
       close: () => session.close(),
     };
-    const linkOptions: LinkOptions = { checksum: this.o.checksum ?? true };
+    // 标准 Bedrock 的批次形态（协商前不压缩、也没有压缩字节）。
+    const linkOptions: LinkOptions = { checksum: this.o.checksum ?? true, batchStyle: 'vanilla', compression: 0xff };
     const link = new BedrockLink(raw, linkOptions);
     this.link = link;
     const login = new LoginClient({
@@ -96,6 +97,8 @@ export class BedrockTransport implements Transport {
       key: keyFor(this.o.auth),
       link,
       layout: this.o.layout ?? 'modern',
+      // 有的服直接发 Login（不收 RequestNetworkSettings）；用 NC_SKIP_NET_SETTINGS=1 二分。
+      skipNetworkSettings: process.env.NC_SKIP_NET_SETTINGS === '1',
       timeoutMs: 20000,
       onPacket: this.o.trace ? (dir, id, packet) => this.o.trace!(dir, packet, `packet 0x${id.toString(16)}`) : undefined,
     });
