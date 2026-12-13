@@ -10,7 +10,7 @@
  *   {"type":"error","kind":"risk|auth|network|plan|internal","message":string}
  */
 import './runtime.ts';
-import { acquireChain, enterServer, searchServer } from './naccount/api.ts';
+import { acquireChain, enterLobbyGame, enterLobbyRoom, enterServer, searchServer } from './naccount/api.ts';
 import { RiskControlError, type Device } from './naccount/mpay.ts';
 import { ensureDevice, isDevice } from './naccount/device.ts';
 import { recordRiskHit, riskRemainingMs } from './state.ts';
@@ -18,8 +18,9 @@ import { loginWithPassword, loginWithSms } from './naccount/login.ts';
 import { inlineIdentity, keyFromPem } from './identity.ts';
 import { generateIdentityKey } from './net/crypto.ts';
 import { loadStructureFile } from './load.ts';
+import { signModeOf, type SignMode } from './nbt/sign.ts';
 import { planImport } from './plan.ts';
-import { runPlan } from './runner.ts';
+import { importComplete, runPlan, type RunSummary } from './runner.ts';
 import { NeteaseTransport } from './transport/netease.ts';
 
 export interface GuiConfig {
@@ -34,14 +35,18 @@ export interface GuiConfig {
     | { kind: 'password'; account: string; password: string }
     | { kind: 'sms'; mobile: string; code: string; upstream?: string };
   /**
-   * `number` 是玩家看到的租赁服号（4-8 位数字）；
-   * `id` 是内部 server_id（如 1234567890123456789），留空则由服号检索出来。
-   * `password` 是租赁服密码，没设密码就留空。
+   * 两种场景：
+   *  - `rental`（租赁服）：填玩家看到的 4-8 位服号，内部 server_id 由服号检索；
+   *  - `lobby`（联机大厅）：填 19 位 room_id（二维码里那个 `from: onlineLobby` 的 id），
+   *    玩家看到的 4-6 位房间号只是别名，进服用不到。
+   * 两种都需要服务端密码（没设就留空）。
    */
-  server?: { number: string; id?: string; password?: string };
+  server?:
+    | { kind: 'rental'; number: string; id?: string; password?: string }
+    | { kind: 'lobby'; roomId: string; password?: string; roomNumber?: string };
   /** `loginOnly` 为 true 时只登录、不导入（界面上的「登录」按钮走这条）。 */
   loginOnly?: boolean;
-  import?: { file: string; at: [number, number, number] };
+  import?: { file: string; at: [number, number, number]; signMode?: SignMode };
   /** The session key (PKCS#8 PEM). The main process keeps it encrypted; a new one is made, and sent back as a `key` event, when it is missing. */
   key?: string;
   displayName?: string;
@@ -70,21 +75,28 @@ export function validateConfig(raw: unknown): GuiConfig {
   if (!raw || typeof raw !== 'object') throw new Error('配置不是对象');
   const c = raw as Record<string, unknown>;
   const loginOnly = c.loginOnly === true;
-  const server = c.server as { number?: unknown; id?: unknown; password?: unknown } | undefined;
+  const server = c.server as Record<string, unknown> | undefined;
   // 只登录（界面上的「登录」按钮）用不到服号，别在这里拦人。
   if (!loginOnly || server) {
-    if (!server?.number) throw new Error('缺少 server.number（租赁服号，4-8 位数字）');
-    // 服号长度并不固定（4~8 位都见过），这里只挡两类明显的手滑：
-    // 把 19 位的 server_id 填进服号栏、或者干脆填了别的字。
-    if (!/^\d{4,8}$/.test(String(server.number))) {
-      throw new Error(`服务器号应为 4-8 位数字，收到 "${String(server.number)}"。19 位的那个是服务器 id，请填到 id 栏（可留空自动检索）。`);
-    }
-    // 服号位数少、本身安全；19 位 server_id 超过 2^53，用 number 传会被悄悄改掉（…456789 → …068000）。
-    for (const [k, v] of [['server.number', server.number], ['server.id', server.id]] as const) {
-      if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new Error(`${k} 必须以字符串传递（数字超过安全整数范围会丢精度）`);
+    if (!server) throw new Error('缺少 server（租赁服号或联机大厅 id）');
+    if (server.kind === 'lobby') {
+      // 19 位 room_id 超过 2^53，必须按字符串传
+      if (typeof server.roomId === 'number' && !Number.isSafeInteger(server.roomId)) {
+        throw new Error('server.roomId 必须以字符串传递（数字超过安全整数范围会丢精度）');
+      }
+      if (!/^\d{15,20}$/.test(String(server.roomId ?? ''))) {
+        throw new Error(`联机大厅要填 19 位房间 id（二维码里 from=onlineLobby 那个），收到 "${String(server.roomId ?? '')}"`);
+      }
+    } else {
+      if (!/^\d{4,8}$/.test(String(server.number ?? ''))) {
+        throw new Error(`租赁服要填 4-8 位服务器号，收到 "${String(server.number ?? '')}"。19 位的是联机大厅 id，请把场景切到「联机大厅」。`);
+      }
+      for (const [k, v] of [['server.number', server.number], ['server.id', server.id]] as const) {
+        if (typeof v === 'number' && !Number.isSafeInteger(v)) throw new Error(`${k} 必须以字符串传递（数字超过安全整数范围会丢精度）`);
+      }
     }
   }
-  const imp = c.import as { file?: unknown; at?: unknown } | undefined;
+  const imp = c.import as { file?: unknown; at?: unknown; signMode?: unknown } | undefined;
   if (!loginOnly || imp) {
     if (!imp?.file || typeof imp.file !== 'string') throw new Error('缺少 import.file');
     const at = imp.at;
@@ -98,17 +110,26 @@ export function validateConfig(raw: unknown): GuiConfig {
   if (c.key !== undefined && typeof c.key !== 'string') throw new Error('key 必须是 PEM 字符串');
   return {
     login: login as GuiConfig['login'],
-    ...(server?.number
+    ...(server
       ? {
-          server: {
-            number: String(server.number),
-            ...(server.id ? { id: String(server.id) } : {}),
-            ...(server.password ? { password: String(server.password) } : {}),
-          },
+          server:
+            server.kind === 'lobby'
+              ? {
+                  kind: 'lobby' as const,
+                  roomId: String(server.roomId),
+                  ...(server.password ? { password: String(server.password) } : {}),
+                  ...(server.roomNumber ? { roomNumber: String(server.roomNumber) } : {}),
+                }
+              : {
+                  kind: 'rental' as const,
+                  number: String(server.number),
+                  ...(server.id ? { id: String(server.id) } : {}),
+                  ...(server.password ? { password: String(server.password) } : {}),
+                },
         }
       : {}),
     ...(loginOnly ? { loginOnly: true } : {}),
-    ...(imp ? { import: { file: String(imp.file), at: imp.at as [number, number, number] } } : {}),
+    ...(imp ? { import: { file: String(imp.file), at: imp.at as [number, number, number], signMode: signModeOf(imp.signMode) } } : {}),
     ...(typeof c.key === 'string' && c.key ? { key: c.key } : {}),
     ...(c.device && isDevice(c.device) ? { device: c.device } : {}),
     displayName: typeof c.displayName === 'string' ? c.displayName : undefined,
@@ -129,7 +150,11 @@ export const errorKind = (err: unknown): GuiEvent & { type: 'error' } => {
 
 /** 跑完一轮导入，事件通过 emit 送出去（主进程收到后转给渲染层）。 */
 export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Promise<boolean> {
-  const stage = (name: string, status: 'start' | 'done', message?: string) => emit({ type: 'stage', name, status, ...(message ? { message } : {}) });
+  const stage = (name: string, status: 'start' | 'done', message?: string) => {
+    emit({ type: 'stage', name, status, ...(message ? { message } : {}) });
+    // 同时落一行日志：面板的日志区只显示 log/error，之前"日志停在 MCP"就是这个原因。
+    emit({ type: 'log', level: 'info', message: `${status === 'start' ? '▶' : '✓'} ${name}${message ? ` — ${message}` : ''}` });
+  };
   const cooling = riskRemainingMs();
   if (cooling > 0) {
     emit({ type: 'error', kind: 'risk', message: `账号不久前触发过风控，冷却中（还剩约 ${Math.ceil(cooling / 60000)} 分钟）。请先在网易官方客户端或网页上完成安全验证，再到面板里点“已完成验证，解除冷却”。` });
@@ -164,13 +189,26 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
     }
 
     stage('address', 'start');
-    let serverId = server.id ?? '';
-    if (!serverId) {
-      const found = await searchServer(server.number, auth.uid, auth.token);
-      serverId = found.entityId;
-      emit({ type: 'log', level: 'info', message: `服号 ${server.number} → server_id ${serverId}` });
+    // 两种场景的差别只在这里：租赁服按 4-8 位服号查 id，联机大厅直接用 19 位 room_id。
+    let serverId: string;
+    let serverCode: string | undefined;
+    let addr: Awaited<ReturnType<typeof enterServer>>;
+    if (server.kind === 'lobby') {
+      serverId = server.roomId;
+      serverCode = server.roomNumber;
+      await enterLobbyRoom(serverId, auth.uid, auth.token, server.password ?? '');
+      emit({ type: 'log', level: 'info', message: `联机大厅：已占位 ${serverId}` });
+      addr = await enterLobbyGame(serverId, auth.uid, auth.token);
+    } else {
+      serverId = server.id ?? '';
+      if (!serverId) {
+        const found = await searchServer(server.number, auth.uid, auth.token);
+        serverId = found.entityId;
+        emit({ type: 'log', level: 'info', message: `服号 ${server.number} → server_id ${serverId}` });
+      }
+      serverCode = server.number;
+      addr = await enterServer(serverId, auth.uid, auth.token, server.password ?? '');
     }
-    const addr = await enterServer(serverId, auth.uid, auth.token, server.password ?? '');
     stage('address', 'done', `${addr.host}:${addr.port}`);
 
     stage('chain', 'start');
@@ -180,7 +218,8 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
       clientPublicKeyB64: Buffer.from(key.publicDer).toString('base64'),
       displayName: auth.displayName || config.displayName || 'importer',
       serverId,
-      serverCode: server.number,
+      serverCode,
+      ...(server.kind === 'lobby' ? { gameType: 'LobbyGame' as const } : {}),
     });
     const chain = (JSON.parse(chainJson) as { chain?: string[] }).chain;
     if (!chain) throw new Error('换链没有返回 chain');
@@ -190,21 +229,29 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
     stage('connect', 'start');
     const transport = new NeteaseTransport({
       address: `${addr.host}:${addr.port}`,
-      serverCode: server.number,
+      serverCode,
       serverIdForLink: serverId,
       linkToken: auth.token,
       auth: { kind: 'inline', login: async () => identity },
       key,
       commandRatePerSecond: config.commandRatePerSecond ?? 2400,
     });
-    await transport.connect();
-    stage('connect', 'done');
+    let active = transport;
     try {
+      await transport.connect();
+      stage('connect', 'done');
       stage('plan', 'start');
       const target = config.import;
       if (!target) throw new Error('缺少导入目标（file / at）');
       const loaded = loadStructureFile(target.file);
-      const plan = planImport(loaded.cells, [], { at: target.at });
+      const plan = planImport(loaded.cells, [], { at: target.at, signMode: target.signMode });
+      const warnings = [...loaded.warnings, ...plan.warnings];
+      if (plan.signMode !== 'verify' && loaded.entities.length) warnings.push(`结构中有 ${loaded.entities.length} 个实体未导入`);
+      for (const message of warnings.slice(0, 10)) emit({ type: 'log', level: 'warn', message });
+      if (plan.degraded.length) {
+        emit({ type: 'log', level: 'warn', message: `${plan.degraded.length} 个方块有无法还原的内容，最多列出前 10 个` });
+        for (const d of plan.degraded.slice(0, 10)) emit({ type: 'log', level: 'warn', message: `${d.pos.join(',')} ${d.block} · ${d.reason}` });
+      }
       // 机器人必须站在导入区附近，否则区块没加载、fill/setblock 全被判无效。
       const [ax, ay, az] = target.at;
       let minX = 0, maxX = 0, minZ = 0, maxZ = 0, maxY = 0;
@@ -215,36 +262,44 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
         maxY = Math.max(maxY, cy);
       }
       const center: [number, number, number] = [ax + Math.floor((minX + maxX) / 2), ay + maxY + 2, az + Math.floor((minZ + maxZ) / 2)];
-      const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), 0);
-      stage('plan', 'done', `${total} 条命令 / 命令方块 ${plan.commandBlocks?.length ?? 0} 个`);
+      const total = plan.stats.commands + plan.signs.length;
+      stage('plan', 'done', `${plan.stats.commands} 条命令 / 命令方块 ${plan.commandBlocks.length} 个 / 告示牌 ${plan.signs.length} 块`);
       emit({ type: 'progress', phase: 'import', done: 0, total });
       stage('import', 'start');
       // 断线续导：记住最后完成的批次，掉线后重连并从下一批继续（最多 NC_RESUME_TRIES 次）。
-      let done = 0;
+      let cursor = 0;
       const tries = Number(process.env.NC_RESUME_TRIES ?? 3);
-      let summary: Awaited<ReturnType<typeof runPlan>> | null = null;
-      let active = transport;
+      let summary: RunSummary | null = null;
+      const started = Date.now();
+      let previous: RunSummary | undefined;
       for (let attempt = 0; attempt <= tries; attempt += 1) {
         try {
           summary = await runPlan(active, plan, {
-            onProgress: (_done, all) => emit({ type: 'progress', phase: 'import', done, total: all }),
+            onProgress: (done, all, phase) => emit({ type: 'progress', phase, done, total: all }),
+            onSign: (pos, result) => emit({ type: 'log', level: result.status === 'match' ? 'info' : 'warn',
+              message: `告示牌 ${pos.join(',')} · ${result.sent ? '已发送文字' : '未发送文字'} · ${result.detail}` }),
             teleport: { name: identity.displayName, to: center },
             onPermission: (p) => emit({ type: 'permission', ...p }),
-            resumeFrom: done,
-            onBatchDone: (n) => {
-              done = n;
+            resumeFrom: cursor,
+            previous,
+            onBatchDone: (n, completed) => {
+              cursor = n;
+              previous = completed;
             },
           });
+          if (summary.stopped && summary.reason?.startsWith('connection lost:') && attempt < tries) {
+            throw new Error(summary.reason);
+          }
           break;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           if (attempt >= tries) throw err;
-          emit({ type: 'log', level: 'warn', message: `导入中断（${message}），第 ${attempt + 1}/${tries} 次重连，从第 ${done + 1} 批继续` });
+          emit({ type: 'log', level: 'warn', message: `导入中断（${message}），第 ${attempt + 1}/${tries} 次重连，从第 ${cursor + 1} 批继续` });
           await active.close().catch(() => undefined);
           await new Promise((r) => setTimeout(r, Number(process.env.NC_RESUME_GAP_MS ?? 3000)));
           active = new NeteaseTransport({
             address: `${addr.host}:${addr.port}`,
-            serverCode: server.number,
+            serverCode,
             serverIdForLink: serverId,
             linkToken: auth.token,
             auth: { kind: 'inline', login: async () => identity },
@@ -255,13 +310,14 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
         }
       }
       if (!summary) throw new Error('导入没有完成（重连次数用尽）');
-      stage('import', 'done');
-      // 判据：没有超时、没被中断，且没有被拒的命令（"无变化"也会算 rejected，所以只提示不算失败）
-      const ok = summary.timeouts === 0 && !summary.stopped;
-      emit({ type: 'result', ok, summary: summary as unknown as Record<string, unknown> });
+      if (!summary.stopped) stage('import', 'done');
+      summary.ms = Date.now() - started;
+      const ok = importComplete(summary) && !warnings.length;
+      emit({ type: 'result', ok, summary: { ...summary, signMode: plan.signMode, warnings: warnings.length } });
+      if (summary.reason) emit({ type: 'log', level: 'warn', message: summary.reason });
       const longBlocks = summary.longCommandBlocks ?? [];
       if (longBlocks.length) {
-        emit({ type: 'log', level: 'warn', message: `${longBlocks.length} 个命令方块的指令很长（${longBlocks.map((b) => `${b.pos.join(',')}:${b.chars}字`).slice(0, 8).join('、')}），已单独发送；服务端是否接受要在游戏里确认` });
+        emit({ type: 'log', level: 'warn', message: `${longBlocks.length} 个命令方块的指令很长（${longBlocks.map((b) => `${b.pos.join(',')}:${b.chars}字`).slice(0, 8).join('、')}），已发送，需在游戏里确认是否生效` });
       }
       const lostBlocks = summary.rejectedCommands.filter((r) => r.command.startsWith('command-block'));
       if (lostBlocks.length) {
@@ -272,7 +328,7 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
       }
       return ok;
     } finally {
-      await transport.close().catch(() => undefined);
+      await active.close().catch(() => undefined);
     }
   } catch (err) {
     if (err instanceof RiskControlError) recordRiskHit(err.message);

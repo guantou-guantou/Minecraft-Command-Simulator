@@ -6,6 +6,7 @@
  */
 export { planImport, DEFAULT_TILE, DEFAULT_COMMAND_RATE } from './plan.ts';
 export type { ImportPlan, PlanOptions, PlanPhase, CommandBlockPlan } from './plan.ts';
+export type { SignMode, SignTask, SignResult } from './nbt/sign.ts';
 export { runPlan } from './runner.ts';
 export type { RunOptions, RunSummary } from './runner.ts';
 export { NeteaseTransport } from './transport/netease.ts';

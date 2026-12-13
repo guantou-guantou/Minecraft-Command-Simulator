@@ -100,7 +100,7 @@ export class BedrockTransport implements Transport {
     return this.sendBatch([command]).then((r) => r[0]);
   }
 
-  async sendBatch(commands: string[]): Promise<SendResult[]> {
+  async sendBatch(commands: string[], _options: { lingerMs?: number } = {}): Promise<SendResult[]> {
     const results: SendResult[] = [];
     for (const command of commands) {
       const started = Date.now();

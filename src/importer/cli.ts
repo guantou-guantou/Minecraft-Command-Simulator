@@ -17,7 +17,7 @@ import { toHex } from './net/bytes.ts';
 import { loadStructureFile } from './load.ts';
 import { analyse, redactIdentity } from './pcap.ts';
 import { extractLogin } from './netease/extract.ts';
-import { acquireChain, enterServer, realDisplayName } from './naccount/api.ts';
+import { acquireChain, enterServer, realDisplayName, searchServer } from './naccount/api.ts';
 import { buildClientDataJwt, signJwt, b64url, b64spki } from './net/crypto.ts';
 import type { Identity } from './auth/types.ts';
 import { RiskControlError, loginPassword, uniSauth } from './naccount/mpay.ts';
@@ -27,9 +27,10 @@ import { peAuth, type PeTemplate } from './naccount/pe.ts';
 import { LOGIN_TEMPLATE as loginTemplate } from './naccount/login-template.ts';
 import { generateIdentityKey } from './net/crypto.ts';
 import { inlineIdentity, loadKey } from './identity.ts';
+import { signModeOf, type SignResult, type SignTask } from './nbt/sign.ts';
 import { planImport } from './plan.ts';
 import { buildCommandBlockUpdate } from './netease/block-entity.ts';
-import { runPlan } from './runner.ts';
+import { importComplete, runPlan } from './runner.ts';
 import { MockTransport } from './transport/mock.ts';
 import { ping } from './net/ping.ts';
 import { BedrockTransport, type CommandEncoding } from './transport/bedrock.ts';
@@ -51,6 +52,10 @@ const cliDevice = async () => {
   return r.device;
 };
 
+function reportSign(pos: SignTask['pos'], result: SignResult) {
+  process.stdout.write(`告示牌 ${pos.join(',')} · ${result.sent ? '已发送文字' : '未发送文字'} · ${result.detail}\n`);
+}
+
 const USAGE = `usage:
   ping   --address HOST:PORT [--timeout MS]
   login  --address HOST:PORT [--transport bedrock|netease] [--protocol N] [--auth offline|netease]
@@ -61,11 +66,14 @@ const USAGE = `usage:
   session-info --file session.json      (checks a session file without connecting; prints no tokens)
   import --file scene.bdx|scene.mcstructure --at X Y Z   (quote the three numbers: --at "0 64 0")
          [--batch N] [--no-fills] [--clear box] [--pack-entities] [--batch-delay MS]
+         [--sign-mode skip|write|verify] [--dry-run]
          [--journal FILE] [--address HOST:PORT --protocol N --auth ...]
   chain  --uid U --token T --server-id S [--display NAME] [--key client_key.pem] [--out chain.json]
          (binds a link session, asks NetEase for a login chain and the rental address)
   auth   --account EMAIL --password-file FILE --server-id S [--server-code C]
          (mpay login -> uni_sauth -> pe-authentication -> chain -> address, all in one go)
+         [--connect --import-file FILE --import-at "0 64 0" --sign-mode skip|write|verify]
+         (write imports the structure and checks both sides, verify only visits existing signs)
   explain-auth
 `;
 
@@ -108,8 +116,19 @@ const main = async (): Promise<number> => {
       'connect-address': { type: 'string' },
       'dump-login': { type: 'string' },
       'import-file': { type: 'string' },
+      'sign-mode': { type: 'string' },
       'import-at': { type: 'string' },
       cmdblock: { type: 'string' },
+      click: { type: 'string' },
+      face: { type: 'string' },
+      rid: { type: 'string' },
+      'server-number': { type: 'string' },
+      'server-password': { type: 'string' },
+      params: { type: 'boolean', default: false },
+      'lobby-room': { type: 'string' },
+      'room-password': { type: 'string' },
+      'wait-op': { type: 'string' },
+      hold: { type: 'string' },
       sign: { type: 'string' },
       'sign-text': { type: 'string' },
       'sign-back': { type: 'string' },
@@ -148,6 +167,19 @@ const main = async (): Promise<number> => {
     return 3;
   }
   const command = positionals[0];
+  const signMode = signModeOf(values['sign-mode']);
+  if (signMode !== 'skip' && command !== 'import' && !(command === 'auth' && values['import-file'])) {
+    throw new Error('--sign-mode requires import or auth --import-file');
+  }
+  if (command === 'auth' && signMode !== 'skip' && (!values.connect || values['dry-run'] || values.mock)) {
+    throw new Error('Live sign tasks require --connect. Use import --file ... --dry-run for an offline preview.');
+  }
+  if (signMode !== 'skip' && (values.click || values.sign || values.cmdblock || values['for-executor'])) {
+    throw new Error('Cannot mix sign tasks with standalone actions or plain command export');
+  }
+  if (signMode === 'verify' && (values.command?.length || values.clear || values['pack-entities'])) {
+    throw new Error('Sign verification cannot run extra commands or modify the world');
+  }
   if (!command || command === 'help') {
     process.stdout.write(USAGE);
     return command ? 0 : 2;
@@ -201,9 +233,28 @@ const main = async (): Promise<number> => {
           `connected as ${identity.displayName} (${identity.uuid}), encryption ${encrypted ? 'on' : 'off'}\n`,
         );
         if (command === 'send') {
-          const commands = values.command ?? [];
+        const commands = values.command ?? [];
+        if (process.env.NC_SHOW_PERM) {
+          const perm = (transport as { permissions?: () => { build: boolean; teleport: boolean; raw: Record<string, unknown> } | null }).permissions?.() ?? null;
+          process.stderr.write(`[perm] ${perm ? JSON.stringify({ build: perm.build, teleport: perm.teleport, raw: perm.raw }) : '没有收到权限表'}\n`);
+        }
+        if (values['wait-op']) {
+          const limitMs = Number(values['wait-op']) * 1000;
+          const startedAt = Date.now();
+          let granted = false;
+          while (Date.now() - startedAt < limitMs) {
+            const [probe] = await transport.sendBatch(['say [mcsim] op-probe'], { lingerMs: 0 });
+            process.stderr.write(`[op] 探测 ${probe?.outcome}（已等 ${Math.round((Date.now() - startedAt) / 1000)}s）\n`);
+            if (probe?.outcome === 'ok') {
+              granted = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 5000));
+          }
+          process.stderr.write(granted ? '[op] 已获得管理员权限\n' : '[op] 等待超时，仍未获得权限\n');
+        }
           if (!commands.length) throw new Error('send needs at least one --command');
-          const results = await transport.sendBatch(commands);
+          const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
           for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\n`);
           const bad = results.filter((r) => r.outcome !== 'ok');
           return bad.length ? 1 : 0;
@@ -295,19 +346,24 @@ const main = async (): Promise<number> => {
       const loaded = loadStructureFile(values.file);
       const plan = planImport(loaded.cells, values['pack-entities'] ? loaded.entities : [], {
         at,
+        signMode,
         batchSize: values.batch ? Number(values.batch) : undefined,
         fills: !values['no-fills'],
         clear: (values.clear as 'off' | 'box' | undefined) ?? 'off',
         quietFeedback: true,
         entities: values['pack-entities'],
       });
+      const omittedEntities = signMode === 'verify' ? 0 : loaded.entities.length - plan.stats.entities;
       const summaryOut = values['for-executor'] ? process.stderr : process.stdout;
       summaryOut.write(
         [
           `${loaded.name}: ${loaded.format}, ${loaded.cells.length} cells, ${loaded.entities.length} entities`,
-          `commands: ${plan.stats.commands} (${plan.stats.fills} fill, ${plan.stats.setblocks} setblock, ${plan.stats.entities} summon)`,
+          `commands: ${plan.stats.commands} (${plan.stats.fills} fill, ${plan.stats.setblocks} setblock, ${plan.stats.entities} summon, ${plan.phases.find(p => p.kind === 'items')?.batches.flat().length ?? 0} replaceitem)`,
           `batches: ${plan.phases.reduce((n, p) => n + p.batches.length, 0)}`,
           loaded.warnings.length ? `warnings: ${loaded.warnings.length}` : '',
+          omittedEntities ? `entities skipped: ${omittedEntities}` : '',
+          plan.signs.length ? `signs: ${plan.signs.length} (${signMode})` : '',
+          plan.commandBlocks.length ? `command block contents: ${plan.commandBlocks.length} (separate packets, not in command text)` : '',
           plan.degraded.length ? `blocks whose NBT cannot be written: ${plan.degraded.length}` : '',
         ]
           .filter(Boolean)
@@ -323,11 +379,13 @@ const main = async (): Promise<number> => {
         return 0;
       }
       if (values['dry-run']) {
+        for (const sign of plan.signs) process.stdout.write(`sign-${signMode}\t${sign.pos.join(' ')}\n`);
         for (const phase of plan.phases) {
           for (const batch of phase.batches) for (const cmd of batch) process.stdout.write(`${phase.kind}\t${cmd}\n`);
         }
         return 0;
       }
+      if (plan.signs.length && values.address && !values.mock) throw new Error('Live sign tasks require the NetEase importer (auth --import-file)');
       const useMock = values.mock || !values.address;
       if (!useMock) requireAddress(values.address);
       const protocol = Number(values.protocol);
@@ -349,6 +407,7 @@ const main = async (): Promise<number> => {
           process.stdout.write(`connected as ${identity.displayName}, encryption ${encrypted ? 'on' : 'off'}\n`);
         }
         const summary = await runPlan(transport, plan, {
+          onSign: reportSign,
           batchDelayMs: values['batch-delay'] ? Number(values['batch-delay']) : 0,
           journal: (e) => journalLines.push(JSON.stringify(e)),
           onProgress: (done, total) => {
@@ -361,11 +420,16 @@ const main = async (): Promise<number> => {
             summary.stopped ? ` (stopped: ${summary.reason})` : ''
           }\n`,
         );
-        for (const r of plan.degraded.slice(0, 20)) process.stdout.write(`  no NBT: ${r.pos.join(' ')} ${r.block}\n`);
-        return summary.stopped || summary.rejected ? 1 : 0;
+        for (const r of plan.degraded.slice(0, 20)) process.stdout.write(`  incomplete: ${r.pos.join(' ')} ${r.block} ${r.reason}\n`);
+        process.stdout.write(`item slot receipts ${summary.itemSlotsOk}/${summary.itemSlots}, command blocks sent (unverified) ${summary.commandBlocksSent}/${summary.commandBlocks}\n`);
+        return importComplete(summary) && !omittedEntities && !loaded.warnings.length ? 0 : 1;
       } finally {
         await transport.close();
       }
+    }
+    case 'probe-lobby': {
+      const { probeLobbyMain } = await import('./probe-lobby.ts');
+      return probeLobbyMain(values.params === true);
     }
     case 'sms': {
       const { smsMain } = await import('./gui.ts');
@@ -382,7 +446,8 @@ const main = async (): Promise<number> => {
       if (!pf) throw new Error('auth needs --password-file (or NC_PASSWORD_FILE)');
       verifyPasswordFile(pf);
       const password = readFileSync(pf, 'utf8').replace(/\r?\n$/, '');
-      if (!values['server-id']) throw new Error('auth needs --server-id');
+      // --server-number（8 位服号）会在拿到 token 之后自动解析成 server-id
+      if (!values['server-id'] && !values['server-number'] && !values['lobby-room']) throw new Error('auth needs --server-id / --server-number / --lobby-room');
       const keyPath = values.key ?? defaultKeyPath();
       let key = values.key ? loadKey(values.key) : null;
       if (!key && existsSync(keyPath)) {
@@ -457,14 +522,26 @@ const main = async (): Promise<number> => {
       auth.displayName = displayName;
       writeFileSync(cachePath, JSON.stringify(auth), { mode: 0o600 });
 
+      if (values['server-number'] && !values['server-id']) {
+        process.stderr.write(`按服号检索 server_id：${values['server-number']}…\n`);
+        const found = await searchServer(values['server-number'], auth.uid, auth.token);
+        values['server-id'] = found.entityId;
+        values['server-code'] = values['server-code'] ?? values['server-number'];
+        process.stderr.write(`  → ${found.entityId}\n`);
+      }
+      const lobbyRoom = values['lobby-room'] as string | undefined;
+      // 联机大厅：链里的 netease_sid 用 19 位 roomId + `:LobbyGame`，地址也走大厅接口。
+      const serverId: string = lobbyRoom ?? values['server-id'] ?? '';
+      if (!serverId) throw new Error('拿不到服务器 id（--server-id / --server-number / --lobby-room）');
       process.stderr.write('4/5 换链（link + authentication-v2）…\n');
       const chainJson = await acquireChain({
         uid: auth.uid,
         token: auth.token,
         clientPublicKeyB64: Buffer.from(key.publicDer).toString('base64'),
         displayName,
-        serverId: values['server-id'],
+        serverId,
         serverCode: values['server-code'],
+        ...(lobbyRoom ? { gameType: 'LobbyGame' as const } : {}),
         onProgress: (m) => process.stderr.write(`${m}\n`),
       });
       const parsed = JSON.parse(chainJson) as { chain?: string[] };
@@ -474,8 +551,18 @@ const main = async (): Promise<number> => {
       writeFileSync(out, JSON.stringify({ chain: parsed.chain, displayName }, null, 2));
       process.stdout.write(`wrote ${out}: chain ${parsed.chain.length} tokens, displayName ${displayName}\n`);
 
-      process.stderr.write('5/5 查服地址…\n');
-      const addr = await enterServer(values['server-id'], auth.uid, auth.token);
+      let addr: Awaited<ReturnType<typeof enterServer>>;
+      if (lobbyRoom) {
+        process.stderr.write(`5/5 联机大厅：进房 ${lobbyRoom}…\n`);
+        const { enterLobbyRoom, enterLobbyGame } = await import('./naccount/api.ts');
+        await enterLobbyRoom(lobbyRoom, auth.uid, auth.token, values['room-password'] ?? '');
+        process.stderr.write('    占位成功，拿游戏服地址…\n');
+        addr = await enterLobbyGame(lobbyRoom, auth.uid, auth.token);
+        process.stderr.write(`    entity=${JSON.stringify(addr.raw).slice(0, 300)}\n`);
+      } else {
+        process.stderr.write('5/5 查服地址…\n');
+        addr = await enterServer(serverId, auth.uid, auth.token, values['server-password'] ?? '');
+      }
       process.stdout.write(`address ${addr.host}:${addr.port}\n`);
       if (!values.connect) {
         process.stdout.write(`uid=${auth.uid} token=${auth.token} display=${displayName}\n`);
@@ -512,35 +599,53 @@ const main = async (): Promise<number> => {
         // **一次性下发**（sendBatch 内部先按节奏发完、再统一收回执）。
         // 之前这里是逐条 `transport.send(cmd)`，而每条 send 都会各自 linger 一次
         // （NC_LINGER_MS 设 6 秒时，26 条就白等 2.6 分钟）——这就是"早就导完了、任务还在跑"的原因。
+        if (values.hold) {
+          const secs = Number(values.hold);
+          if (secs > 0) {
+            process.stderr.write(`[hold] 保持连接 ${secs}s，观察机器人是否落地\n`);
+            await new Promise((r) => setTimeout(r, secs * 1000));
+          }
+        }
         const commands = values.command ?? [];
+        if (values.click) {
+          // 交互实验：点一下方块，看服务端是否打开编辑器（告示牌/容器要编辑态才收 NBT）
+          const pos = (values.click as string).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number];
+          const face = Number(values.face ?? 0);
+          if (values['command']) await transport.sendBatch(values.command as string[], { lingerMs: 1200 });
+          const rid = values.rid === undefined ? undefined : Number(values.rid);
+          const res = await transport.clickBlock(pos, face, undefined, rid);
+          process.stdout.write(`click ${res.ok ? 'ok' : 'fail'} ${res.detail}\n`);
+          await new Promise((r) => setTimeout(r, Number(process.env.NC_CLICK_LINGER_MS ?? 2500)));
+          return res.ok ? 0 : 1;
+        }
         if (values.sign) {
           // 告示牌：先 setblock standing_sign（等 UpdateBlock）→ ClickBlock → BlockEntityData(56)
           const pos = (values.sign as string).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number];
-          const placed = await transport.sendBatch([`setblock ${pos.join(' ')} standing_sign`]);
+          const placed = await transport.sendBatch([`setblock ${pos.join(' ')} minecraft:standing_sign`]);
           process.stdout.write(`sign setblock: ${placed.map((r) => r.outcome).join(',')}\n`);
-          const res = await transport.writeSign(pos, values['sign-text'] ?? '', values['sign-back'] ?? '');
-          process.stdout.write(`sign 写入: ${res.ok ? 'ok' : 'fail'} ${res.detail}\n`);
-          // 回读：服务端把方块实体 NBT 播回来，才是"真的写进去了"的判据（56 是静默失败的常客）
-          await new Promise((r) => setTimeout(r, 1500));
-          const back = transport.blockEntityAt(pos);
-          if (back) {
-            const text = JSON.stringify(back).match(/"Text":\{"?t"?:\{?[^,]*/g)?.slice(0, 2) ?? [];
-            process.stdout.write(`sign 回读: 收到 BlockActorData（${text.join(' | ') || '见 json'}）\n`);
-          } else {
-            process.stdout.write('sign 回读: 没收到服务端回播（可能是服务端不回显，需在游戏里确认）\n');
+          const res = await transport.writeSign(pos, values['sign-text'] ?? '', values['sign-back'] ?? '', values.face === undefined ? undefined : Number(values.face));
+          process.stdout.write(`sign: ${res.detail}\n`);
+          // 写完之后在**同一个会话**里回读：新会话的 block runtime id 会变，跨会话验证没有意义。
+          if (process.env.NC_SIGN_VERIFY !== '0' && typeof transport.syncSign === 'function') {
+            const v = await transport.syncSign(
+              { pos, front: values['sign-text'] ?? '', back: values['sign-back'] ?? '' },
+              'verify',
+            );
+            process.stdout.write(`sign verify: ${v.status} ${v.detail}\n`);
+            return v.status === 'match' ? 0 : 1;
           }
           return res.ok ? 0 : 1;
         }
         if (values['import-file']) {
           // 先跑 `--command` 里的前置命令（通常是 tp，让目标区块加载起来），再导入。
           if (commands.length) {
-            const pre = await transport.sendBatch(commands);
+            const pre = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
             for (const r of pre) process.stdout.write(`pre\t${r.outcome}\t${r.command}\n`);
           }
           // 端到端：结构文件 → plan（含命令方块 78）→ runPlan
           const loaded = loadStructureFile(values['import-file'] as string);
           const planAt = parseAt(values['import-at'] as string | undefined);
-          const plan = planImport(loaded.cells, loaded.entities ?? [], { at: planAt, fills: true });
+          const plan = planImport(loaded.cells, loaded.entities ?? [], { at: planAt, fills: true, signMode });
           process.stdout.write(
             `plan: ${plan.stats.blocks} 格 / ${plan.stats.commands} 命令 / 命令方块 ${plan.commandBlocks.length} 个 / 降级 ${plan.degraded.length}\n`,
           );
@@ -549,6 +654,7 @@ const main = async (): Promise<number> => {
           for (const cell of loaded.cells) maxY = Math.max(maxY, cell.pos[1]);
           const summary = await runPlan(transport, plan, {
             commandRatePerSecond: 2400,
+            onSign: reportSign,
             // 区块没加载时 fill/setblock 会被拒，所以先站到结构中心
             teleport: { name: displayName, to: [ax, ay + maxY + 2, az] },
           });
@@ -560,7 +666,10 @@ const main = async (): Promise<number> => {
               process.stdout.write(`  降级 ${d.pos.join(',')} ${d.block}: ${d.reason}\n`);
             }
           }
-          return summary.rejected || summary.timeouts ? 1 : 0;
+          process.stdout.write(`容器槽位成功回执 ${summary.itemSlotsOk}/${summary.itemSlots}，命令方块已发送（未验证）${summary.commandBlocksSent}/${summary.commandBlocks}\n`);
+          if (summary.signs) process.stdout.write(`告示牌已发送 ${summary.signsSent} 块，双面回读一致 ${summary.signsMatched}/${summary.signs}\n`);
+          for (const message of loaded.warnings.slice(0, 10)) process.stdout.write(`文件警告 ${message}\n`);
+          return importComplete(summary) && !loaded.warnings.length ? 0 : 1;
         }
         if (values.cmdblock) {
           // 命令方块的验证序列：发命令的同时，在第 N 条之后注入一个 CommandBlockUpdate(78)。
@@ -588,7 +697,7 @@ const main = async (): Promise<number> => {
           if (after >= commands.length) transport.sendRawPacket(pkt);
           for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\t${r.ms}ms\n`);
         } else if (commands.length) {
-          const results = await transport.sendBatch(commands);
+          const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
           let ok = 0;
           let bad = 0;
           for (const r of results) {

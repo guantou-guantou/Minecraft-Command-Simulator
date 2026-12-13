@@ -48,7 +48,7 @@ test('GUI：冷却期内一开始就拒绝，不联网，并报 risk', () =>
   withState(async () => {
     recordRiskHit('x');
     const events: GuiEvent[] = [];
-    const ok = await runGui({ login: { kind: 'password', account: 'a', password: 'b' }, server: { number: '12345678' }, import: { file: 'a.bdx', at: [0, 0, 0] } }, (e) => events.push(e));
+    const ok = await runGui({ login: { kind: 'password', account: 'a', password: 'b' }, server: { kind: 'rental', number: '12345678' }, import: { file: 'a.bdx', at: [0, 0, 0] } }, (e) => events.push(e));
     assert.equal(ok, false);
     assert.equal(events.length, 1);
     assert.deepEqual([events[0].type, (events[0] as { kind?: string }).kind], ['error', 'risk']);

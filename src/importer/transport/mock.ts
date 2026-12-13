@@ -42,7 +42,7 @@ export class MockTransport implements Transport {
     return (await this.sendBatch([command]))[0];
   }
 
-  async sendBatch(commands: string[]): Promise<SendResult[]> {
+  async sendBatch(commands: string[], _options: { lingerMs?: number } = {}): Promise<SendResult[]> {
     const out: SendResult[] = [];
     for (const command of commands) {
       const at = Date.now();

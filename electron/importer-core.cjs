@@ -25,7 +25,7 @@ const linkKeyFile = (userData) => path.join(userData, 'importer-link-key.bin');
 const riskFile = (userData) => path.join(userData, 'importer-risk-blocked');
 const RISK_COOLDOWN_MS = () => Number(process.env.NC_RISK_COOLDOWN_MS ?? 30 * 60 * 1000);
 /** Bump when the risk text the user has to accept changes: everyone is asked again. */
-const CONSENT_VERSION = 1;
+const CONSENT_VERSION = 2;
 
 const readJson = (file) => {
   try {
@@ -305,14 +305,18 @@ const run = ({ appRoot, userData, crypto: crypt, env, execPath, onEvent, onExit,
  * (optional — the child looks it up when it is missing). `password` is the rental server password.
  * `at` is the world position the structure is pasted at.
  */
-const buildConfig = ({ key, device, login, serverNumber, serverId, serverPassword, file, at, displayName }) => ({
+const buildConfig = ({ key, device, login, serverNumber, serverId, serverPassword, roomId, roomPassword, file, at, signMode, displayName }) => ({
   login,
-  server: {
+  server: roomId !== undefined ? {
+    kind: 'lobby',
+    roomId,
+    ...(roomPassword ? { password: String(roomPassword) } : {}),
+  } : {
     number: String(serverNumber),
     ...(serverId ? { id: String(serverId) } : {}),
     ...(serverPassword ? { password: String(serverPassword) } : {}),
   },
-  import: { file, at },
+  import: { file, at, ...(signMode !== undefined ? { signMode } : {}) },
   ...(key ? { key } : {}),
   ...(device ? { device } : {}),
   ...(displayName ? { displayName } : {}),

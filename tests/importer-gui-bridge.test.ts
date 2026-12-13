@@ -54,7 +54,7 @@ test('gui 配置校验：合法配置原样通过，数字坐标与字符串服�
       import: { file: '/tmp/a.bdx', at: [1, 2, 3] },
       keyPath: '/tmp/k.pem',
     }),
-    /4-8 位数字/,
+    /4-8 位服务器号/,
   );
   // 同一串数字放在 id 栏但用 number 类型传，会丢精度，必须报错
   assert.throws(
@@ -73,8 +73,10 @@ test('gui 配置校验：合法配置原样通过，数字坐标与字符串服�
     keyPath: '/tmp/key.pem',
   });
   assert.equal(c.login.kind, 'sms');
-  assert.equal(c.server?.number, '12345678');
-  assert.equal(c.server?.id, '1234567890123456789');
+  const rental = c.server as { kind: string; number: string; id?: string };
+  assert.equal(rental.kind, 'rental');
+  assert.equal(rental.number, '12345678');
+  assert.equal(rental.id, '1234567890123456789');
   assert.deepEqual(c.import?.at, [1, -40, 3]);
 });
 
@@ -85,10 +87,10 @@ test('服务器号：4~8 位都接受，19 位 server_id 填错栏位会被挡�
     import: { file: '/tmp/a.bdx', at: [0, 0, 0] },
     keyPath: '/tmp/k.pem',
   });
-  for (const ok of ['1234', '12345678', '12345', '1234567']) assert.equal(validateConfig(base(ok)).server?.number, ok);
-  assert.throws(() => validateConfig(base('1234567890123456789')), /4-8 位数字/);
-  assert.throws(() => validateConfig(base('123')), /4-8 位数字/);
-  assert.throws(() => validateConfig(base('abcd1234')), /4-8 位数字/);
+  for (const ok of ['1234', '12345678', '12345', '1234567']) assert.equal((validateConfig(base(ok)).server as { number: string }).number, ok);
+  assert.throws(() => validateConfig(base('1234567890123456789')), /4-8 位服务器号/);
+  assert.throws(() => validateConfig(base('123')), /4-8 位服务器号/);
+  assert.throws(() => validateConfig(base('abcd1234')), /4-8 位服务器号/);
 });
 
 test('gui 错误分类：风控 / 认证 / 网络 各自归位', () => {
@@ -280,5 +282,22 @@ test('链接密钥：可以从 PEM、base64，或 ncbuilder 那种带 Go 常量�
     assert.throws(() => bridge.saveLinkKey(ctx, 'A'.repeat(300)), /不是一把有效的 RSA 私钥/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('联机大厅：主进程打包后仍按房间处理，长 ID 全程为字符串', () => {
+  const roomId = '1234567890123456789';
+  const cfg = bridge.buildConfig({ login: { kind: 'session', uid: 'test', token: 'test' },
+    serverNumber: roomId, roomId, roomPassword: 'example', file: 'demo.bdx', at: [0, 64, 0] });
+  assert.deepEqual(validateConfig(cfg).server, { kind: 'lobby', roomId, password: 'example' });
+});
+
+test('告示牌模式在租赁服和大厅完整传递，非法值不会回落为普通导入', () => {
+  for (const target of [{ serverNumber: '12345678' }, { roomId: '1234567890123456789' }]) {
+    const config = (signMode?: string) => bridge.buildConfig({ ...target, login: { kind: 'session', uid: 'test', token: 'test' },
+      file: 'sample.bdx', at: [0, 64, 0], signMode });
+    assert.equal(validateConfig(config()).import?.signMode, 'skip');
+    for (const mode of ['write', 'verify', 'skip']) assert.equal(validateConfig(config(mode)).import?.signMode, mode);
+    assert.throws(() => validateConfig(config('wrong')), /告示牌模式/);
   }
 });

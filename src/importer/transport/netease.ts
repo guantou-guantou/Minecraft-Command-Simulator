@@ -22,10 +22,14 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { buildBlockEntityData, buildClickBlock, buildCommandBlockUpdate, buildSignNbt, parseBlockActorData, parseUpdateBlock } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, parseBlockActorData, parseUpdateBlock } from '../netease/block-entity.ts';
+import type { SignTask, SignResult } from '../nbt/sign.ts';
+import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
 import { joinSequence } from '../netease/join.ts';
+import { writeFileSync } from 'node:fs';
+import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { SendOutcome, SendResult, Transport, TransportStats } from '../transport.ts';
 import { CommandPacer } from '../runner.ts';
@@ -43,6 +47,8 @@ export interface NeteaseTransportOptions {
   /** Commands per second; the flood detector counts commands (2400 measured). */
   commandRatePerSecond?: number;
   connectTimeoutMs?: number;
+  signReadTimeoutMs?: number;
+  signSettleMs?: number;
   /** Numeric NetEase uid for the join burst; read from the chain when omitted. */
   uid?: string;
   /** 租赁服号（4-8 位）：连服之后补发 link GameStart 要用。 */
@@ -308,6 +314,7 @@ export class NeteaseTransport implements Transport {
     const link = new NeteaseLink(raw, { checksum: this.o.checksum ?? process.env.NC_CHECKSUM === '1' });
     link.onDead = () => {
       this.joined = false;
+      this.signWait?.resolve(undefined);
     };
     if (this.o.compressFromStart) link.setCompression('deflate');
     this.link = link;
@@ -340,6 +347,15 @@ export class NeteaseTransport implements Transport {
     this.pendingInbound = [...((result as { early?: Uint8Array[] }).early ?? []), ...((result.leftover as Uint8Array[]) ?? [])];
     this.entityUniqueId = readEntityUniqueId(result.startGame) ?? '0';
     this.runtimeEntityId = readRuntimeEntityId(result.startGame) ?? null;
+    const spawn = readStartGameSpawn(result.startGame);
+    if (spawn) {
+      this.selfPos = spawn.position;
+      this.selfPitch = spawn.pitch;
+      this.selfYaw = spawn.yaw;
+      if (process.env.NC_AUTH_DEBUG) {
+        process.stderr.write(`[auth] 出生点 ${spawn.position.map((n) => n.toFixed(2)).join(',')} pitch=${spawn.pitch.toFixed(1)} yaw=${spawn.yaw.toFixed(1)}\n`);
+      }
+    }
     await this.join();
     return { identity, encrypted: result.encrypted, entityUniqueId: this.entityUniqueId };
   }
@@ -374,6 +390,14 @@ export class NeteaseTransport implements Transport {
     // 随后 Disconnect(180)）。所以只给 1 秒宽限，等不到就立刻继续，别再拖。
     await Promise.race([spawnedPromise, new Promise((r) => setTimeout(r, Number(process.env.NC_SPAWN_GRACE_MS ?? 1000)))]);
     const runtimeId = Number(this.runtimeEntityId ?? this.entityUniqueId);
+    // 负的 entityUniqueId 塞进 varint 会变成巨大的无符号数，可能被服务端匹配到别的实体。
+    // 取不到真实 runtime id 时宁可不发，也不要污染别人的实体。
+    if (!this.runtimeEntityId) {
+      process.stderr.write(`[init] 没有 runtimeEntityId（uniqueId=${this.entityUniqueId}），跳过 SetLocalPlayerAsInitialized\n`);
+    } else {
+      process.stderr.write(`[init] SetLocalPlayerAsInitialized runtimeId=${runtimeId}\n`);
+    }
+    if (!this.runtimeEntityId) return;
     if (Number.isFinite(runtimeId)) {
       const w = new Writer();
       w.u8(0x71).varint(runtimeId);   // SetLocalPlayerAsInitialized
@@ -400,7 +424,7 @@ export class NeteaseTransport implements Transport {
       entityUniqueId: this.entityUniqueId,
       uiVariant: 1,
     });
-    // 参考实现（ai_fill_bot.py:6252-6272）的时序：进服先发基础几条，**等约 5 秒**再把
+    // 进服时序实测：先发基础几条，**等约 5 秒**再把
     // "模组初始化四连"（ClientLoadAddonsFinishedFromGac / GetLoadedInstances /
     // arenaGamePlayerFinishLoad / PlayerUiInit）以 300ms 间隔发出去 ——
     // 服务端要玩家"完成加载"之后才处理命令方块编辑，也才可能下发 MCP 挑战。
@@ -423,8 +447,8 @@ export class NeteaseTransport implements Transport {
     // RequestChunkRadius(32,16) —— 参数和位置都照 nc 的抓包：在 PlayerUiInit 之后、同一批里。
     link.send(new Uint8Array([0x45, 0x20, 0x10]));
     await link.flush();
-    // 保活放在 join 串之后立刻开始：等 ready 的那十几秒里一包不发，服务端会判失联（reason=96）。
-    this.startAuthTicker();
+    // 这里**不能**启动 PlayerAuthInput：join 序列刚发完、服务端还没 ready，此时发完整
+    // auth input 会被判违规（Disconnect(180)）。等下面 ready 之后再启动。
     // 等"命令通道就绪"：服务端发来第一条 PyRpc（权限表）之前发命令会被忽略，
     // 可用客户端也是等到这一步才执行初始化命令。
     await new Promise<void>((resolve) => {
@@ -433,6 +457,11 @@ export class NeteaseTransport implements Transport {
     });
     this.joined = true;
     this.startAuthTicker();
+    // 进服后立刻声明手持状态，避免服务端用默认值渲染"手里拿着东西"。
+    if (this.runtimeEntityId && this.link) {
+      this.link.send(buildMobEquipment(this.runtimeEntityId, 0));
+      await this.link.flush();
+    }
   }
 
   /**
@@ -440,31 +469,67 @@ export class NeteaseTransport implements Transport {
    * 于是服务端几秒后就当我们掉线（命令自然也不落地），而且玩家列表里看不到机器人。
    * 载荷是固定模板，只有 byte[1]（0/1 交替）和 byte[3]（计数器）在变 —— 直接从 nc 的抓包里取。
    */
+  /**
+   * 上报 `PlayerAuthInput(144)`。
+   *
+   * **这是"真正进入世界"的关键**：基岩版是服务端权威移动，服务端只根据这个包驱动玩家
+   * 实体的位置、朝向和物理。不发它，服务端就认为玩家没在动，表现是：
+   *
+   *   - 机器人一直**飘着**（不落地、不受重力）
+   *   - 玩家列表里**头像不加载**
+   *   - `tp <玩家> <坐标> facing <目标>` 的**朝向不生效**
+   *   - 方块实体编辑（告示牌写字）被判"玩家不在旁边"而**静默丢弃**
+   *
+   * 以前这里发的是 `0xaf`（175，根本不是这个包）+ 80 字节固定模板，服务端按别的结构
+   * 解析，于是"看着发出去了、其实全错"。正确的包 id 是 144（varint `90 01`），
+   * 字段顺序见 `proto/player-auth-input.ts`。
+   *
+   * 频率默认 2 Hz：20 Hz 会被判违规（Disconnect(180)），2 Hz 足够让服务端维持位置。
+   */
+  /**
+   * 从 `tp` 命令里同步上报坐标。
+   *
+   * 真客户端是**本地算出新位置再上报**；我们如果一直报出生点，服务端看到"玩家说自己还在
+   * 出生点、但命令把他挪走了"这种自相矛盾的状态，既不会让他落地也不会注册实体。
+   */
+  private syncSelfFromCommand(command: string) {
+    const re = /(?:^|\s)tp\s+@a\[name="[^"]*"\]\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/;
+    const m = re.exec(command);
+    if (!m) return;
+    // 方块格点要转成**实体中心**：x/z +0.5，y +1.5（眼睛高度）。报整数格点会让服务端
+    // 认为"玩家站在方块角上"，与随后的点击落点对不上。
+    this.selfPos = [Number(m[1]) + 0.5, Number(m[2]) + 1.5, Number(m[3]) + 0.5];
+    if (process.env.NC_AUTH_DEBUG) {
+      process.stderr.write(`[auth] 跟随 tp → ${this.selfPos.join(',')}\n`);
+    }
+  }
+
   private startAuthTicker() {
-    // 默认不发：我们自己的运行里发这个模板包时被服务端断开（Disconnect(180)），不发才能保持连接。
-    // 要复现实验时用 NC_AUTH_TICK_MS=200 显式打开。
-    const tickMs = Number(process.env.NC_AUTH_TICK_MS ?? 0);
-    if (!tickMs || tickMs <= 0) return;
     if (this.authTimer) return;
-    const template = Buffer.from(
-      '000100071800000000fc0000fd0000fe0000ff0000000000010000020000030000040000050000060000070000' +
-        '0800000900000a00000b00000c00000d00000e00000f00001000001100001200001300',
-      'hex',
-    );
-    let tick = 0;
+    // 默认 2 Hz。2026-12-13 打通：之前的实现一律被 Disconnect(180)，根因是服务端在
+    // `delta` 之后还期望一个额外的保留字节（公开协议表里没有），漏掉就整体错位一字节。
+    // 补上之后连接稳定。
+    const hz = Number(process.env.NC_AUTH_HZ ?? 2);
+    if (!(hz > 0)) return;
+    const period = Math.max(50, Math.round(1000 / hz));
     this.authTimer = setInterval(() => {
-      // 0xaf 是**加在** 80 字节模板前面的包 id，不是覆写模板首字节
-      // （之前覆写导致模板被截断一位、byte[1] 也被改坏，服务端直接 Disconnect(96)）。
-      const body = Buffer.concat([Buffer.from(packetWithId(0xaf)), Buffer.from(template)]);
-      body[3] = tick & 0x01;   // 模板 byte[1]
-      body[5] = tick & 0xff;   // 模板 byte[3]：计数器
+      if (!this.link) return;
+      this.authTick += 1n;
       try {
-        this.link?.send(new Uint8Array(body));
+        this.link.send(buildPlayerAuthInput({
+          pitch: this.selfPitch,
+          yaw: this.selfYaw,
+          position: this.selfPos,
+          tick: this.authTick,
+        }));
+        void this.link.flush();
+        if (process.env.NC_AUTH_DEBUG) {
+          process.stderr.write(`[auth] tick=${this.authTick} pos=${this.selfPos.map((n) => n.toFixed(2)).join(',')} yaw=${this.selfYaw.toFixed(1)} pitch=${this.selfPitch.toFixed(1)}\n`);
+        }
       } catch {
         /* 连接已关，下一次 close 会清掉定时器 */
       }
-      tick += 1;
-    }, tickMs);
+    }, period);
   }
 
   /** 命令 uuid → 回执回调；服务端的 PyRpc 回包里带 {uuid, executeResult}。 */
@@ -475,6 +540,14 @@ export class NeteaseTransport implements Transport {
   /** StartGame 之后的同一批包（含权限表），进 join 时先喂给 onPackets。 */
   private pendingInbound: Uint8Array[] = [];
   private authTimer: ReturnType<typeof setInterval> | null = null;
+  /** 服务端告诉我们的自身位置/朝向；`PlayerAuthInput` 必须报这个，否则玩家不落地。 */
+  private selfPos: [number, number, number] = [0, 0, 0];
+  private selfPitch = 0;
+  private selfYaw = 0;
+  private authTick = 0n;
+  /** `NC_SIGN_ECHO` 判别实验用：最近一次收到的编辑态 56 原文。 */
+  private lastEditorPacket: Uint8Array | null = null;
+  private editorEcho = false;
 
   /** 服务端第一次主动下发 PyRpc（权限表/事件）后，命令通道才算就绪。 */
   private ready: (() => void) | null = null;
@@ -493,6 +566,7 @@ export class NeteaseTransport implements Transport {
         }
         process.stderr.write(`[netease] 服务端断开我们：reason=${reason}\n`);
         this.joined = false;
+        this.signWait?.resolve(undefined);
         if (this.authTimer) {
           clearInterval(this.authTimer);
           this.authTimer = null;
@@ -513,6 +587,28 @@ export class NeteaseTransport implements Transport {
         }
         continue;
       }
+      if (id === 56) {
+        // 记下编辑态原文（含位置头），供 NC_SIGN_ECHO 原样回发。
+        this.lastEditorPacket = new Uint8Array(packet);
+      }
+      if (id === 76 && process.env.NC_DUMP_COMMANDS) {
+        // AvailableCommands：服务端允许这个玩家执行的命令表。dump 下来看有没有能写方块实体的命令。
+        try {
+          // 同步写：这里在包循环里，不能 await。
+          writeFileSync(process.env.NC_DUMP_COMMANDS as string, packet);
+          process.stderr.write(`[cmds] AvailableCommands ${packet.length}B → ${process.env.NC_DUMP_COMMANDS}\n`);
+        } catch {
+          /* 忽略 */
+        }
+      }
+      if (id === 19) {
+        const mv = readMovePlayer(packet);
+        if (mv && this.runtimeEntityId && mv.runtimeId === this.runtimeEntityId) {
+          this.selfPos = mv.position;
+          this.selfPitch = mv.pitch;
+          this.selfYaw = mv.yaw;
+        }
+      }
       if (id === 21) {
         const u = parseUpdateBlock(packet);
         if (u) {
@@ -527,9 +623,19 @@ export class NeteaseTransport implements Transport {
         try {
           const be = parseBlockActorData(packet);
           this.blockEntities.set(be.position.join(','), be.value);
+          if (this.signWait?.key === be.position.join(',')) this.signWait.resolve(be.raw);
           if (process.env.NC_DEBUG) process.stderr.write(`[be] 收到方块实体 ${be.position.join(',')}\n`);
         } catch {
-          /* 解析失败就忽略 */
+          // Distinguish malformed NBT at the requested position from a missing reply.
+          try {
+            const r = new Reader(packet);
+            r.varint();
+            const key = [r.zigzag(), r.varint() | 0, r.zigzag()].join(',');
+            this.blockEntities.delete(key);
+            if (this.signWait?.key === key) this.signWait.resolve(r.bytes(r.remaining));
+          } catch {
+            /* 无法确定坐标，继续等待目标回包。 */
+          }
         }
         continue;
       }
@@ -626,16 +732,135 @@ export class NeteaseTransport implements Transport {
     return this.blockRids.get(key) ?? null;
   }
 
+  private signWait?: { key: string; resolve: (raw?: Uint8Array) => void };
+
+  /** Listen before interacting. Cached data and replies from other coordinates cannot satisfy this request. */
+  private async requestSign(pos: SignTask['pos']): Promise<Uint8Array | undefined> {
+    if (this.signWait) throw new Error('已有告示牌回读任务');
+    if (!this.link || !this.joined) return;
+    const key = pos.join(',');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reply = new Promise<Uint8Array | undefined>(resolve => {
+      this.signWait = { key, resolve };
+      timer = setTimeout(() => resolve(undefined), this.o.signReadTimeoutMs ?? 3000);
+    });
+    try {
+      this.link.send(buildClickBlock(pos, this.blockRids.get(key) ?? 0, undefined, 0));
+      return await reply;
+    } finally {
+      clearTimeout(timer);
+      this.signWait = undefined;
+    }
+  }
+
+  /** Batch path. A successful send is never evidence that the sign text changed. */
+  async syncSign({ pos, front, back }: SignTask, mode: 'write' | 'verify'): Promise<SignResult> {
+    let sent = false;
+    let before: ReturnType<typeof signTextSnapshot> | undefined;
+    const result = (status: SignResult['status'], detail: string): SignResult => ({ sent, status, detail });
+    try {
+      for (;;) {
+        const raw = await this.requestSign(pos);
+        if (!this.joined || !this.link) return result('disconnected', '告示牌交互时断线');
+        if (!raw) return result('timeout', sent ? '写入后回读超时' : '未收到告示牌数据');
+        let sign;
+        try {
+          sign = signSides(raw);
+        } catch {
+          return result('invalid', '回读缺少双面文字或 NBT 格式错误');
+        }
+        const root = sign.value.v;
+        if (root.id?.v !== 'Sign' || ['x', 'y', 'z'].some((k, i) => root[k] && root[k].v !== pos[i])) {
+          return result('invalid', '回读的类型或坐标不符');
+        }
+        const check = compareSignText(sign, front, back, before);
+        if (check.ok) return result('match', check.detail);
+        if (mode === 'verify' || sent) return result('mismatch', check.detail);
+        if (root.IsWaxed?.v) return result('skipped', '目标告示牌已涂蜡');
+        const editor = root.LockedForEditingBy?.v;
+        if (editor !== undefined && String(editor) !== '-1' && String(editor) !== this.entityUniqueId) {
+          return result('skipped', '目标告示牌正被其他玩家编辑');
+        }
+        before = signTextSnapshot(sign);
+        setSignText(sign, front, back);
+        this.link.send(buildBlockEntityData(pos, sign.value, sign.name));
+        sent = true;
+        await this.link.flush();
+        const settle = this.o.signSettleMs ?? 800;
+        if (settle > 0) await new Promise(resolve => setTimeout(resolve, settle));
+      }
+    } catch (error) {
+      return result(this.joined ? 'error' : 'disconnected', error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
-  async writeSign(pos: [number, number, number], front: string, back = ''): Promise<{ ok: boolean; detail: string }> {
+  async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
     const rid = await this.waitBlockRid(pos);
     if (rid === null) return { ok: false, detail: 'no UpdateBlock for that position' };
-    // 参考实现里 ClickBlock 的 BlockFace 传 0（我们用默认 1，服务端直接无视）。
+    if (process.env.NC_SIGN_ECHO === '1') {
+      // 判别实验：点击之后把服务端发来的编辑态 NBT **原样**回发。
+      // 若这个都没反应，说明 56 通道另有前提条件（不是内容问题）。
+      this.editorEcho = true;
+    }
+    if (process.env.NC_SIGN_CLEAR_HAND !== '0') {
+      // 写告示牌前把手持槽清成空气：手里拿着东西时 ClickBlock 常被服务端判成
+      // "使用物品"而不是"编辑方块"，编辑会话就打不开。
+      const who = this.identity?.displayName;
+      if (who) {
+        await this.sendBatch([`replaceitem entity @a[name="${who}"] slot.weapon.mainhand 0 air`]).catch(() => undefined);
+      }
+    }
+    // BlockFace 传 0：实测传 1 时服务端直接无视这次点击。
     const face = Number(process.env.NC_SIGN_FACE ?? 0);
-    this.link.send(buildClickBlock(pos, rid, [pos[0] + 0.5, pos[1] + 1.5, pos[2] + 0.5], face));
+    if (this.editorEcho) {
+      const raw = this.lastEditorPacket;
+      if (raw) {
+        await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+        this.link.send(raw);
+        await this.link.flush();
+        process.stderr.write(`[sign] 原样回发编辑态 ${raw.length}B\n`);
+        await new Promise((r) => setTimeout(r, 1200));
+        return { ok: true, detail: `echo ${raw.length}B` };
+      }
+      return { ok: false, detail: '没有收到编辑态，无法回发' };
+    }
+    // 站到告示牌**前面低一格**并面向它：玩家站在方块那一格里、或者背对着它时，
+    // 服务端不认这次交互（编辑会话即使打开也提交不了）。
+    const who = this.identity?.displayName;
+    if (who) {
+      const stand: [number, number, number] = [pos[0], pos[1] - 1, pos[2] + 1];
+      await this.sendBatch([
+        `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]} facing ${pos[0]} ${pos[1]} ${pos[2]}`,
+      ]).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_TP_MS ?? 400)));
+      this.selfPos = [stand[0] + 0.5, stand[1] + 1.5, stand[2] + 0.5];
+    }
+    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 1.5, pos[2] + 0.5];
+    // 先声明"我选中槽 0、手上是空的"，再点击。不发这个包时服务端对我们手持状态的认知是
+    // 默认值，点击可能被判成"用物品碰方块"而不是"打开编辑"。
+    if (this.runtimeEntityId) {
+      this.link.send(buildMobEquipment(this.runtimeEntityId, 0));
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_EQUIP_MS ?? 200)));
+    }
+    this.link.send(buildClickBlock(pos, rid, clickAt, face));
     await this.link.flush();
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+    // v1.20.50 之后：点击必须再用 **两帧 PlayerAuthInput** 提交，否则服务端根本不认这次编辑。
+    // 实测必须发两帧才生效（发一帧服务端不认这次编辑）。位置用点击落点。
+    for (let i = 0; i < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_SUBMIT_MS ?? 350)));
+      this.authTick += 1n;
+      this.link.send(buildPlayerAuthInput({
+        pitch: this.selfPitch,
+        yaw: this.selfYaw,
+        position: clickAt,
+        tick: this.authTick,
+      }));
+      await this.link.flush();
+    }
     // 发两次（间隔 800ms）：56 是静默失败的常客，第二次常能补上
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
       this.link.send(buildBlockEntityData(pos, buildSignNbt(pos, front, back)));
@@ -646,6 +871,28 @@ export class NeteaseTransport implements Transport {
   }
 
   /** 进服时拿到的权限表；没收到就返回 null（调用方应回落到探测命令）。 */
+  /**
+   * 点击一个方块（`InventoryTransaction` 的 ClickBlock）。
+   * 告示牌/容器要在"编辑会话"里才认写入，所以点一下是必要前置。
+   */
+  async clickBlock(
+    pos: [number, number, number],
+    face: number,
+    botPos?: [number, number, number],
+    ridOverride?: number,
+  ): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not connected' };
+    const rid = ridOverride || 0;
+    const from: [number, number, number] = botPos ?? [pos[0] + 0.5, pos[1] + 1.5, pos[2] + 0.5];
+    try {
+      this.link.send(buildClickBlock(pos, rid, from, face));
+      await this.link.flush();
+      return { ok: true, detail: `rid=${rid} face=${face}` };
+    } catch (err) {
+      return { ok: false, detail: (err as Error).message };
+    }
+  }
+
   permissions(): PermissionState | null {
     return this.permission;
   }
@@ -681,7 +928,7 @@ export class NeteaseTransport implements Transport {
     return (await this.sendBatch([command]))[0];
   }
 
-  async sendBatch(commands: string[]): Promise<SendResult[]> {
+  async sendBatch(commands: string[], options: { lingerMs?: number } = {}): Promise<SendResult[]> {
     const started: number[] = [];
     const waits: Promise<SendResult>[] = [];
     const timeoutMs = Number(process.env.NC_CMD_TIMEOUT_MS ?? 4000);
@@ -690,6 +937,7 @@ export class NeteaseTransport implements Transport {
     // 之前是"发一条、等一条回执"，实测每条要 9 秒左右（48×48 的 26 条跑了 248 秒）；
     // 命令之间没有依赖，串行等待纯属浪费——服务的执行是并行的，回执也会按序回来。
     for (const command of commands) {
+      this.syncSelfFromCommand(command);
       const at = Date.now();
       if (!this.link || !this.joined) {
         this.stats.disconnected++;
@@ -726,6 +974,8 @@ export class NeteaseTransport implements Transport {
   }
 
   async close(): Promise<void> {
+    this.joined = false;
+    this.signWait?.resolve(undefined);
     if (this.authTimer) {
       clearInterval(this.authTimer);
       this.authTimer = null;

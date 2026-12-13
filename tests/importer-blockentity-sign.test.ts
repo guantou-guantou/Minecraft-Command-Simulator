@@ -14,7 +14,7 @@ test('UpdateBlock(21) 解析：x/z 走 zigzag、y 无符号', () => {
   assert.deepEqual(u, { position: [210, -39, -20], runtimeId: 12345 });
 });
 
-test('ClickBlock(30) 的字段顺序与参考实现一致', () => {
+test('ClickBlock(30) 的字段顺序与公开协议一致', () => {
   const pkt = buildClickBlock([210, -39, -20], 12345, [210.5, -37.5, -19.5], 1);
   const r = new Reader(pkt);
   assert.equal(r.varint(), 30, 'pid');
@@ -52,7 +52,8 @@ test('告示牌 NBT：字段与 nc 抓包一致（含 x/y/z、id、isMovable、L
   const front = root.FrontText.v as Record<string, { v: unknown }>;
   assert.equal(front.Text.v, '第一行\n第二行');
   assert.equal(front.PersistFormatting.v, 1);
-  assert.equal(front.SignTextColor.v, -1);
+  assert.equal(front.SignTextColor.v, -16777216);
+  assert.deepEqual(root.LockedForEditingBy, { t: 'long', v: -1n });
   assert.equal(front.TextOwner.v, '');
   assert.equal(front.FilteredText.v, '');
   assert.equal(front.HideGlowOutline.v, 0);

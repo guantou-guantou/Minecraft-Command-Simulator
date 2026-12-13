@@ -12,6 +12,74 @@ import { dec, dynamicToken, enc, md5Hex, tok17 } from './crypto.ts';
 import { linkLogin } from './link.ts';
 
 export const BASE_GATEWAY = 'https://g79apigatewayobt.minecraft.cn';
+
+/**
+ * 调试用：打一个任意路径，返回原始状态码和响应文本。
+ * 用来判断某个网关路径"存不存在"（404/HTML = 不存在，业务 JSON = 存在）。
+ */
+export async function probeGateway(path: string, body: string, uid: string, token: string, base = BASE_GATEWAY): Promise<{ status: number; text: string }> {
+  const res = await post(path, body, uid, token, body, base, false);
+  return { status: res.status, text: res.text };
+}
+
+/** OBT 商城/道具网关（客户端 release 配置里的 `DCWebUrl`）。领取房间资源走这里。 */
+export const DC_WEB_URL = 'https://x19apigatewayobt.nie.netease.com';
+
+/**
+ * 领取联机大厅房间使用的组件（免费）。房间详情里的 `res_id` 就是 `item_id`。
+ * 不领取时 `online-lobby-room-enter` 会一直回 501「物品还未获得」。
+ */
+export async function claimRoomResource(itemId: string, uid: string, token: string): Promise<{ code: number; message: string }> {
+  // 手机端（PE）走的是 `pe-purchase-item`，挂在 g79 网关上，body 只要 item_id。
+  // `/user-item-purchase` 是 PC（WPF 启动器）那条线，挂 x19 网关，我们用错了端点。
+  // 认证是 DynamicToken（salt + body + path），不是 mpay token 原文。
+  const body = JSON.stringify({ item_id: itemId });
+  const path = '/pe-purchase-item/';
+  const res = await fetch(`${BASE_GATEWAY}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-id': uid,
+      'user-token': dynamicToken(path, body, token),
+      'user-agent': USER_AGENT,
+      'accept-encoding': 'gzip',
+    },
+    body,
+  });
+  const raw = Buffer.from(await res.arrayBuffer());
+  const text = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+  try {
+    const out = JSON.parse(text) as { code?: number; message?: string };
+    return { code: out.code ?? -1, message: out.message ?? '' };
+  } catch {
+    return { code: -1, message: text.slice(0, 160) };
+  }
+}
+
+async function claimRoomResourceLegacy(itemId: string, uid: string, token: string): Promise<{ code: number; message: string }> {
+  const body = JSON.stringify({
+    entity_id: 0,
+    item_id: itemId,
+    item_level: 0,
+    user_id: Number(uid),
+    purchase_time: 0,
+    last_play_time: 0,
+    total_play_time: 0,
+    receiver_id: '',
+    buy_path: 'PC_H5_COMPONENT_DETAIL',
+    coupon_ids: [],
+    diamond: 0,
+    activity_name: '',
+    batch_count: 1,
+  });
+  const res = await post('/user-item-purchase', body, uid, token, body, DC_WEB_URL, false);
+  try {
+    const out = JSON.parse(res.text) as { code?: number; message?: string };
+    return { code: out.code ?? -1, message: out.message ?? '' };
+  } catch {
+    return { code: -1, message: res.text.slice(0, 160) };
+  }
+}
 export const BASE_AUTH = 'https://g79authobt.minecraft.cn';
 // The gateway is spoken to by the NetEase PC launcher; the working client sends this UA.
 const USER_AGENT = 'WPFLauncher/0.0.0.0';
@@ -104,6 +172,8 @@ export interface ChainOptions {
   serverId: string;
   /** The 8-digit rental code; GameStart needs it as `room_name`. */
   serverCode?: string;
+  /** `RentalGame`（租赁服，默认）或 `LobbyGame`（联机大厅）。 */
+  gameType?: 'RentalGame' | 'LobbyGame';
   onProgress?: (message: string) => void;
 }
 
@@ -125,7 +195,7 @@ export async function acquireChain(o: ChainOptions): Promise<string> {
     clientKey: o.clientPublicKeyB64,
     displayName: o.displayName,
     engineVersion: ENGINE_VERSION,
-    netease_sid: `${o.serverId}:RentalGame`,
+    netease_sid: `${o.serverId}:${o.gameType ?? 'RentalGame'}`,
     os_name: 'android',
     patchVersion: PATCH_VERSION,
     uid: Number(o.uid),
@@ -225,6 +295,35 @@ export async function searchServer(number: string, uid: string, token: string): 
   const entityId = String(hit.entity_id ?? '');
   if (!entityId) throw new Error(`租赁服 ${number} 没有返回 entity_id`);
   return { entityId, name: String(hit.name ?? number) };
+}
+
+/**
+ * 联机大厅：占位进房。`roomId` 是 19 位 entity_id（二维码里那个），不是玩家看到的房间号。
+ * body 四个字段缺一不可（实测缺 `check_visibility` 会退化成"参数错误"或直接找不到房间）。
+ */
+export async function enterLobbyRoom(roomId: string, uid: string, token: string, password = ''): Promise<void> {
+  const body = JSON.stringify({ password, room_id: roomId, lobby_manifest_version: '', check_visibility: 1 });
+  const res = await post('/online-lobby-room-enter', body, uid, token, body, BASE_GATEWAY, false);
+  if (res.status !== 200) throw new GatewayError(`online-lobby-room-enter HTTP ${res.status}: ${res.text.slice(0, 200)}`, res.status, res.traceId);
+  const out = JSON.parse(res.text) as { code?: number; message?: string };
+  if (out.code !== 0) throw new GatewayError(`进房被拒：${out.message ?? out.code}`, res.status, res.traceId);
+}
+
+/** 联机大厅：拿真正要连的游戏服地址（这一步才决定连哪台机器）。 */
+export async function enterLobbyGame(roomId: string, uid: string, token: string): Promise<ServerAddress> {
+  const body = '{}';
+  const res = await post('/online-lobby-game-enter', body, uid, token, body, BASE_GATEWAY, false);
+  if (res.status !== 200) throw new GatewayError(`online-lobby-game-enter HTTP ${res.status}: ${res.text.slice(0, 200)}`, res.status, res.traceId);
+  const out = JSON.parse(res.text) as { code?: number; message?: string; entity?: Record<string, unknown> };
+  if (out.code !== 0) throw new GatewayError(`进游戏服被拒：${out.message ?? out.code}`, res.status, res.traceId);
+  const e = out.entity ?? {};
+  const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+  const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v) || 0 : 0);
+  // 字段名先按租赁服的命名猜，拿不到再按实际返回调整
+  const host = str(e.server_host) || str(e.mcserver_host) || str(e.host) || str(e.ip);
+  const port = num(e.server_port) || num(e.mcserver_port) || num(e.port);
+  if (!host || !port) throw new GatewayError(`联机大厅没有返回地址：${JSON.stringify(e).slice(0, 300)}`, res.status, res.traceId);
+  return { host, port, raw: e };
 }
 
 export interface ServerAddress {

@@ -3,8 +3,8 @@
 This file adds the importer to the rules in `AGENTS.md`. It does not replace anything there;
 where the two differ, `AGENTS.md` wins for the app and this file wins for the importer.
 
-Everything here is deliberately free of account names, server numbers, hostnames, keys and
-tokens. Real values live only on the developer's machine and in `userData`, never in the repo.
+Real account names, server numbers, hostnames, keys and tokens stay outside this repository —
+they live on the developer's machine and in `userData`.
 
 **Keep this file current.** Every change to the importer ships with an edit here — a new IPC
 channel, a new environment variable, a protocol fact, a fixed bug that a future reader could
@@ -61,7 +61,7 @@ Events (`src/importer/gui.ts`, mirrored in `src/ui/desktop.ts` as `ImporterEvent
 | event | meaning |
 |---|---|
 | `stage` | `login / address / chain / connect / plan / import`, with `start` or `done` |
-| `progress` | `{ phase, done, total }` per batch |
+| `progress` | `{ phase, done, total }` — **both counted in commands**, emitted after each batch and once more at the end so the bar reaches 100% |
 | `log` | human text (child stderr is forwarded here too) |
 | `session` | `{ uid, token, displayName, reused }` — the main process encrypts and keeps it |
 | `result` | `{ ok, summary }` at the end |
@@ -121,6 +121,34 @@ A `RiskControlError` writes `importer-risk-blocked` (`recordRiskHit`). For `NC_R
 child (`gui`, `sms`, command line) and the main process (`start`, `login`) refuse to log in. The panel shows the time left
 and a button that calls `importer:clear-risk` (the user confirms they finished the check by hand).
 
+## Two scenes: rental server and online lobby
+
+The importer joins either kind of world. The panel has a **scene** selector and also infers it from
+the number you type (`4-8` digits → rental, `15-20` digits → lobby).
+
+| | Rental server | Online lobby room |
+|---|---|---|
+| what the user types | the 4-8 digit rental number | the **19-digit `room_id`** from the room QR code (`from: onlineLobby`) |
+| address | `POST /rental-server-world-enter/get {server_id, pwd}` | `POST /online-lobby-room-enter {password, room_id, lobby_manifest_version, check_visibility}` then `POST /online-lobby-game-enter` |
+| chain `netease_sid` | `<server_id>:RentalGame` | `<room_id>:LobbyGame` |
+| component claim | not needed | `POST /pe-purchase-item/ {item_id: res_id}` on the g79 gateway, DynamicToken auth |
+
+Notes that cost us a lot of time:
+
+- The 4-6 digit room number players see is **not** the `room_id`. Only the QR code (or
+  `/online-lobby-room/get`) gives you the 19-digit one. A local-LAN room (`from: "room"`) has no
+  19-digit id at all — that is a different, WebRTC-based system.
+- `/user-item-purchase` on `x19apigatewayobt.nie.netease.com` is the **PC launcher** path. The mobile
+  client uses `/pe-purchase-item/` on the g79 gateway with a single-field body. `502` ("already
+  owned") and `44` ("too frequent") are both successes.
+- `online-lobby-room-enter` answers `501 物品还未获得` until the account owns the room's component.
+  Joining once from the official client silently claims it, which is why the error disappears after
+  a phone login with the same account.
+- The lobby server **ignores the standard `CommandRequest`**; only the PyRpc magic-command channel
+  works there (we use it anyway).
+- A bot and a phone cannot be online with the **same account** at the same time: the claim call then
+  answers `22 您的帐号在另一处登录`.
+
 ## Three numbers that are easy to confuse
 
 | what | shape | where it goes |
@@ -173,9 +201,69 @@ These were measured against a live rental server; do not "clean them up".
 - **Flush before returning.** The cipher/compressor is asynchronous. `runPlan` writes the
   command-block packets and then must `flush()` and linger (`NC_CMDBLOCK_LINGER_MS`); returning
   immediately loses them while the log still shows them as sent.
-- Block entity text (`BlockActorData`, packet 56) is **rejected by the server**: signs and container
-  contents stay empty. The same is documented by an independent MIT client, so this is a server
-  policy, not a bug here. Do not spend time on it again.
+- Block entity text (`BlockActorData`, packet 56) needs an **open editor session** first. What we
+  know for certain (measured 2026-12-12 against a live rental server):
+  - `ClickBlock` inside `InventoryTransaction(30)` **does** open it: the server answers with a
+    `BlockActorData(56)` carrying the *editor-state* NBT (`FrontText`/`BackText`, plus a
+    `TextOwner` and `LockedForEditingBy` we must not touch).
+  - `PlayerAction(28) StartItemUseOn` does **not** work — the session is dropped with `reason=180`.
+    A second implementation reports the same behaviour.
+  - `ContainerClose(0xFF)` after writing also gets the session dropped with `180`.
+  - `PlayerAction(29) StopItemUseOn` is accepted but does not commit anything.
+  - Sending 56 with only `Text` rewritten, or with `Text` + `FilteredText` rewritten, is **silently
+    ignored** — read back by clicking again, the server still reports the old text.
+  So the editor session is established and the NBT round-trips, but the commit is still missing.
+
+  **What was tried after that** (all against a live lobby room, 2026-12-12):
+  - minimal NBT `{FrontText:{Text},BackText:{Text}}` — ignored;
+  - writing 50 ms / 150 ms / 400 ms / 800 ms after the click — ignored at every gap;
+  - the three-step click (`PlayerAction 0x38` press → `ClickBlock` → `PlayerAction 0x3a` release)
+    built to the same shape — the server then **stops sending the editor-state 56 at
+    all**, so the press/release packets are interfering rather than helping. Most likely our
+    `runtimeEntityId` is wrong: `readRuntimeEntityId()` reads it from `StartGame`, and the press
+    packet is the only thing that consumes it.
+  - a freshly placed sign reports `TextOwner: ""` and `LockedForEditingBy: -1`, so "not the owner"
+    is **not** the reason either.
+
+  Also ruled out (2026-12-12, same session):
+  - `runtimeEntityId` is correct: `StartGame` says `runtimeId=2219` and the only `MovePlayer(19)`
+    carrying it is our own teleport, so the press packet had the right id all along;
+  - echoing the server's own editor-state NBT straight back changes nothing;
+  - teleporting **with `facing <sign>`** changes nothing;
+  - a fresh sign reports `TextOwner: ""`, `LockedForEditingBy: -1`.
+
+  Open leads: (1) a "helper sign" flow — place a temporary sign, click it, write,
+  then overwrite the block with the real one (`awaitChanges()` between steps may matter);
+  (2) capture one working write from a client that can do it and diff the bytes.
+- The `BlockRuntimeID` field of `ClickBlock` is **not validated**: a server that never pushes
+  `UpdateBlock` (this one pushes none, even after `setblock`) still opens the editor when the field
+  is 0. `writeSign` therefore defaults the id to 0 and only waits for `UpdateBlock` when one arrives.
+- Network NBT uses unsigned string lengths and ZigZag integers, including collection lengths.
+  The sign sample now round-trips byte-for-byte. The experimental sign check compares both
+  UTF-8 Text fields by name. Live persistence still needs confirmation.
+
+### Sign text (experimental)
+
+Sign text defaults to `skip`. The desktop selector and `--sign-mode` on the CLI offer two additional modes.
+
+- `write` imports the structure and attempts text updates on ordinary standing and wall signs after confirmed placement. The importer reads the target first, edits only the two text fields and their filtered counterparts, and checks a fresh reply. An empty string clears that face. A matching sign needs no edit. Wax and styling are outside the scope of text import.
+- `verify` uses the same structure file and original paste coordinates after rejoining. The bot can move to signs. It sends no placement commands, item changes, command block updates or sign edits. No readable source signs is an error.
+
+Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain command export cannot carry sign edits.
+The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched text, invalid target or skipped edit prevents a complete result. The offline fake link in `tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a separate session to test persistence.
+
+## Content planning and reporting
+
+The Electron bridge forwards lobby room IDs as strings, separately from rental numbers.
+The risk notice is version 2 because imports can overwrite occupied container slots.
+After placement, the `items` phase writes ordinary stacks to their original slots. Unknown
+metadata, invalid slots and complex items are reported in `degraded`. Opaque item tags stay
+with the stack through file conversion. Never flatten a tagged stack to an ordinary item.
+Condition flags come from the block state when present. Result events count item command
+receipts separately from command block sends. Neither confirms persistence. A partial result
+needs inspection, including rejections that may mean no change. Reconnection keeps the last
+completed batch and its counters. Test with `tests/importer-content.test.ts` and the importer
+bridge, runner and NBT tests. Live persistence has not been verified by these offline tests.
 
 ## Waiting for op
 
@@ -205,6 +293,41 @@ skips the whole check.
 If the payload shape ever changes, `readPermissionState` returns `null` and the probe path takes
 over — never treat "could not parse" as "no permission".
 
+## Pacing, tile teleports and the batch linger
+
+Three waits used to stack up on every batch, and one of them was pure waste:
+
+| wait | where | default now |
+|---|---|---|
+| command pacing | `CommandPacer` (runner) + `transport.pacer` | 2400/s (two pacers, so ~1200/s effective) |
+| **batch linger** | `sendBatch` after `Promise.all` | **0** — was 1200 ms **per batch** |
+| phase gap | between `prepare` / `place` / `restore` | 400 ms |
+
+The per-batch linger was the reason a big structure took minutes: with 64 commands per batch, a
+15 000-command import is ~250 batches, so 250 × 1.2 s ≈ 5 minutes of nothing. `sendBatch` now takes
+`{ lingerMs }` and only the one-shot CLI paths pass it; between batches the next batch is already
+queued, so waiting there bought nothing.
+
+**Tile teleports.** The server only loads chunks around the player, so a structure wider than the
+view distance cannot be `fill`-ed from one spot — the far batches come back `executeResult=false`
+(measured: a whole large file rejected). `plan.ts` now records `batchCenters` (parsed from the
+`fill` / `setblock` coordinates it generated), and `runPlan` moves the bot to a batch's centre when
+it is farther than `NC_TP_RADIUS` (default 48) from where it stands, then waits
+`NC_TP_BATCH_SETTLE_MS` (default 400). The command-block phase reuses the same `standing` position,
+so it does not walk back to the original spot.
+
+**Command blocks are distance-sensitive.** The server silently drops `CommandBlockUpdate` writes for
+blocks farther than ~13 blocks from the player. The phase groups the blocks greedily within
+`NC_CMDBLOCK_REACH` (default **10** — measured writes succeed up to 13, three blocks kept as margin
+for the client/server position skew), teleports to each group, and flushes every
+`NC_CMDBLOCK_CHUNK` (default **32**) writes with `NC_CMDBLOCK_GAP_MS` (default **150**) between.
+`NC_CMDBLOCK_MOVE_MS` (default **250**) is the settle after each teleport.
+
+Those four numbers are the write speed: with `reach 6 / chunk 16 / gap 300 / move 600` a few hundred
+spread-out blocks took minutes because the greedy cover produced hundreds of groups. Raising reach
+is the big win (area grows with the square), the rest is trimming. Do not "simplify" the grouping
+away — the failure is silent.
+
 ## Watchdog and resume
 
 Dropping the connection mid-import used to abort the run. Now:
@@ -227,6 +350,9 @@ Permission: `NC_PERM_POLL_MS`, `NC_PERM_TIMEOUT_MS`.
 Live-server switches (behaviours a live run has to confirm): `NC_AI_PREFIX=0`, `NC_AI_WRAP_BOT=0`, `NC_JOIN_EMPTY_E=0`, `NC_JOIN_LOWER_MODULES=1`.
 Resume: `NC_RESUME_TRIES`, `NC_RESUME_GAP_MS`, `NC_BATCH_TIMEOUT_MS`.
 
+Tiles: `NC_TP_RADIUS`, `NC_TP_BATCH_SETTLE_MS`, `NC_CMDBLOCK_REACH`, `NC_CMDBLOCK_CHUNK`,
+`NC_CMDBLOCK_GAP_MS`, `NC_CMDBLOCK_MOVE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`.
+
 Timing: `NC_TP_SETTLE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`, `NC_CMD_GAP_MS`,
 `NC_CMD_TIMEOUT_MS`, `NC_LINGER_MS`, `NC_JOIN_GAP_MS`, `NC_MOD_SETTLE_MS`, `NC_READY_TIMEOUT_MS`,
 `NC_CONNECT_TRIES`, `NC_CONNECT_GAP_MS`, `NC_GAP_MS`, `NC_SIGN_CLICK_MS`, `NC_SIGN_LINGER_MS`, `NC_SIGN_SEND`.
@@ -240,6 +366,10 @@ Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LIN
 ## Troubleshooting
 
 | symptom | first thing to check |
+|---|---|---|
+| lobby: `501 物品还未获得` | the account does not own the room component yet — join once with the official client, or claim via `pe-purchase-item` |
+| lobby: `22 您的帐号在另一处登录` | the same account is signed in on a phone; sign it out first |
+| lobby: nothing works but `tp` does | `setblock`/`say` may be rejected because the target block is unchanged — verify at a known-air position first |
 |---|---|
 | child exits with `导入器还没构建` | `npm run importer:build`, then confirm `dist-importer/importer/cli.js` exists |
 | `无法安全存储凭据` | `safeStorage` is unavailable on this machine; the app refuses to store secrets |
@@ -247,9 +377,11 @@ Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LIN
 | `缺少链接握手的私钥` | import the link key in the panel (it is not shipped) |
 | `设备注册失败` | the device registration was refused: check the reply text; as a fallback give `NC_DEVICE_*` of a device you own |
 | `verify_sms` says the code is wrong | the code is single-use and short-lived; request a new one. If you changed the phone number: `importer:login` uses the SAVED number, so the panel now saves the typed number/account before it logs in (before 0.8.0 the code was sent to the new number and checked against the old one) |
-| every command `rejected` | first check op (see "Waiting for op"), then whether the bot reached the area |
+| every command `rejected` | first check op (see "Waiting for op"), then whether the bot reached the area — look for `[tile] → x,y,z ok` lines |
+| no `[tile]` lines at all | the structure is small enough to fit in `NC_TP_RADIUS` (only the opening teleport runs), or the bot name in `@a[name=…]` does not match |
 | `kind: permission` | the bot has no rights yet: `/op <bot>` in the game, then retry |
 | import "finishes" but chat shows nothing | `NC_DEBUG=1` and look for `[raw] → id=78` and the flush |
+| the progress bar never fills even though the import finished | `progress.done` and `progress.total` must be the same unit (commands); a batch counter against a command total never reaches it |
 | chain request fails with a strange id | the 19-digit id passed through as a number; pass it as a string |
 
 ## Where the user-facing text lives
@@ -271,11 +403,68 @@ git (`.gitignore` covers `session*.json`, `*.hexlog`, `dist-importer/`).
 
 On 2026-12-09 the whole flow ran on a live rental server with the default settings (none of the `NC_AI_*` / `NC_JOIN_*` switches set): device registration, uplink-SMS sign-in, the link handshake with a user-imported key, chain, join, blocks, command-block contents and command execution. So the leading `e` message, the capitalised module names and the `execute run` prefix are known to work; whether each one is *required* is still untested.
 
+## PlayerAuthInput: why the player must send it
+
+Bedrock movement is client-authoritative: the server derives a player's position, facing and physics
+**only** from `PlayerAuthInput(144)`. Until 2026-12-13 this importer never sent one (an earlier attempt
+used packet id `0xaf`, which is a different packet entirely), and the consequences were:
+
+- the bot floated — the server kept dragging its position down;
+- the skin never loaded in the player list;
+- `tp <bot> <pos> facing <target>` had no effect;
+- block-entity edits were judged "player is not next to the block" and silently dropped.
+
+The packet is 92 bytes with no input flags. Two details are not in the public protocol tables:
+
+1. **One extra reserved byte after `delta`.** The field order below `interactYaw` is
+   `tick (varuint64) → delta (vec3) → reserved (bool) → [4 optional branches, each present only when
+   its `input_data` bit is set] → analogMove (vec2) → cameraOrientation (vec3) → rawMove (vec2)`.
+   Omitting the reserved byte shifts everything after `delta` by one and the server answers
+   `Disconnect(180)` within a second.
+2. **`InputFlagStartFlying` (bit 42) must be set on every frame.** Without it the server refuses to
+   treat the player as flying and keeps pulling the position down.
+
+`input_data` is **not** a bitfield on the wire: it is a count followed by the ids of the set flags
+(`varuint32 count`, then `zigzag varint32` per id). Sending zero flags is one byte, `00`.
+
+Two more facts about interactions (measured, not documented):
+
+- A `ClickBlock` only commits if **two more `PlayerAuthInput` frames** follow it (v1.20.50+).
+  Sending the click alone leaves the edit session open but uncommitted.
+- Stand **in front of** the target block, one block lower, and face it. Standing inside the block,
+  or not facing it, makes the server ignore the interaction.
+
+`MobEquipment(31)` is also required: without it the server's idea of "what this player is holding"
+stays at its default, which shows other players a bot holding an item forever and can make a
+`ClickBlock` count as "using an item" rather than "editing a block".
+
+## Command blocks must target a loaded chunk
+
+`CommandBlockUpdate(78)` writes the block's content, but the command it holds runs on the **server**.
+A command that targets coordinates outside the bot's loaded area fails silently and the block looks
+"empty" even though it was written correctly. When testing, point the command at a block adjacent to
+the import site — that mistake cost an hour on 2026-12-13.
+
+Also: `setblock` needs the full block id. `standing_sign` is rejected by the server; the working form
+is `minecraft:standing_sign`.
+
 ## Still open
 
-3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
-4. A performance baseline on a large structure, recorded next to the plan numbers.
-5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
+1. **Block-entity NBT (signs, containers with item NBT).** The editor session opens — a single
+   `ClickBlock` makes the server answer with an editor-state `BlockActorData(56)` carrying
+   `FrontText`/`BackText`/`TextOwner`/`LockedForEditingBy` — but the server ignores every 56 we send
+   back, with no error. Sixteen variables were ruled out by 2026-12-13: NBT content
+   (minimal/full/echoed verbatim), write timing (50–800 ms), packet id (144/175), bitset encoding
+   (65-byte/l EB128/list), `interaction_model` values, the three-step click, `runtimeEntityId`
+   correctness, `TextOwner` ownership, standing position (2 blocks away / inside the block / in front
+   and one lower), `tp … facing`, fresh vs. existing sign, rental vs. lobby, `MobEquipment`, the two
+   follow-up `PlayerAuthInput` frames, `BlockFace` 0 vs. 1, and the block id spelling.
+   The commit mechanism is now in the code (two `PlayerAuthInput` frames after the click,
+   `transport/netease.ts`), so what is missing is a **live run and a rejoin**, not an implementation.
+   If it still fails, the remaining path is a byte-level comparison against one known-good 56 packet.
+2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
+3. A performance baseline on a large structure, recorded next to the plan numbers.
+4. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
 
 ## 导入当前场景(0.8.0)
 

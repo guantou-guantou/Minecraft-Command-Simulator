@@ -2,19 +2,22 @@
  * Structure -> Bedrock commands. This is the part that works on a rental server, where
  * structure templates are unavailable: the scene is rebuilt with `fill` and `setblock`.
  *
- * What cannot be expressed in a command is listed in `degraded` instead of being dropped
- * silently: block entity NBT (containers, command block settings, sign text) has no
- * command form in Bedrock, so those blocks are placed as plain blocks and reported.
+ * Ordinary container slots are restored after placement. Unsupported metadata
+ * is reported per block. Command block settings are scheduled separately.
  */
 import type { BdxCell } from '../bdx/bdx.ts';
 import type { BlockData } from '../engine/types.ts';
 import { fmtStates } from '../engine/world.ts';
 import type { SavedEntity } from '../engine/structure.ts';
 import type { Vec3 } from '../language/types.ts';
-import { formatSnbt } from '../nbt/snbt.ts';
+import { containerProblem, CONTAINER_SIZE, maxStack } from '../language/items.ts';
+import { containerItems } from '../nbt/items.ts';
+import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 
 export interface PlanOptions {
+  /** Opt in to text writes, or check an existing structure without placing any blocks. */
+  signMode?: SignMode;
   /** Where the structure's relative (0,0,0) goes in the world. */
   at: Vec3;
   /** Commands per batch; the wire limit comes from the E4 measurement. */
@@ -35,12 +38,53 @@ export interface PlanOptions {
   entities?: boolean;
 }
 
-export type PhaseKind = 'prepare' | 'place' | 'restore';
+export type PhaseKind = 'prepare' | 'place' | 'items' | 'restore';
 
 export interface PlanPhase {
   kind: PhaseKind;
   batches: string[][];
+  /**
+   * 每批覆盖区域的大致中心（与 batches 同下标）。大建筑必须用：服务端只加载玩家附近的区块，
+   * 机器人站在结构中心时，离它几十格以外的 fill 会被判无效（实测大文件整片被拒）。
+   */
+  batchCenters?: (Vec3 | null)[];
 }
+
+/**
+ * 从一条 plan 自己生成的命令里取它覆盖的中心。
+ * 方块放置和容器写入都需要按目标位置计算批次中心。
+ */
+export function commandCenter(command: string): Vec3 | null {
+  const m = /^(?:fill|setblock|replaceitem block)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)(?:\s+(-?\d+)\s+(-?\d+)\s+(-?\d+))?/.exec(command);
+  if (!m) return null;
+  const n = (v: string | undefined) => (v === undefined ? null : Number(v));
+  const x1 = n(m[1]);
+  const y1 = n(m[2]);
+  const z1 = n(m[3]);
+  if (x1 === null || y1 === null || z1 === null) return null;
+  const x2 = n(m[4]);
+  const y2 = n(m[5]);
+  const z2 = n(m[6]);
+  if (x2 === null || y2 === null || z2 === null) return [x1, y1, z1];
+  return [Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2), Math.round((z1 + z2) / 2)];
+}
+
+/** 一批命令的中心（取平均后取整）；一条都算不出来就返回 null。 */
+const batchCenter = (batch: string[]): Vec3 | null => {
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let n = 0;
+  for (const command of batch) {
+    const c = commandCenter(command);
+    if (!c) continue;
+    sx += c[0];
+    sy += c[1];
+    sz += c[2];
+    n += 1;
+  }
+  return n ? [Math.round(sx / n), Math.round(sy / n), Math.round(sz / n)] : null;
+};
 
 export interface Degraded {
   pos: Vec3;
@@ -64,6 +108,8 @@ export interface CommandBlockPlan {
 }
 
 export interface ImportPlan {
+  signMode: SignMode;
+  signs: SignTask[];
   phases: PlanPhase[];
   /** 需要额外发 CommandBlockUpdate(78) 的命令方块（命令通道写不了它们的内容）。 */
   commandBlocks: CommandBlockPlan[];
@@ -96,16 +142,39 @@ interface Box {
 const key3 = (p: Vec3) => `${p[0]},${p[1]},${p[2]}`;
 const fmtBlock = (b: BlockData) => `${b.id}${fmtStates(b.states)}`;
 
-/** Blocks with no command-expressible NBT: place the block, report the rest. */
-const nbtOf = (b: BlockData): string | null => {
-  if (b.entityNbt?.t !== 'compound') return null;
-  const copy = { ...b.entityNbt.v };
-  delete copy.x;
-  delete copy.y;
-  delete copy.z;
-  return Object.keys(copy).length ? formatSnbt({ t: 'compound', v: copy }) : null;
-};
+const containerFields = new Set(['id', 'x', 'y', 'z', 'Items', 'Findable', 'IsIgnoreShuffle', 'IsOpened', 'isMovable']);
+const hasContent = (b: BlockData) => !!b.items || (b.entityNbt?.t === 'compound' &&
+  Object.keys(b.entityNbt.v).some(k => k !== 'x' && k !== 'y' && k !== 'z'));
 
+/** Never synthesize an untagged copy of an item with unsupported data. */
+function planContents({ pos, block }: BdxCell, writes: string[], degraded: Degraded[]) {
+  const raw = block.entityNbt?.t === 'compound' ? block.entityNbt.v : undefined;
+  const entries = raw?.Items;
+  const inventory = block.items ?? (entries?.t === 'list' ? containerItems(entries) : undefined);
+  const problems: string[] = [];
+  if (!CONTAINER_SIZE[block.id] || !inventory) {
+    problems.push('unsupported block NBT');
+  } else {
+    if (raw && Object.keys(raw).some(k => !containerFields.has(k))) problems.push('additional block NBT');
+    if (entries && (entries.t !== 'list' || entries.v.length > Object.keys(inventory).length)) {
+      problems.push('unmapped container entries');
+    }
+    for (const [key, item] of Object.entries(inventory)) {
+      const match = /^slot\.container:(\d+)$/.exec(key);
+      const slot = match ? Number(match[1]) : -1;
+      if (containerProblem(block.id, slot) || !/^(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+$/.test(item.id)
+        || /^(?:minecraft:)?air$/.test(item.id) || !Number.isInteger(item.count) || item.count < 1
+        || item.count > maxStack(item.id) || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) {
+        problems.push(`invalid item or slot ${slot}`);
+      } else if (item.rawNbt || Object.keys(item.components).length) {
+        problems.push(`unsupported item NBT in slot ${slot}`);
+      } else {
+        writes.push(`replaceitem block ${pos.join(' ')} slot.container ${slot} ${item.id} ${item.count} ${item.data}`);
+      }
+    }
+  }
+  if (problems.length) degraded.push({ pos, block: block.id, reason: problems.join(', ') });
+}
 
 /**
  * 命令方块：方块本身用 setblock 放（带朝向/条件），**内容**只能用 78 号包写。
@@ -125,6 +194,11 @@ function commandBlockOf(c: BdxCell): CommandBlockPlan | null {
   // BDX 把命令方块的内容存在**独立字段** `cb` 里（不是 entityNbt）：
   // {mode:'imp'|'rep'|'cha', command, name, delay, firstTick, track, conditional, power}
   const cb = (c.block as unknown as { cb?: Record<string, unknown> }).cb;
+  const state = c.block.states.conditional_bit;
+  const nbtFields = c.block.entityNbt?.t === 'compound' ? c.block.entityNbt.v : undefined;
+  const flag = nbtFields?.conditionalMode ?? nbtFields?.Conditional;
+  const conditional = typeof state === 'boolean' ? state : typeof state === 'number' ? state !== 0 :
+    flag?.t === 'byte' ? flag.v !== 0 : undefined;
   if (cb) {
     // `bdxToCells` 会先把 cb.mode 摘出来编码进方块 id（command_block / repeating_ / chain_），
     // 所以 mode 以 id 为准；只有 entityNbt 那条路才需要看 cb.mode。
@@ -136,7 +210,7 @@ function commandBlockOf(c: BdxCell): CommandBlockPlan | null {
         command: String(cb.command ?? ''),
         mode: outMode,
         needsRedstone: cb.power !== 'always_on',
-        conditional: cb.conditional === true,
+        conditional: conditional ?? (cb.conditional === true),
         tickDelay: Number(cb.delay ?? 0),
         // 实测（§33 A 组）：always_on + firstTick=false 同样会执行，所以这里**照抄 BDX 的值**，
         // 不做"补偿"——改字段反而可能偏离原建筑的行为。
@@ -174,7 +248,7 @@ function commandBlockOf(c: BdxCell): CommandBlockPlan | null {
       mode,
       // NBT 里 `auto=1` 表示"保持开启"（不需要红石）
       needsRedstone: !bool('auto', false),
-      conditional: bool('Conditional', false),
+      conditional: conditional ?? false,
       tickDelay: num('TickDelay'),
       executeOnFirstTick: bool('ExecuteOnFirstTick', false),
       shouldTrackOutput: bool('TrackOutput', true),
@@ -187,6 +261,10 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const at = o.at;
   const [ax, ay, az] = at;
   const batchSize = Math.max(1, o.batchSize ?? DEFAULT_BATCH);
+  const phaseOf = (kind: PhaseKind, commands: string[]): PlanPhase => {
+    const batches = chunk(commands, batchSize);
+    return { kind, batches, batchCenters: batches.map(batchCenter) };
+  };
   const fillLimit = o.fillLimit ?? DEFAULT_FILL_LIMIT;
   const degraded: Degraded[] = [];
   const warnings: string[] = [];
@@ -203,6 +281,25 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   }
   stats.blocks = solid.length;
 
+  const signMode = signModeOf(o.signMode);
+  const signs: SignTask[] = [];
+  const scheduleSign = (cell: BdxCell) => {
+    const source = signSource(cell);
+    if (!source) return false;
+    if (source.task) {
+      if (!cell.pos.every(v => Number.isInteger(v) && (v | 0) === v)) throw new Error('告示牌目标坐标必须是 32 位整数');
+      signs.push(source.task);
+    }
+    if (source.problem && !(signMode === 'verify' && source.task)) degraded.push({ pos: cell.pos, block: cell.block.id, reason: source.problem });
+    return true;
+  };
+  // Verification is a separate visit. Never clear, set blocks, summon entities or restore slots here.
+  if (signMode === 'verify') {
+    for (const cell of solid) scheduleSign(cell);
+    if (!signs.length) throw new Error('文件中没有可核对文字的普通告示牌');
+    return { signMode, signs, phases: [], commandBlocks, stats, degraded, warnings };
+  }
+
   const prepare: string[] = [];
   if (o.clear === 'box' && solid.length) {
     const ext = extentOf(solid);
@@ -214,15 +311,17 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const place: string[] = [];
   // 命令方块要单独处理：它们不带 entityNbt（内容在 BDX 的 cb 字段里），既不能并进 fill，
   // 也不能走"带 NBT 就降级"那条路。
-  const cbCells = solid.filter((c) => commandBlockOf(c) !== null);
-  const cbKeys = new Set(cbCells.map((c) => key3(c.pos)));
-  const plain = solid.filter((c) => !cbKeys.has(key3(c.pos)) && !nbtOf(c.block));
-  const withNbt = solid.filter((c) => !cbKeys.has(key3(c.pos)) && nbtOf(c.block));
-  for (const c of cbCells) {
-    place.push(setblock(c.pos, c.block));
-    stats.setblocks++;
-    const cb = commandBlockOf(c)!;
-    commandBlocks.push(cb);
+  const items: string[] = [];
+  const plain: BdxCell[] = [];
+  const withNbt: BdxCell[] = [];
+  for (const c of solid) {
+    const cb = commandBlockOf(c);
+    if (cb) {
+      commandBlocks.push(cb);
+      place.push(setblock(c.pos, c.block));
+      stats.setblocks++;
+    } else if (hasContent(c.block)) withNbt.push(c);
+    else plain.push(c);
   }
   // 64, not 16: ncbuilder's tiles are 64 wide and a fill inside a tile may cross chunk borders.
   const boxes = o.fills === false ? [] : mergeBoxes(plain, fillLimit, o.fillChunk === undefined ? DEFAULT_TILE : o.fillChunk);
@@ -249,12 +348,8 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   for (const c of withNbt) {
     place.push(setblock(c.pos, c.block));
     stats.setblocks++;
-    const nbt = nbtOf(c.block)!;
-    degraded.push({
-      pos: c.pos,
-      block: c.block.id,
-      reason: `block NBT cannot be written by a command (${truncate(nbt, 60)}); the block was placed empty`,
-    });
+    if (signMode === 'write' && scheduleSign(c)) continue;
+    planContents(c, items, degraded);
   }
   if (o.entities !== false && entities.length) {
     for (const e of entities) {
@@ -267,15 +362,13 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');
 
-  stats.commands = prepare.length + place.length + restore.length;
+  stats.commands = prepare.length + place.length + items.length + restore.length;
   if (!boxes.length && plain.length) warnings.push('fill merging is off: every block is a separate setblock');
   return {
-    commandBlocks,
-    phases: [
-      { kind: 'prepare', batches: chunk(prepare, batchSize) },
-      { kind: 'place', batches: chunk(place, batchSize) },
-      { kind: 'restore', batches: chunk(restore, batchSize) },
-    ].filter((p) => p.batches.length > 0) as PlanPhase[],
+    signMode, signs, commandBlocks,
+    phases: [phaseOf('prepare', prepare), phaseOf('place', place), phaseOf('items', items), phaseOf('restore', restore)].filter(
+      (p) => p.batches.length > 0,
+    ),
     stats,
     degraded,
     warnings,
@@ -384,5 +477,5 @@ function chunk(commands: string[], size: number): string[][] {
   return out;
 }
 
-const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
 const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000));

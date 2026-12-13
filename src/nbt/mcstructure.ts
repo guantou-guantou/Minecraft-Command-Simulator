@@ -1,6 +1,6 @@
 import type { BlockStates, Vec3 } from '../language/types.ts';
-import { entitySlotKey, type Inventory, type Item } from '../language/items.ts';
-import { ENCHANT_DATA, enchantById } from '../engine/enchant-data.ts';
+import { entitySlotKey, type Inventory } from '../language/items.ts';
+import { containerItems, itemFrom, itemNbt } from './items.ts';
 import { cellIndex, type SavedEntity, type StructureTemplate } from '../engine/structure.ts';
 import type { BlockData } from '../engine/types.ts';
 import { AIR, COMMAND_BLOCK_MODE } from '../engine/world.ts';
@@ -33,24 +33,6 @@ function stateNbt(v: string | number | boolean): Nbt {
   return typeof v === 'boolean' ? byte(v ? 1 : 0) : typeof v === 'number' ? int(v) : string(v);
 }
 
-function itemNbt(item: Item, slot?: number): Nbt {
-  const v: Record<string, Nbt> = { Count: byte(item.count), Damage: short(item.data), Name: string(item.id), WasPickedUp: byte(0) };
-  if (slot !== undefined) v.Slot = byte(slot);
-  const ench = item.components['minecraft:enchantments'] as Record<string, number> | undefined;
-  const entries = Object.entries(ench ?? {}).flatMap(([n, lvl]) => (ENCHANT_DATA[n]?.id !== undefined ? [[ENCHANT_DATA[n].id!, lvl]] : []));
-  if (entries.length) v.tag = compound({ ench: list(10, entries.map(([id, lvl]) => compound({ id: short(id), lvl: short(lvl) }))) });
-  return compound(v);
-}
-
-function itemFrom(c: Nbt): Item | null {
-  const name = str(c, 'Name');
-  if (!name || num(c, 'Count') <= 0) return null;
-  const components: Record<string, unknown> = {};
-  const ench = listOf(field(c, 'tag', 'compound'), 'ench');
-  if (ench.length) components['minecraft:enchantments'] = Object.fromEntries(ench.map((e) => [enchantById(num(e, 'id')) ?? `id:${num(e, 'id')}`, num(e, 'lvl')]));
-  return { id: name, count: num(c, 'Count'), data: num(c, 'Damage'), components };
-}
-
 /** The block entity data of a block (command block, container, or anything kept in `entityNbt`), placed at `at`. */
 export function blockEntityOf(b: BlockData, at: Vec3): Nbt | null {
   const raw: Record<string, Nbt> = b.entityNbt?.t === 'compound' ? { ...b.entityNbt.v } : {};
@@ -74,7 +56,7 @@ export function blockEntityOf(b: BlockData, at: Vec3): Nbt | null {
       const m = /:(\d+)$/.exec(k);
       return m ? [itemNbt(it, Number(m[1]))] : [];
     });
-    return compound({ ...fill({ Findable: byte(0), IsIgnoreShuffle: byte(0), IsOpened: byte(0), isMovable: byte(1) }), Items: list(10, items), id: string(kind), ...pos });
+    return compound({ ...fill({ Findable: byte(0), IsIgnoreShuffle: byte(0), IsOpened: byte(0), isMovable: byte(1) }), Items: !b.items && raw.Items?.t === 'list' ? raw.Items : list(10, items), id: string(kind), ...pos });
   }
   return b.entityNbt ? compound({ ...raw, ...pos }) : null;
 }
@@ -158,12 +140,7 @@ export function applyBlockEntity(b: BlockData, be: Nbt): void {
       name: str(be, 'CustomName'), firstTick: num(be, 'ExecuteOnFirstTick') !== 0, track: num(be, 'TrackOutput', 1) !== 0,
     };
   } else if (Object.values(CONTAINERS).includes(id)) {
-    const items: Inventory = {};
-    for (const it of listOf(be, 'Items')) {
-      const item = itemFrom(it);
-      if (item) items[`slot.container:${num(it, 'Slot')}`] = item;
-    }
-    b.items = items;
+    b.items = containerItems(field(be, 'Items', 'list') ?? list(10, []));
   }
   b.entityNbt = be;
 }

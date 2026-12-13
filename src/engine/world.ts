@@ -1,6 +1,7 @@
 import { maxHealthOf } from './entity-data.ts';
 import { DEFAULT_REGION, DIR_ID, type BlockStates, type CbMode, type Program, type Region, type Vec3 } from '../language/types.ts';
-import { entitySlotKey, slotKey } from '../language/items.ts';
+import { CONTAINER_SIZE, entitySlotKey, slotKey } from '../language/items.ts';
+import { containerItems } from '../nbt/items.ts';
 import type { Dimension } from '../language/dimension.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { GAMERULE_DEFAULTS, type GameRuleValue } from './gamerules.ts';
@@ -198,7 +199,13 @@ export function buildWorld(program: Program): World {
     const hi = f.to.map((v, i) => Math.min(v, world.region.max[i])) as Vec3;
     for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) world.setBlockData([x, y, z], { id: f.type, states: f.states }, f.dm);
   }
-  for (const b of program.blocks) put(b.position, { id: b.type, states: b.states, ...(b.entityNbt ? { entityNbt: b.entityNbt } : {}) }, b.dm);
+  for (const b of program.blocks) {
+    const data: BlockData = { id: b.type, states: b.states, ...(b.entityNbt ? { entityNbt: b.entityNbt } : {}) };
+    if (CONTAINER_SIZE[b.type] && b.entityNbt?.t === 'compound' && b.entityNbt.v.Items?.t === 'list') {
+      data.items = containerItems(b.entityNbt.v.Items);
+    }
+    put(b.position, data, b.dm);
+  }
   for (const c of program.chains) {
     for (const n of c.nodes) {
       if (!n.pos) continue;

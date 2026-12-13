@@ -4,6 +4,9 @@
  * Salt + shared secret -> SHA-256 -> AES-256-CTR with a per-packet 8-byte checksum (NetEase's
  * variant, see SessionCipher). The chain is ES384-signed JWTs whose `x5u` names the signing key.
  *
+ * The cipher construction follows the protocol rather than any one implementation; the account-side
+ * crypto next to it (`naccount/crypto.ts`) is ported from ncbuilder (MIT).
+ *
  * Node only (node:crypto).
  */
 import {

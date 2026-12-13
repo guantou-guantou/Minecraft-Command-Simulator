@@ -5,6 +5,8 @@
  * `send`, and a mock transport replays recorded results. See `docs/导入器实施计划.md`.
  */
 
+import type { SignResult, SignTask } from './nbt/sign.ts';
+
 export type SendOutcome =
   | 'ok'
   /** The server answered with a syntax or permission error. */
@@ -32,12 +34,18 @@ export interface TransportStats {
 
 export interface Transport {
   readonly kind: string;
+  /** A match requires a fresh server read. Verify mode cannot send edits. */
+  syncSign?(task: SignTask, mode: 'write' | 'verify'): Promise<SignResult>;
   /** 进服时服务端给的权限表（目前只有网易传输层有）；没有就返回 null。 */
   permissions?(): { build: boolean; teleport: boolean; raw: Record<string, unknown> } | null;
   probe(): Promise<{ ok: boolean; detail: string }>;
   send(command: string): Promise<SendResult>;
-  /** Sends several commands in one wire packet; the default implementation calls `send` in order. */
-  sendBatch(commands: string[]): Promise<SendResult[]>;
+  /**
+   * Sends several commands in one wire packet; the default implementation calls `send` in order.
+   * `lingerMs` waits after the batch: only needed when nothing follows (a single command from the
+   * CLI), never between import batches — that wait used to cost 1.2 s per batch.
+   */
+  sendBatch(commands: string[], options?: { lingerMs?: number }): Promise<SendResult[]>;
   readonly stats: TransportStats;
   close(): Promise<void>;
 }

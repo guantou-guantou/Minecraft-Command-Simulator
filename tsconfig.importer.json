@@ -18,7 +18,8 @@
     "types": [
       "node"
     ],
-    "rootDir": "src"
+    "rootDir": "src",
+    "erasableSyntaxOnly": true
   },
   "include": [
     "src/importer/**/*.ts",

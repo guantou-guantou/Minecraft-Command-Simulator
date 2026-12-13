@@ -24,9 +24,11 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [password, setPassword] = useState('');
   const [mobile, setMobile] = useState('');
   const [code, setCode] = useState('');
+  const [scene, setScene] = useState<'rental' | 'lobby'>('rental');
   const [serverNumber, setServerNumber] = useState('');
   const [serverId, setServerId] = useState('');
   const [serverPassword, setServerPassword] = useState('');
+  const [signMode, setSignMode] = useState<'skip' | 'write' | 'verify'>('skip');
   const [file, setFile] = useState('');
   const [at, setAt] = useState<[string, string, string]>(['0', '64', '0']);
   const [saved, setSaved] = useState('');
@@ -64,8 +66,18 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         setResult(`${t('importer.failed')}: ${event.message}`);
         setRunning(false);
       } else if (event.type === 'result') {
-        const s = event.summary as { ok?: number; rejected?: number; ms?: number };
-        setResult(t('importer.done', { ok: s.ok ?? 0, rejected: s.rejected ?? 0, ms: s.ms ?? 0 }));
+        const s = event.summary;
+        if (s.loginOnly) return;
+        const n = (key: string) => Number(s[key] ?? 0);
+        const verifyOnly = s.signMode === 'verify';
+        const parts = [t(event.ok ? (verifyOnly ? 'importer.signCheckDone' : 'importer.done') : 'importer.partial')];
+        if (!verifyOnly) parts.push(t('importer.receipts', { ok: n('ok'), rejected: n('rejected'), timeouts: n('timeouts'), ms: n('ms') }));
+        if (n('signs')) parts.push(t('importer.signResult', { sent: n('signsSent'), matched: n('signsMatched'), total: n('signs') }));
+        if (n('itemSlots')) parts.push(t('importer.slots', { ok: n('itemSlotsOk'), total: n('itemSlots') }));
+        if (n('commandBlocks')) parts.push(t('importer.blocksSent', { sent: n('commandBlocksSent'), total: n('commandBlocks') }));
+        if (n('degradedBlocks')) parts.push(t('importer.incomplete', { n: n('degradedBlocks') }));
+        if (n('warnings')) parts.push(t('importer.warnings', { n: n('warnings') }));
+        setResult(parts.join(' · '));
       } else if (event.type === 'session') {
         void api.importerStatus().then(setStatus);
       } else if (event.type === 'exit') setRunning(false);
@@ -161,9 +173,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       await api.importerStart({
         kind: useSession ? 'session' : tab,
         ...(!useSession && tab === 'sms' ? { code } : {}),
-        serverNumber,
-        ...(serverId ? { serverId } : {}),
-        ...(serverPassword ? { serverPassword } : {}),
+        ...(scene === 'lobby'
+          ? { serverNumber, roomId: serverNumber, ...(serverPassword ? { roomPassword: serverPassword } : {}) }
+          : { serverNumber, ...(serverId ? { serverId } : {}), ...(serverPassword ? { serverPassword } : {}) }),
+        signMode,
         file: over?.file ?? file,
         at: over?.at ?? (at.map(Number) as [number, number, number]),
       });
@@ -214,15 +227,34 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
 
       <h4>{t('importer.server')}</h4>
       <label>
-        {t('importer.serverNumber')}
-        <input value={serverNumber} onChange={(e) => setServerNumber(e.target.value.trim())} placeholder={t('importer.serverNumberHint')} />
+        {t('importer.scene')}
+        <select value={scene} onChange={(e) => setScene(e.target.value as 'rental' | 'lobby')}>
+          <option value="rental">{t('importer.sceneRental')}</option>
+          <option value="lobby">{t('importer.sceneLobby')}</option>
+        </select>
       </label>
       <label>
-        {t('importer.serverId')}
-        <input value={serverId} onChange={(e) => setServerId(e.target.value.trim())} placeholder={t('importer.serverIdAuto')} />
+        {scene === 'lobby' ? t('importer.lobbyId') : t('importer.serverNumber')}
+        <input
+          value={serverNumber}
+          placeholder={scene === 'lobby' ? t('importer.lobbyIdHint') : t('importer.serverNumberHint')}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            setServerNumber(v);
+            // 只填一个框就够：15 位以上自动当联机大厅，4-8 位当租赁服
+            if (/^\d{15,20}$/.test(v)) setScene('lobby');
+            else if (/^\d{4,8}$/.test(v)) setScene('rental');
+          }}
+        />
       </label>
+      {scene === 'rental' && (
+        <label>
+          {t('importer.serverId')}
+          <input value={serverId} onChange={(e) => setServerId(e.target.value.trim())} placeholder={t('importer.serverIdAuto')} />
+        </label>
+      )}
       <label>
-        {t('importer.serverPassword')}
+        {scene === 'lobby' ? t('importer.roomPassword') : t('importer.serverPassword')}
         <input type="password" value={serverPassword} onChange={(e) => setServerPassword(e.target.value)} autoComplete="off" />
       </label>
 
@@ -234,7 +266,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         </span>
       </label>
       <label>
-        {t('importer.at')}
+        {t(signMode === 'verify' ? 'importer.verifyAt' : 'importer.at')}
         <span className="row">
           {[0, 1, 2].map((i) => (
             <input
@@ -246,6 +278,16 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
           ))}
         </span>
       </label>
+
+      <label>
+        {t('importer.signMode')}
+        <select disabled={running} value={signMode} onChange={e => setSignMode(e.target.value as typeof signMode)}>
+          <option value="skip">{t('importer.signSkip')}</option>
+          <option value="write">{t('importer.signWrite')}</option>
+          <option value="verify">{t('importer.signVerify')}</option>
+        </select>
+      </label>
+      {signMode !== 'skip' && <p className="muted">{t(signMode === 'verify' ? 'importer.signVerifyTip' : 'importer.signWriteTip')}</p>}
 
       <h4>{t('importer.login')}</h4>
       {useSession ? (
@@ -321,9 +363,9 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
 
       <div className="row">
         <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={() => void start()}>
-          {running ? t('importer.running') : t('importer.start')}
+          {running ? t('importer.running') : t(signMode === 'verify' ? 'importer.startSignCheck' : 'importer.start')}
         </button>
-        <button disabled={running || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
+        <button disabled={signMode === 'verify' || running || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
           {t('importer.saveImport')}
         </button>
         <button disabled={!running} onClick={() => void api.importerCancel()}>

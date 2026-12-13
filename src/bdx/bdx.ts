@@ -8,7 +8,8 @@ import { applyBlockEntity, blockEntityOf } from '../nbt/mcstructure.ts';
 import { NbtError, readNbtPrefix, writeNbt, type Nbt } from '../nbt/nbt.ts';
 
 /**
- * BDX (BDump v3, the format of PhoenixBuilder / FastBuilder): a file is `BD@` followed by the brotli-compressed content below.
+ * BDX (BDump v3): a widely used structure format in the Bedrock building community. A file is `BD@`
+ * followed by the brotli-compressed content below.
  * Content = `BDX\0` + author + `\0` + a list of one-byte operations that move a "pen" and place blocks, ending with `XE`.
  * Numbers are big endian; the NBT inside operation 41 is little endian (like .mcstructure).
  * Compression is done by the caller (the desktop app uses Node's brotli); this module only builds and reads the content.

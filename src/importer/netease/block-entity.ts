@@ -13,6 +13,7 @@
  */
 import { Reader, Writer } from '../net/bytes.ts';
 import { writeNbt, readNbt, type Nbt } from '../../nbt/nbt.ts';
+import { readNetworkNbt, writeNetworkNbt } from './nbt-network.ts';
 
 export const BlockEntityPacket = {
   /** 方块实体 NBT（S2C 下发 / C2S 覆盖） */
@@ -112,6 +113,8 @@ export interface BlockEntityPayload {
   position: [number, number, number];
   name: string;
   value: Nbt;
+  /** NBT 部分的原始字节（写回时当基底用，避免重新编码丢掉服务端字段）。 */
+  raw: Uint8Array;
 }
 
 /** `BlockEntityData(56)`：x/zigzag、y/**varuint**、z/zigzag，后面跟网络（小端）NBT。 */
@@ -121,7 +124,8 @@ export function buildBlockEntityData(position: [number, number, number], root: N
   w.zigzag(position[0]);
   w.varint(position[1] >>> 0);
   w.zigzag(position[2]);
-  w.bytes(writeNbt(root, name));
+  // 发给服务端的 NBT 也必须是网络格式（varint 长度），否则服务端解析失败后静默丢弃。
+  w.bytes(writeNetworkNbt(root, name));
   return w.end();
 }
 
@@ -133,8 +137,11 @@ export function parseBlockActorData(packet: Uint8Array): BlockEntityPayload {
   const y = r.varint() | 0;
   const z = r.zigzag();
   const rest = r.bytes(r.remaining);
-  const parsed = readNbt(rest);
-  return { position: [x, y, z], name: parsed.name, value: parsed.value };
+  // 网络 NBT（字符串长度是 varint）。用 mcstructure 那套 u16 读法会在服务端下发的包上直接报错，
+  // 也就永远拿不到编辑态里的 TextOwner。
+  const parsed = readNetworkNbt(rest);
+  if (parsed.length !== rest.length) throw new Error('方块实体 NBT 有多余数据');
+  return { position: [x, y, z], name: parsed.name, value: parsed.value, raw: rest };
 }
 
 /** UpdateBlock(21)：服务端广播的方块更新，用来拿"真实 block runtime id"（ClickBlock 需要）。 */
@@ -157,8 +164,9 @@ export function parseUpdateBlock(packet: Uint8Array): { position: [number, numbe
 
 /**
  * clickBlock：InventoryTransaction(30) 里的 UseItem/ClickBlock。
- * 真值：参考实现 `bedrock.py: build_click_block`（对照小果）——
- * BlockRuntimeID 必须是被点方块的真实值（从 UpdateBlock 抄），否则服务端直接无视。
+ *
+ * `BlockRuntimeID` 必须是被点方块的**真实**运行时 id（从 UpdateBlock 里读），
+ * 传 0 或猜的值服务端都会直接无视这次点击。
  */
 export function buildClickBlock(pos: [number, number, number], runtimeId: number, botPos?: [number, number, number], blockFace = 1): Uint8Array {
   const [x, y, z] = pos;
@@ -188,11 +196,7 @@ export function buildClickBlock(pos: [number, number, number], runtimeId: number
 }
 
 /**
- * 告示牌 NBT —— 结构来自 gdb 抓到 nc 的真实 pbsign 包（`/tmp/ncd/blobs/*2049*`）：
- *   isMovable:1, x/y/z:int, FrontText{...}, LockedForEditingBy:1, id:"Sign",
- *   BackText{...}, IsWaxed:0
- * FrontText/BackText 里是 HideGlowOutline/IgnoreLighting/PersistFormatting/SignTextColor(-1)/
- * TextOwner/Text/FilteredText —— 少一个字段服务端就静默忽略（我们之前只写了 4 个键，完全没反应）。
+ * Full sign template for offline round trips. Keep numeric tags consistent with the sample.
  */
 export function buildSignNbt(pos: [number, number, number], front: string, back = ''): Nbt {
   const side = (text: string): Nbt => ({
@@ -201,7 +205,7 @@ export function buildSignNbt(pos: [number, number, number], front: string, back 
       HideGlowOutline: { t: 'byte', v: 0 },
       IgnoreLighting: { t: 'byte', v: 0 },
       PersistFormatting: { t: 'byte', v: 1 },
-      SignTextColor: { t: 'int', v: -1 },
+      SignTextColor: { t: 'int', v: -16777216 },
       TextOwner: { t: 'string', v: '' },
       Text: { t: 'string', v: text },
       FilteredText: { t: 'string', v: '' },
@@ -215,10 +219,36 @@ export function buildSignNbt(pos: [number, number, number], front: string, back 
       y: { t: 'int', v: pos[1] },
       z: { t: 'int', v: pos[2] },
       FrontText: side(front),
-      LockedForEditingBy: { t: 'byte', v: 1 },
+      LockedForEditingBy: { t: 'long', v: -1n },
       id: { t: 'string', v: 'Sign' },
       BackText: side(back),
       IsWaxed: { t: 'byte', v: 0 },
     },
   };
+}
+
+/**
+ * `MobEquipment(31)`：告诉服务端"我选中哪个槽、手上拿的是什么"。
+ *
+ * 我们从进服起**一次都没发过它**，服务端对"这个玩家手持什么"的认知始终是默认值，
+ * 于是：其他玩家看到机器人手里一直有东西；`ClickBlock` 也可能被判成"用物品碰方块"
+ * 而不是"打开方块编辑"，编辑会话就无效了。
+ *
+ * ```
+ * EntityRuntimeID  varuint64
+ * NewItem          ItemInstance（NetworkID = 0 表示空手）
+ * InventorySlot    uint8
+ * HotBarSlot       uint8
+ * WindowID         uint8
+ * ```
+ */
+export function buildMobEquipment(runtimeId: string, hotbarSlot = 0): Uint8Array {
+  const w = new Writer();
+  w.varint(31);
+  w.varint64(BigInt(runtimeId));
+  w.zigzag(0); // ItemInstance.NetworkID = 0 → 空手
+  w.u8(hotbarSlot); // InventorySlot
+  w.u8(hotbarSlot); // HotBarSlot
+  w.u8(0); // WindowID
+  return w.end();
 }

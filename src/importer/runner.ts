@@ -2,7 +2,8 @@
  * Runs an `ImportPlan` over a Transport: one batch at a time, stop on a dead connection,
  * journal every finished batch so a killed run can be resumed.
  */
-import type { ImportPlan, PhaseKind } from './plan.ts';
+import { commandCenter, type ImportPlan, type PhaseKind } from './plan.ts';
+import type { SignResult, SignTask } from './nbt/sign.ts';
 import type { SendResult, Transport } from './transport.ts';
 import { CLIENT_PACKET_BUDGET, buildCommandBlockUpdate } from './netease/block-entity.ts';
 
@@ -44,7 +45,8 @@ export interface RunOptions {
   /** Called after every finished batch (the CLI writes JSONL; tests collect). */
   journal?: (entry: JournalEntry) => void;
   /** Called before each batch, for a progress line. */
-  onProgress?: (done: number, total: number, phase: PhaseKind) => void;
+  onProgress?: (done: number, total: number, phase: PhaseKind | 'signs') => void;
+  onSign?: (pos: SignTask['pos'], result: SignResult) => void;
   /** Stops the run at the next batch boundary. */
   shouldStop?: () => boolean;
   /** Commands per second, spread over the batches (2400 by default). 0 disables pacing. */
@@ -69,7 +71,9 @@ export interface RunOptions {
   /** 从第几批开始（断线续导用：已经成功的批次不再重发）。 */
   resumeFrom?: number;
   /** 每批成功后回报已完成的批次总数，调用方存下来当游标。 */
-  onBatchDone?: (done: number) => void;
+  onBatchDone?: (done: number, summary: RunSummary) => void;
+  /** Only for the same plan and cursor. Carries completed batches across GUI reconnects. */
+  previous?: RunSummary;
   /** 单批超时，超过就当作连接卡死（默认 60 秒）。 */
   batchTimeoutMs?: number;
   /** 权限状态变化时回调（GUI 用它显示"等待中"）。 */
@@ -77,6 +81,15 @@ export interface RunOptions {
 }
 
 export interface RunSummary {
+  signs: number;
+  signsSent: number;
+  signsMatched: number;
+  signFailures: { pos: SignTask['pos']; status: SignResult['status']; detail: string }[];
+  itemSlots: number;
+  itemSlotsOk: number;
+  commandBlocks: number;
+  commandBlocksSent: number;
+  degradedBlocks: number;
   batches: number;
   commands: number;
   ok: number;
@@ -128,7 +141,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   }
 
   // 再把机器人挪到导入区域中心：区块没加载时 fill/setblock 一律被拒（实测 6/6 rejected）。
-  if (o.teleport?.name) {
+  if (o.teleport?.name && plan.signMode !== 'verify') {
     const [tx, ty, tz] = o.teleport.to;
     const cmd = `execute run tp @a[name="${o.teleport.name}"] ${tx} ${ty} ${tz}`;
     try {
@@ -142,48 +155,81 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       process.stderr.write(`[teleport] 失败（继续导入）：${err instanceof Error ? err.message : String(err)}\n`);
     }
   }
-  const total = plan.phases.reduce((n, p) => n + p.batches.length, 0);
+  const signs = plan.signs ?? [];
+  const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), signs.length);
   const summary: RunSummary = {
-    batches: 0,
-    commands: 0,
-    ok: 0,
-    rejected: 0,
-    timeouts: 0,
+    signs: signs.length, signsSent: 0, signsMatched: 0, signFailures: [],
+    itemSlots: plan.phases.filter(p => p.kind === 'items').reduce((sum, p) => sum + p.batches.reduce((n, b) => n + b.length, 0), 0),
+    itemSlotsOk: o.previous?.itemSlotsOk ?? 0,
+    commandBlocks: plan.commandBlocks?.length ?? 0,
+    commandBlocksSent: 0,
+    degradedBlocks: plan.degraded?.length ?? 0,
+    batches: o.previous?.batches ?? 0,
+    commands: o.previous?.commands ?? 0,
+    ok: o.previous?.ok ?? 0,
+    rejected: o.previous?.rejected ?? 0,
+    timeouts: o.previous?.timeouts ?? 0,
     stopped: false,
     reason: null,
     ms: 0,
-    rejectedCommands: [],
+    rejectedCommands: [...(o.previous?.rejectedCommands ?? [])],
     longCommandBlocks: [],
   };
   const pacer = new CommandPacer(o.commandRatePerSecond ?? 2400);
+  // 服务端只加载玩家附近约一两百格：大建筑如果只在开头 tp 一次，远处批次的 fill 会被判无效
+  // （实测「另一个大文件没按区块分区」= 整片被拒）。所以按批中心挪人，阈值 NC_TP_RADIUS。
+  const tpRadius = Number(process.env.NC_TP_RADIUS ?? 48);
+  const tpSettleMs = Number(process.env.NC_TP_BATCH_SETTLE_MS ?? 400);
+  let standing: [number, number, number] | null = o.teleport?.to ?? null;
+  const near = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= tpRadius;
+  const moveTo = async (to: [number, number, number]) => {
+    if (!o.teleport?.name) return;
+    // 站到结构上方一点，避免 tp 进方块里把机器人卡住
+    const stand: [number, number, number] = [to[0], to[1] + 3, to[2]];
+    const [r] = await transport.sendBatch([`execute run tp @a[name="${o.teleport.name}"] ${stand.join(' ')}`]);
+    process.stderr.write(`[tile] → ${stand.join(',')} ${r?.outcome ?? 'no result'}\n`);
+    standing = stand;
+    if (tpSettleMs > 0) await new Promise((res) => setTimeout(res, tpSettleMs));
+  };
   const resumeFrom = Math.max(0, o.resumeFrom ?? 0);
   const batchTimeoutMs = Number(process.env.NC_BATCH_TIMEOUT_MS ?? o.batchTimeoutMs ?? 60_000);
   let doneBatches = 0;
+  let progress = 0;
   for (const [phaseIndex, phase] of plan.phases.entries()) {
     if (phaseIndex > 0 && o.phaseGapMs !== 0) await new Promise<void>((r) => setTimeout(r, o.phaseGapMs ?? 400));
     for (let i = 0; i < phase.batches.length; i++) {
       if (doneBatches < resumeFrom) {
-        // 上一轮已经发过的批次：跳过，不发也不计数
+        progress += phase.batches[i].length;
         doneBatches += 1;
         continue;
       }
       if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
-      o.onProgress?.(summary.batches, total, phase.kind);
+      const target = phase.batchCenters?.[i] ?? null;
+      if (target && (!standing || !near(standing, target))) await moveTo(target);
       await pacerCount(pacer, phase.batches[i].length);
       // 看门狗：一批卡住超过 batchTimeoutMs 就当作断线，抛出去让上层重连续导。
-      const results = await Promise.race([
-        transport.sendBatch(phase.batches[i]),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`第 ${doneBatches + 1} 批超过 ${Math.round(batchTimeoutMs / 1000)} 秒没有回执，按断线处理`)), batchTimeoutMs),
-        ),
-      ]);
-      doneBatches += 1;
-      o.onBatchDone?.(doneBatches);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let results: SendResult[];
+      try {
+        results = await Promise.race([
+          transport.sendBatch(phase.batches[i]),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`第 ${doneBatches + 1} 批超过 ${Math.round(batchTimeoutMs / 1000)} 秒没有回执，按断线处理`)), batchTimeoutMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      const dead = results.find(r => r.outcome === 'disconnected');
+      if (dead) return finish(summary, started, `connection lost: ${dead.message ?? 'no detail'}`);
+      if (results.length !== phase.batches[i].length) return finish(summary, started, 'incomplete batch receipts');
       summary.batches++;
       summary.commands += results.length;
       const rejected = results.filter((r) => r.outcome === 'rejected');
       const timeouts = results.filter((r) => r.outcome === 'timeout');
-      summary.ok += results.filter((r) => r.outcome === 'ok').length;
+      const accepted = results.length - rejected.length - timeouts.length;
+      summary.ok += accepted;
+      if (phase.kind === 'items') summary.itemSlotsOk += accepted;
       summary.rejected += rejected.length;
       summary.timeouts += timeouts.length;
       for (const r of [...rejected, ...timeouts]) summary.rejectedCommands.push({ command: r.command, message: r.message });
@@ -191,12 +237,14 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         phase: phase.kind,
         batch: i,
         commands: results.length,
-        ok: results.filter((r) => r.outcome === 'ok').length,
+        ok: accepted,
         rejected: rejected.length,
         timeouts: timeouts.length,
       });
-      const dead = results.find((r: SendResult) => r.outcome === 'disconnected');
-      if (dead) return finish(summary, started, `connection lost: ${dead.message ?? 'no detail'}`);
+      progress += results.length;
+      doneBatches++;
+      o.onBatchDone?.(doneBatches, summary);
+      o.onProgress?.(progress, total, phase.kind);
       if (o.batchDelayMs) await new Promise<void>((r) => setTimeout(r, o.batchDelayMs));
     }
   }
@@ -215,10 +263,11 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       //     最远的那批（包括很短的）全丢，而离得近的 670B、1433B 长指令都写进去了。
       //     所以按位置分组，机器人逐组走过去（每组控制在 NC_CMDBLOCK_REACH 格以内，默认 6），站稳再写。
       //  2. 一口气发太多会被限流丢掉：每 NC_CMDBLOCK_CHUNK（默认 16）个后等队列清空，再歇 NC_CMDBLOCK_GAP_MS（默认 300）。
-      const chunk = Math.max(1, Number(process.env.NC_CMDBLOCK_CHUNK ?? 16));
-      const gap = Number(process.env.NC_CMDBLOCK_GAP_MS ?? 300);
-      const reach = Math.max(1, Number(process.env.NC_CMDBLOCK_REACH ?? 6));
-      const moveMs = Number(process.env.NC_CMDBLOCK_MOVE_MS ?? 600);
+      const chunk = Math.max(1, Number(process.env.NC_CMDBLOCK_CHUNK ?? 32));
+      const gap = Number(process.env.NC_CMDBLOCK_GAP_MS ?? 150);
+      // 实测服务端对 ~13 格内的写入都接受；留 3 格余量（客户端与服务端位置总有一点偏差）。
+      const reach = Math.max(1, Number(process.env.NC_CMDBLOCK_REACH ?? 10));
+      const moveMs = Number(process.env.NC_CMDBLOCK_MOVE_MS ?? 250);
       const flusher = transport as unknown as { flush?: () => Promise<void> };
       const settleQueue = async () => {
         try {
@@ -240,7 +289,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         groups.push(group);
       }
       const botName = o.teleport?.name;
-      let standing: [number, number, number] | null = o.teleport?.to ?? null;
+      // 复用外层 standing：批循环可能已经把机器人挪到结构另一头，从那里算距离才不会白跑一趟。
       let sent = 0;
       let groupNo = 0;
       for (const group of groups) {
@@ -271,6 +320,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
           try {
             const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }, { maxPacket: Number.MAX_SAFE_INTEGER });
             sender.sendRawPacket(pkt);
+            summary.commandBlocksSent++;
             if (long) summary.longCommandBlocks.push({ pos: cb.pos, chars: cb.spec.command.length, bytes: pkt.length });
             const d = standing ? dist(cb.pos, standing).toFixed(1) : '?';
             process.stderr.write(`[cmdblock] → ${where} 距机器人 ${d} 格 mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command.slice(0, 80))}${cb.spec.command.length > 80 ? `…(共 ${cb.spec.command.length} 字符)` : ''} 包长=${pkt.length}B\n`);
@@ -288,12 +338,49 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     const flusher = transport as unknown as { flush?: () => Promise<void> };
     try {
       await flusher.flush?.();
-    } catch {
-      /* flush 失败也不该让整轮失败 */
+    } catch (err) {
+      return finish(summary, started, `command-block flush failed: ${String(err)}`);
     }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_CMDBLOCK_LINGER_MS ?? 1200)));
   }
+  if (signs.length) {
+    // A rejected or timed-out placement can leave an existing player sign at the target.
+    const unplaced = new Set(summary.rejectedCommands.filter(r => r.command.startsWith('setblock '))
+      .map(r => commandCenter(r.command)?.join(',')));
+    const mode = plan.signMode;
+    const runSign = async (task: SignTask): Promise<SignResult> => {
+      const skip = (detail: string): SignResult => ({ sent: false, status: 'skipped', detail });
+      if (!transport.syncSign || (mode !== 'write' && mode !== 'verify')) return skip('当前传输方式不支持告示牌回读');
+      if (mode === 'write' && unplaced.has(task.pos.join(','))) return skip('告示牌放置未确认，跳过写入');
+      if (o.teleport?.name) {
+        const [x, y, z] = task.pos;
+        const [r] = await transport.sendBatch([`execute run tp @a[name="${o.teleport.name}"] ${x} ${y + 1} ${z}`]);
+        if (r?.outcome === 'disconnected') return { sent: false, status: 'disconnected', detail: '移动时断线' };
+        if (r?.outcome !== 'ok') return skip('未能移动到告示牌附近');
+        standing = [x, y + 1, z];
+        if (tpSettleMs > 0) await new Promise(resolve => setTimeout(resolve, tpSettleMs));
+      }
+      return transport.syncSign(task, mode);
+    };
+    for (const task of signs) {
+      if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
+      const result = await runSign(task);
+      if (result.sent) summary.signsSent++;
+      if (result.status === 'match') summary.signsMatched++;
+      else summary.signFailures.push({ pos: task.pos, status: result.status, detail: result.detail });
+      o.onSign?.(task.pos, result);
+      o.onProgress?.(++progress, total, 'signs');
+      if (result.status === 'disconnected') return finish(summary, started, '告示牌阶段断线，请重新回读确认');
+    }
+  }
   return finish(summary, started, null);
+}
+
+/** A successful command receipt does not confirm persistent block-entity contents. */
+export function importComplete(s: RunSummary): boolean {
+  return !s.stopped && !s.timeouts && !s.rejected && !s.degradedBlocks
+    && s.signsMatched === s.signs
+    && s.commandBlocksSent === s.commandBlocks && s.itemSlotsOk === s.itemSlots;
 }
 
 const pacerCount = (pacer: CommandPacer, commands: number) => pacer.wait(commands);

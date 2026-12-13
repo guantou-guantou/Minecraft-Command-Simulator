@@ -25,10 +25,14 @@ export interface ImporterRequest {
   code?: string;
   /** 租赁服号（4-8 位数字），玩家看到的就是这个 */
   serverNumber: string;
+  /** 以字符串传递，避免长 ID 丢失精度。 */
+  roomId?: string;
+  roomPassword?: string;
   /** 内部 server_id（19 位），留空由主进程按服号检索 */
   serverId?: string;
   /** 租赁服密码，没设密码留空 */
   serverPassword?: string;
+  signMode?: 'skip' | 'write' | 'verify';
   file: string;
   at: [number, number, number];
   displayName?: string;

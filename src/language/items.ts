@@ -1,4 +1,8 @@
+import type { Nbt } from '../nbt/nbt.ts';
+
 export interface Item {
+  /** Preserved stack metadata for structure round trips. */
+  rawNbt?: Nbt;
   id: string;
   count: number;
   data: number;
@@ -95,6 +99,14 @@ export function containerProblem(blockId: string, index: number): string | null 
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
 
-export const sameItemKind = (a: Item, b: Item) => a.id === b.id && a.data === b.data && stable(a.components) === stable(b.components);
+// A cloned stack may hold opaque NBT (including bigint). Ignore the stack size and slot.
+function extraData(item: Item) {
+  if (item.rawNbt?.t !== 'compound') return '';
+  const { Count, Slot, ...rest } = item.rawNbt.v;
+  return JSON.stringify(rest, (_, value) => typeof value === 'bigint' ? value.toString() : value);
+}
+
+export const sameItemKind = (a: Item, b: Item) => a.id === b.id && a.data === b.data &&
+  stable(a.components) === stable(b.components) && (a.rawNbt === b.rawNbt || extraData(a) === extraData(b));
 
 export const fmtItem = (i: Item) => `${i.count}x ${i.id.replace(/^minecraft:/, '')}${i.data ? `:${i.data}` : ''}`;

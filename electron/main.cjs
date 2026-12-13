@@ -474,16 +474,19 @@ function registerIpc() {
     if (kind === 'sms' && !login.code && !login.upstream) throw new Error('这一轮需要验证码（或先登录一次，之后会复用登录态）');
     if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
     if (!req?.file || !Array.isArray(req?.at)) throw new Error('缺少结构文件或目标坐标');
-    if (!req?.serverNumber) throw new Error('缺少 8 位租赁服号');
+    if (!req?.serverNumber && !req?.roomId) throw new Error('缺少租赁服号或联机大厅房间 ID');
     const config = importerCore.buildConfig({
       key: importerCore.loadKeyPem(ctx),
       device: importerCore.loadDevice(ctx),
       login,
-      serverNumber: String(req.serverNumber),
+      serverNumber: String(req.serverNumber ?? ''),
+      roomId: req.roomId,
+      roomPassword: req.roomPassword,
       serverId: req.serverId ? String(req.serverId) : undefined,
       serverPassword: req.serverPassword ? String(req.serverPassword) : '',
       file: req.file,
       at: req.at,
+      signMode: req.signMode,
       displayName: req.displayName,
     });
     importerRun = importerCore.run({

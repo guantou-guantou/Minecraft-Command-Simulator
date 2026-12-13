@@ -5,6 +5,7 @@ import type { BlockData } from '../engine/types.ts';
 import { AIR, COMMAND_BLOCK_MODE, fmtStates } from '../engine/world.ts';
 import { DEFAULT_REGION, DIR_ID, DIR_VEC, type Dir, type Vec3 } from '../language/types.ts';
 import type { Nbt } from '../nbt/nbt.ts';
+import { itemNbt } from '../nbt/items.ts';
 import { formatSnbt } from '../nbt/snbt.ts';
 
 export interface ToMcsimOptions {
@@ -41,12 +42,17 @@ const DEFAULT_ENTITY_NBT = new Set(['id', 'isMovable', 'Findable', 'IsIgnoreShuf
 
 /** The block entity data worth writing as `nbt=...` (without position, and without what the script models separately). */
 function nbtText(b: BlockData): string | null {
-  if (b.entityNbt?.t !== 'compound') return null;
-  const v: Record<string, Nbt> = { ...b.entityNbt.v };
+  if (!b.items && b.entityNbt?.t !== 'compound') return null;
+  const v: Record<string, Nbt> = b.entityNbt?.t === 'compound' ? { ...b.entityNbt.v } : {};
   delete v.x;
   delete v.y;
   delete v.z;
-  if (b.items) delete v.Items;
+  if (b.items) {
+    const complex = Object.entries(b.items).flatMap(([key, item]) =>
+      item.rawNbt ? [itemNbt(item, Number(key.split(':')[1]))] : []);
+    if (complex.length) v.Items = { t: 'list', of: 10, v: complex };
+    else delete v.Items;
+  }
   if (Object.keys(v).every((k) => DEFAULT_ENTITY_NBT.has(k))) return null;
   return formatSnbt({ t: 'compound', v });
 }
@@ -135,7 +141,7 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
     stats.blocks++;
     if (nbt) stats.blockEntities++;
     for (const [slotKey, item] of Object.entries(c.block.items ?? {})) {
-      specialLines.push(itemLine(vec(c.pos), slotKey, item));
+      if (!item.rawNbt) specialLines.push(itemLine(vec(c.pos), slotKey, item));
       stats.items++;
     }
   }

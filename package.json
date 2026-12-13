@@ -50,7 +50,9 @@
             "examples/**",
             "electron/**",
             "package.json",
-            "dist-importer/**"
+            "dist-importer/**",
+            "LICENSE",
+            "THIRD-PARTY-NOTICES.md"
         ],
         "fileAssociations": [
             {
