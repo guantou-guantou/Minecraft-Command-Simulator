@@ -148,6 +148,9 @@ export class BedrockTransport implements Transport {
   private inventoryRaw: Uint8Array | null = null;
   /** 进服时服务端会把附近方块实体的 NBT 推下来——原版服读告示牌只能靠这个（点击不会回 56）。 */
   private readonly rawByPos = new Map<string, Uint8Array>();
+  /** 命令请求 id → 回执回调。原版服会把 CommandOutput(79) 的原 origin 里带上这个 id。 */
+  private readonly pendingCommands = new Map<string, (ok: boolean, message?: string) => void>();
+  private commandSeq = 0;
   private signWait: { key: string; resolve: (raw?: Uint8Array) => void } | null = null;
 
   private watchPackets() {
@@ -160,6 +163,36 @@ export class BedrockTransport implements Transport {
           continue;
         }
         if (process.env.NC_DUMP_IDS) process.stderr.write(`[in] id=${id} len=${packet.length}\n`);
+        if (id === 79) {
+          try {
+            const r = new Reader(packet);
+            r.varint();                       // packet id
+            r.varint();                       // origin type
+            r.bytes(16);                      // origin uuid
+            const requestId = r.str();        // 原样带回的 request id
+            r.u8();                           // output_type
+            const successCount = r.varint();
+            const outputs = r.varint();
+            let anySuccess = successCount > 0;
+            const messages: string[] = [];
+            for (let i = 0; i < outputs; i += 1) {
+              const ok = r.u8() !== 0;
+              const messageId = r.str();
+              const params = r.varint();
+              for (let j = 0; j < params; j += 1) r.str();
+              if (ok) anySuccess = true;
+              messages.push(messageId);
+            }
+            const waiter = this.pendingCommands.get(requestId);
+            if (waiter) {
+              this.pendingCommands.delete(requestId);
+              waiter(anySuccess, messages.join(',') || undefined);
+            }
+          } catch {
+            /* 回执结构不认识就当作没收到 */
+          }
+          continue;
+        }
         if (id === 49 || id === 50) {
           this.inventoryRaw = new Uint8Array(packet);
           if (process.env.NC_DUMP_INV) {
@@ -616,10 +649,24 @@ export class BedrockTransport implements Transport {
       const started = Date.now();
       try {
         await this.pace();
-        const packet = this.encodeCommand(command);
+        this.commandSeq += 1;
+        const id = `mcsim-${this.commandSeq}`;
+        const answered = new Promise<{ ok: boolean; message?: string }>((resolve) => {
+          this.pendingCommands.set(id, (ok, message) => resolve({ ok, message }));
+          setTimeout(() => {
+            if (this.pendingCommands.delete(id)) resolve({ ok: false, message: 'no CommandOutput' });
+          }, Number(process.env.NC_CMD_TIMEOUT_MS ?? 4000));
+        });
+        const packet = this.encodeCommand(command, id);
         this.link?.send(packet);
         this.stats.sent++;
-        results.push({ outcome: 'ok', command, at: started, ms: Date.now() - started });
+        const answer = await answered;
+        if (answer.ok) {
+          results.push({ outcome: 'ok', command, at: started, ms: Date.now() - started });
+        } else {
+          this.stats.rejected++;
+          results.push({ outcome: 'rejected', command, message: answer.message, at: started, ms: Date.now() - started });
+        }
       } catch (err) {
         this.stats.disconnected++;
         results.push({ outcome: 'disconnected', command, message: (err as Error).message, at: started, ms: Date.now() - started });
@@ -637,7 +684,7 @@ export class BedrockTransport implements Transport {
   }
 
   /** The two encodings, kept side by side because which one a NetEase server accepts is an open question (E4). */
-  encodeCommand(command: string): Uint8Array {
+  encodeCommand(command: string, requestId = ''): Uint8Array {
     const text = command.startsWith('/') ? command : `/${command}`;
     if ((this.o.commandEncoding ?? 'command-request') === 'text') {
       return new Writer().u8(PacketId.Text).varint(1).str(this.identity?.displayName ?? '').str(text).end();
@@ -646,7 +693,7 @@ export class BedrockTransport implements Transport {
     const w = new Writer().u8(PacketId.CommandRequest).str(text);
     w.varint(0); // origin type: player
     w.uuid(this.identity?.uuid || zeroUuid);
-    w.str(''); // request id
+    w.str(requestId); // request id：回执里会原样带回来，用来配对
     w.bool(false); // internal
     w.varint(this.o.protocolVersion >= 419 ? 52 : 1); // origin version; the number is a guess until E4
     return w.end();
