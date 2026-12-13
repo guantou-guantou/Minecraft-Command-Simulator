@@ -805,7 +805,9 @@ export class NeteaseTransport implements Transport {
         }
         before = signTextSnapshot(sign);
         setSignText(sign, front, back);
-        this.link.send(buildBlockEntityData(pos, sign.value, sign.name));
+        const rootNbt = sign.value;
+        if (rootNbt.t === 'compound') rootNbt.v.LockedForEditingBy = { t: 'long', v: this.signLock() };
+        this.link.send(buildBlockEntityData(pos, rootNbt, sign.name));
         sent = true;
         await this.link.flush();
         const settle = this.o.signSettleMs ?? 800;
@@ -854,6 +856,19 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: `official rid=${rid}` };
   }
 
+  /**
+   * 编辑锁的值：**必须是自己当前的 runtime entity id**。
+   * 抓官方客户端内存实测：它发出去时 `LockedForEditingBy` 是自己的实体 id（zigzag 解出来是个大负数），
+   * 服务端存下来之后才改写成 -1。我们过去一直发 -1，服务端就认为"没人在编辑"，整包静默丢弃。
+   */
+  private signLock(): bigint {
+    try {
+      return BigInt(this.runtimeEntityId ?? -1);
+    } catch {
+      return -1n;
+    }
+  }
+
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
@@ -898,7 +913,9 @@ export class NeteaseTransport implements Transport {
     if (who) {
       const stand: [number, number, number] = standMode === 'inside'
         ? [pos[0], pos[1], pos[2]]
-        : [pos[0], pos[1] - 1, pos[2] + 1];
+        : standMode === 'ref'
+          ? [pos[0], pos[1] + 2, pos[2]]
+          : [pos[0], pos[1] - 1, pos[2] + 1];
       const tp = standMode === 'inside'
         ? `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]}`
         : `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]} facing ${pos[0]} ${pos[1]} ${pos[2]}`;
@@ -920,7 +937,7 @@ export class NeteaseTransport implements Transport {
       await this.link.flush();
       await new Promise((r) => setTimeout(r, Number(process.env.NC_EQUIP_MS ?? 200)));
     }
-    this.link.send(buildClickBlock(pos, rid, clickAt, face));
+    this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, rid, face) : buildClickBlock(pos, rid, clickAt, face));
     await this.link.flush();
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
     // v1.20.50 之后：点击必须再用 **两帧 PlayerAuthInput** 提交，否则服务端根本不认这次编辑。
@@ -999,7 +1016,7 @@ export class NeteaseTransport implements Transport {
   private signNbt(pos: [number, number, number], front: string, back: string): Nbt {
     return process.env.NC_SIGN_NBT === 'minimal'
       ? buildSignNbtMinimal(pos, front, back)
-      : buildSignNbt(pos, front, back);
+      : buildSignNbt(pos, front, back, this.signLock());
   }
 
   /** 进服时拿到的权限表；没收到就返回 null（调用方应回落到探测命令）。 */
