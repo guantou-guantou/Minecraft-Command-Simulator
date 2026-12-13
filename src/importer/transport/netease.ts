@@ -22,7 +22,8 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { buildBlockEntityData, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, parseBlockActorData, parseUpdateBlock } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock } from '../netease/block-entity.ts';
+import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
@@ -840,18 +841,28 @@ export class NeteaseTransport implements Transport {
     // 站到告示牌**前面低一格**并面向它：玩家站在方块那一格里、或者背对着它时，
     // 服务端不认这次交互（编辑会话即使打开也提交不了）。
     const who = this.identity?.displayName;
+    // `front`：站在告示牌前一格、低一格并面向它（原做法）。
+    // `inside`：站进告示牌自己那一格——另一份能写成功的实现就是把牌子放在玩家脚下这一格再点的。
+    // 两者用同一个 `NC_SIGN_STAND` 切，别同时改。
+    const standMode = process.env.NC_SIGN_STAND ?? 'front';
     if (who) {
-      const stand: [number, number, number] = [pos[0], pos[1] - 1, pos[2] + 1];
-      await this.sendBatch([
-        `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]} facing ${pos[0]} ${pos[1]} ${pos[2]}`,
-      ]).catch(() => undefined);
+      const stand: [number, number, number] = standMode === 'inside'
+        ? [pos[0], pos[1], pos[2]]
+        : [pos[0], pos[1] - 1, pos[2] + 1];
+      const tp = standMode === 'inside'
+        ? `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]}`
+        : `execute run tp @a[name="${who}"] ${stand[0]} ${stand[1]} ${stand[2]} facing ${pos[0]} ${pos[1]} ${pos[2]}`;
+      await this.sendBatch([tp]).catch(() => undefined);
       await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_TP_MS ?? 400)));
-      this.selfPos = [stand[0] + 0.5, stand[1] + 1.5, stand[2] + 0.5];
+      this.selfPos = [stand[0] + 0.5, stand[1], stand[2] + 0.5];
+      if (standMode !== 'inside') this.selfPos = [stand[0] + 0.5, stand[1] + 1.5, stand[2] + 0.5];
     }
     // 点击落点必须在**方块包围盒之内**。原来用的是 `pos+[0.5,1.5,0.5]`（方块顶面上方半格），
     // 落在告示牌外面，服务端不当成"打开编辑"——编辑态 NBT 里 `LockedForEditingBy` 一直是 -1。
     // 格心 `pos+[0.5,0.5,0.5]` 才是点在这块牌子上。
-    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
+    const clickAt: [number, number, number] = process.env.NC_SIGN_CLICK_AT === 'top'
+      ? [pos[0] + 0.5, pos[1] + 1.5, pos[2] + 0.5]
+      : [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
     // 先声明"我选中槽 0、手上是空的"，再点击。不发这个包时服务端对我们手持状态的认知是
     // 默认值，点击可能被判成"用物品碰方块"而不是"打开编辑"。
     if (this.runtimeEntityId) {
@@ -867,7 +878,8 @@ export class NeteaseTransport implements Transport {
     // 这两帧报的必须是**玩家自己**的位置（服务端认知的 `selfPos`），不是点击落点。之前报的是
     // `pos+[0.5,1.5,0.5]`（告示牌格心），在服务端看来等于把玩家瞬移进方块里，交互随即作废：
     // 编辑态能打开，但发回去的 56 一律被静默丢掉。点击落点只出现在 `ClickBlock` 包里。
-    for (let i = 0; i < 2; i += 1) {
+    const frames = Number(process.env.NC_SIGN_AUTH_FRAMES ?? 2);
+    for (let i = 0; i < frames; i += 1) {
       await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_SUBMIT_MS ?? 350)));
       this.authTick += 1n;
       this.link.send(buildPlayerAuthInput({
@@ -880,11 +892,18 @@ export class NeteaseTransport implements Transport {
     }
     // 发两次（间隔 800ms）：56 是静默失败的常客，第二次常能补上
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
-      this.link.send(buildBlockEntityData(pos, buildSignNbt(pos, front, back)));
+      this.link.send(buildBlockEntityData(pos, this.signNbt(pos, front, back)));
       await this.link.flush();
       await new Promise((r) => setTimeout(r, 800));
     }
     return { ok: true, detail: `rid=${rid} face=${face}` };
+  }
+
+  /** `NC_SIGN_NBT=minimal` 用另一份能写成功的实现那套形状（无 id / 无 IsWaxed，带 TextIgnoreDeletion）。 */
+  private signNbt(pos: [number, number, number], front: string, back: string): Nbt {
+    return process.env.NC_SIGN_NBT === 'minimal'
+      ? buildSignNbtMinimal(pos, front, back)
+      : buildSignNbt(pos, front, back);
   }
 
   /** 进服时拿到的权限表；没收到就返回 null（调用方应回落到探测命令）。 */

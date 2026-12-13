@@ -198,6 +198,23 @@ export function buildClickBlock(pos: [number, number, number], runtimeId: number
 /**
  * Full sign template for offline round trips. Keep numeric tags consistent with the sample.
  */
+/**
+ * 只有两个面、每面四个字段的写法（`TextIgnoreDeletion` 是完整模板里没有的那一个）。
+ * 这是另一份能写成功的实现用的形状：root 上没有 `id`、没有 `IsWaxed`。
+ */
+export function buildSignNbtMinimal(pos: [number, number, number], front: string, back = ''): Nbt {
+  const side = (text: string): Nbt => ({
+    t: 'compound',
+    v: {
+      IgnoreLighting: { t: 'byte', v: 0 },
+      SignTextColor: { t: 'int', v: -16777216 },
+      Text: { t: 'string', v: text },
+      TextIgnoreDeletion: { t: 'byte', v: 1 },
+    },
+  });
+  return { t: 'compound', v: { FrontText: side(front), BackText: side(back) } };
+}
+
 export function buildSignNbt(pos: [number, number, number], front: string, back = ''): Nbt {
   const side = (text: string): Nbt => ({
     t: 'compound',
