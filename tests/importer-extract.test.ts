@@ -17,7 +17,8 @@ const buildPcap = (frames: { t: number; payload: Uint8Array }[]): Uint8Array => 
     const udp = new Writer().u16be(40000).u16be(19067).u16be(8 + f.payload.length).u16be(0).bytes(f.payload);
     const ip = new Writer();
     ip.u8(0x45).u8(0).u16be(20 + udp.length).u16be(0).u16be(0).u8(64).u8(17).u16be(0);
-    for (const oct of '202.107.85.51'.split('.')) ip.u8(Number(oct));
+    // 测试用文档保留地址（RFC 5737），不要放真机抓包里的地址
+    for (const oct of '203.0.113.7'.split('.')) ip.u8(Number(oct));
     for (const oct of '1.95.233.225'.split('.')) ip.u8(Number(oct));
     ip.bytes(udp.end());
     const eth = new Writer().bytes(new Uint8Array(12)).u16be(0x0800).bytes(ip.end());

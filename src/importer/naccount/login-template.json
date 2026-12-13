@@ -6,7 +6,7 @@
  "patch_version": "3.10.21.302696",
  "pay_channel": "dashen_cloudgame",
  "extra_param": "extra",
- "sa_data": "{\"app_channel\":\"netease\",\"app_ver\":\"3.10.21.302696\",\"core_num\":\"8\",\"cpu_digit\":\"64\",\"cpu_hz\":\"3033600\",\"cpu_name\":\"\",\"device_height\":\"3392\",\"device_model\":\"OPPO OPD2511\",\"device_width\":\"2400\",\"disk\":\"\",\"emulator\":0,\"first_udid\":\"b3e4c2da9ad55926\",\"is_guest\":0,\"launcher_type\":\"PE_C++\",\"mac_addr\":\"02:00:00:00:00:00\",\"network\":\"CHANNEL_UNKNOW\",\"os_name\":\"android\",\"os_ver\":\"17\",\"ram\":16187596800,\"rom\":491516915712,\"root\":false,\"sdk_ver\":\"5.16.0\",\"start_type\":\"default\",\"tdid\":\"\",\"udid\":\"b3e4c2da9ad55926\"}\n",
+ "sa_data": "{\"app_channel\":\"netease\",\"app_ver\":\"3.10.21.302696\",\"core_num\":\"8\",\"cpu_digit\":\"64\",\"cpu_hz\":\"3033600\",\"cpu_name\":\"\",\"device_height\":\"3392\",\"device_model\":\"OPPO OPD2511\",\"device_width\":\"2400\",\"disk\":\"\",\"emulator\":0,\"first_udid\":\"\",\"is_guest\":0,\"launcher_type\":\"PE_C++\",\"mac_addr\":\"02:00:00:00:00:00\",\"network\":\"CHANNEL_UNKNOW\",\"os_name\":\"android\",\"os_ver\":\"17\",\"ram\":16187596800,\"rom\":491516915712,\"root\":false,\"sdk_ver\":\"5.16.0\",\"start_type\":\"default\",\"tdid\":\"\",\"udid\":\"\"}\n",
  "sauth_json": {
   "access_token": "",
   "aim_info": "",
@@ -28,7 +28,7 @@
   "step": 0,
   "step2": 0,
   "tdid": "",
-  "udid": "b3e4c2da9ad55926"
+  "udid": ""
  },
  "headers": {
   "accept-encoding": "gzip",
