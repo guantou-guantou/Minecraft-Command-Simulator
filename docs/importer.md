@@ -250,6 +250,7 @@ Sign text defaults to `skip`. The desktop selector and `--sign-mode` on the CLI 
 - `verify` uses the same structure file and original paste coordinates after rejoining. The bot can move to signs. It sends no placement commands, item changes, command block updates or sign edits. No readable source signs is an error.
 
 Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain command export cannot carry sign edits.
+Writing has not been observed to work on any server so far — see the first entry under *Still open* — so treat `write` as an experiment and confirm the text in the game afterwards; `verify` is unaffected.
 The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched text, invalid target or skipped edit prevents a complete result. The offline fake link in `tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a separate session to test persistence.
 
 ## Content planning and reporting
@@ -455,26 +456,60 @@ the import site — that mistake cost an hour on 2026-12-13.
 Also: `setblock` needs the full block id. `standing_sign` is rejected by the server; the working form
 is `minecraft:standing_sign`.
 
+## Facts measured against a standard (non-NetEase) server
+
+The offline transport targets any Bedrock server; running it against a dedicated server on
+2026-12-13 turned up these, all of which cost time to find:
+
+- **RakNet's own protocol number is not the Bedrock one.** Vanilla servers want `11` (the rental
+  server wants `8`); passing the Bedrock protocol version instead produces
+  `IncompatibleProtocolVersion (0x19)`, which looks like a handshake timeout.
+- **Batch framing differs.** A standard server (protocol >= 818) sends `0xFE | [varint len][packet]`
+  before compression is negotiated and `0xFE | alg | deflate(...)` after, with **no total length**
+  and **raw deflate, not zlib**. The NetEase build wants `0xFE | alg | total length | ...`. Getting
+  this wrong makes the server drop every batch silently.
+- **`SetLocalPlayerAsInitialized` (0x71) is what starts the world.** Until it is sent, no chunks
+  arrive at all.
+- **Both positions in `StartGame` can be sentinels.** A dedicated server sends
+  `player_position = (0.5, 32769.6, 0.5)` and `spawn_position = (0, -16384, 0)`; the real position
+  only arrives in `MovePlayer(19)`, typically after a teleport. Reporting a sentinel back in
+  `PlayerAuthInput` is a good way to never be treated as a player.
+- **`input_data` has two encodings in the wild**: a count followed by flag ids (what the rental
+  server accepts) and the schema's `varint128` bitflags. `NC_AUTH_BITSET_STYLE=varint` switches.
+- **A vanilla server sends no `CommandOutput`** for commands from this client. Receipts must not be
+  invented: before this was found, every command reported `ok` because the transport never waited.
+- **Item ids are per-version data, not constants.** `minecraft:oak_sign` is `383` in 1.21.93
+  (minecraft-data, MIT); a transaction carries an item instance, not just an id
+  (`network_id`, `count`, `metadata`, `has_stack_id`, `block_runtime_id`, then a length-prefixed
+  extra block).
+
 ## Still open
 
-1. **Block-entity NBT (signs, containers with item NBT).** The editor session opens — a single
-   `ClickBlock` makes the server answer with an editor-state `BlockActorData(56)` carrying
-   `FrontText`/`BackText`/`TextOwner`/`LockedForEditingBy` — but the server ignores every 56 we send
-   back, with no error. Sixteen variables were ruled out by 2026-12-13: NBT content
-   (minimal/full/echoed verbatim), write timing (50–800 ms), packet id (144/175), bitset encoding
-   (65-byte/l EB128/list), `interaction_model` values, the three-step click, `runtimeEntityId`
-   correctness, `TextOwner` ownership, standing position (2 blocks away / inside the block / in front
-   and one lower), `tp … facing`, fresh vs. existing sign, rental vs. lobby, `MobEquipment`, the two
-   follow-up `PlayerAuthInput` frames, `BlockFace` 0 vs. 1, and the block id spelling.
-   **Measured on a live rental server, 2026-12-13 — the answer is no.** A sign written by hand in
-   the game (`AAA`/`BBB`) reads back correctly, so the read path is fine, but every write is
-   dropped: our full NBT, the minimal shape another implementation uses, and — decisively — the
-   server's *own* `BlockActorData` packet with only six text bytes replaced (same length, every
-   other byte identical). A packet the server itself just produced is refused. So the encoding,
-   the field set, the timing, the skin and the standing position are all ruled out; that server
-   simply does not accept client-written sign text. `LockedForEditingBy` stays `-1` throughout,
-   which means "nobody else is editing" and is not a failure signal.
-   `NC_SIGN_DUMP=<file>` writes every inbound 56 as `[u32 len][bytes]` for offline comparison.
+1. **Block-entity NBT (signs).** Reading works wherever it was tried; **writing has never been
+   seen to work.** The 2026-12-13 late session narrowed it down hard:
+
+   - a sign written by hand in the game reads back correctly, so the read path and the network NBT
+     parser are sound;
+   - the official client's own copy of a block entity carries `FrontText`/`BackText`, each with
+     `FilteredText`, `HideGlowOutline`, `IgnoreLighting`, `PersistFormatting`, `SignTextColor`,
+     `Text` and `TextOwner` (an 8-hex id), plus root `IsWaxed`, `LockedForEditingBy`, `id: "Sign"`,
+     `isMovable`, `x`/`y`/`z` — the same field set this importer builds, with varint lengths and
+     zigzag integers;
+   - the client sends `LockedForEditingBy` = **its own runtime entity id** while editing, and the
+     server rewrites it to `-1` on store; `-1` on the wire means "nobody is editing";
+   - replaying the server's *own* `BlockActorData` with only the text bytes changed is still
+     dropped, so content, encoding and timing are not the cause;
+   - clicking a sign does **not** make a server answer with `OpenSignEditor(51)`; a real client
+     opens its editor locally and only sends the text packet;
+   - capture diffing gives the client's shape: **two packets** when the editor opens, **one** when
+     it saves. Packet counts survive encryption; byte sizes do not, because one server compresses
+     continuously and the other per packet.
+
+   What is missing is therefore a packet or field the client sends that has never been observed.
+   Encrypted captures, two full memory dumps (one taken within a second of saving) and a debugger
+   all failed to expose it: send buffers live for milliseconds, and the client's anti-debug
+   terminates the process under a debugger. `NC_SIGN_DUMP=<file>` records every inbound 56.
+
 2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 3. A performance baseline on a large structure, recorded next to the plan numbers.
 4. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
