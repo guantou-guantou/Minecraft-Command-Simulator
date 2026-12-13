@@ -5,7 +5,16 @@
  * `loginLayout`, `checksum`, ids) rather than constants, because the NetEase build's exact
  * shapes have to come from one real capture - see `docs/导入器-登录层.md`.
  */
-import { Writer } from '../net/bytes.ts';
+import { Reader, Writer } from '../net/bytes.ts';
+import {
+  buildBlockEntityData,
+  buildClickBlock,
+  buildSignNbt,
+  parseBlockActorData,
+  parseUpdateBlock,
+} from '../netease/block-entity.ts';
+import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
+import type { SignResult, SignTask } from '../nbt/sign.ts';
 import { BedrockLink, type LinkOptions, type RawChannel } from '../net/link.ts';
 import { LoginClient, PacketId, type LoginLayout } from '../net/login.ts';
 import { RaknetSession, type SessionState } from '../net/session.ts';
@@ -17,6 +26,11 @@ export type CommandEncoding = 'command-request' | 'text';
 export interface BedrockTransportOptions {
   address: string;
   protocolVersion: number;
+  /**
+   * RakNet 自己的协议号，和 Bedrock 的 `protocolVersion` 无关：原版服是 11，网易租赁服是 8。
+   * 传错会收到 `0x19 IncompatibleProtocolVersion`，表现为握手一直超时。
+   */
+  raknetProtocol?: number;
   auth: AuthProvider;
   layout?: LoginLayout;
   commandEncoding?: CommandEncoding;
@@ -57,7 +71,7 @@ export class BedrockTransport implements Transport {
     this.identity = identity;
     const session = new RaknetSession({
       address: this.o.address,
-      protocol: this.o.protocolVersion,
+      protocol: this.o.raknetProtocol ?? 11,
       onPayload: () => {},
       onState: (s) => {
         this.state = s;
@@ -88,7 +102,122 @@ export class BedrockTransport implements Transport {
     const result = await login.run();
     this.startGame = result.startGame;
     this.state = 'connected';
+    this.watchPackets();
     return { identity, encrypted: result.encrypted };
+  }
+
+  // ---- 方块实体 / 交互 ----
+  //
+  // 标准 Bedrock 服（BDS）上没有任何服务端策略，所以这里是"我们自己的序列对不对"的对照组：
+  // 同样的 ClickBlock + BlockActorData(56)，能写说明序列没问题，写不进去说明问题在我们。
+
+  private readonly blockRids = new Map<string, number>();
+  private signWait: { key: string; resolve: (raw?: Uint8Array) => void } | null = null;
+
+  private watchPackets() {
+    this.link?.onPackets((packets) => {
+      for (const packet of packets) {
+        let id = -1;
+        try {
+          id = new Reader(packet).varint();
+        } catch {
+          continue;
+        }
+        if (id === 21) {
+          const u = parseUpdateBlock(packet);
+          if (u) this.blockRids.set(u.position.join(','), u.runtimeId);
+        } else if (id === 56) {
+          try {
+            const be = parseBlockActorData(packet);
+            if (this.signWait && be.position.join(',') === this.signWait.key) {
+              const resolve = this.signWait.resolve;
+              this.signWait = null;
+              resolve(be.raw);
+            }
+          } catch {
+            /* 不是方块实体 NBT */
+          }
+        }
+      }
+    });
+  }
+
+  /** 点一下方块：`ClickBlock` 打开编辑态，之后服务端才收这个方块的 NBT。 */
+  async clickBlock(pos: [number, number, number], face = 0, botPos?: [number, number, number], rid?: number) {
+    if (!this.link) return { ok: false, detail: 'not connected' };
+    const runtimeId = rid ?? this.blockRids.get(pos.join(',')) ?? 0;
+    this.link.send(buildClickBlock(pos, runtimeId, botPos, face));
+    return { ok: true, detail: `rid=${runtimeId} face=${face}` };
+  }
+
+  /** 先点再等：等到这个坐标的 56，返回它的网络 NBT 原文。 */
+  private requestSign(pos: [number, number, number], timeoutMs = 3000): Promise<Uint8Array | undefined> {
+    if (this.signWait) return Promise.resolve(undefined);
+    const key = pos.join(',');
+    return new Promise((resolve) => {
+      this.signWait = { key, resolve };
+      const timer = setTimeout(() => {
+        if (this.signWait?.key === key) {
+          this.signWait = null;
+          resolve(undefined);
+        }
+      }, timeoutMs);
+      const done = this.signWait.resolve;
+      this.signWait.resolve = (raw) => {
+        clearTimeout(timer);
+        done(raw);
+      };
+      const runtimeId = this.blockRids.get(key) ?? 0;
+      void this.clickBlock(pos, 0, undefined, runtimeId);
+    });
+  }
+
+  /** 站到牌子前一格低一格并面向它。 */
+  private async standAt(pos: [number, number, number]) {
+    await this.sendBatch([
+      `tp @s ${pos[0]} ${pos[1] - 1} ${pos[2] + 1} facing ${pos[0]} ${pos[1]} ${pos[2]}`,
+    ]).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_TP_MS ?? 400)));
+  }
+
+  async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number) {
+    if (!this.link) return { ok: false, detail: 'not connected' };
+    const rid = this.blockRids.get(pos.join(',')) ?? 0;
+    const face = faceOverride ?? 0;
+    await this.standAt(pos);
+    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
+    this.link.send(buildClickBlock(pos, rid, clickAt, face));
+    await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+    // 发两次（间隔 600ms）：56 是静默失败的常客
+    for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
+      this.link.send(buildBlockEntityData(pos, buildSignNbt(pos, front, back)));
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    return { ok: true, detail: `rid=${rid} face=${face}` };
+  }
+
+  async syncSign({ pos, front, back }: SignTask, mode: 'write' | 'verify'): Promise<SignResult> {
+    let sent = false;
+    const result = (status: SignResult['status'], detail: string): SignResult => ({ sent, status, detail });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await this.standAt(pos);
+      const raw = await this.requestSign(pos);
+      if (!raw) return result('timeout', sent ? '写入后回读超时' : '未收到告示牌数据');
+      let sign;
+      try {
+        sign = signSides(raw);
+      } catch {
+        return result('invalid', '回读缺少双面文字或 NBT 格式错误');
+      }
+      const check = compareSignText(sign, front, back, sent ? signTextSnapshot(sign) : undefined);
+      if (check.ok) return result('match', check.detail);
+      if (mode === 'verify' || sent) return result('mismatch', check.detail);
+      setSignText(sign, front, back);
+      this.link?.send(buildBlockEntityData(pos, sign.value, sign.name));
+      sent = true;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    return result('timeout', '回读没有收敛');
   }
 
   async probe() {

@@ -180,7 +180,8 @@ export class Reader {
     if (version === 6) {
       this.need(2);
       const family = this.u16le();
-      if (family !== 23) throw new RangeError(`unknown address family ${family}`);
+      // 23 是 RakNet/JNI 里的 AF_INET6；原版 Linux 服写的是 10（glibc 的 AF_INET6）。
+      if (family !== 23 && family !== 10) throw new RangeError(`unknown address family ${family}`);
       const port = this.u16be();
       const flow = this.u32le();
       void flow;

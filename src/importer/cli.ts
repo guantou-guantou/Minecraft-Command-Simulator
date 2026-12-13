@@ -253,10 +253,36 @@ const main = async (): Promise<number> => {
           }
           process.stderr.write(granted ? '[op] 已获得管理员权限\n' : '[op] 等待超时，仍未获得权限\n');
         }
-          if (!commands.length) throw new Error('send needs at least one --command');
-          const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
-          for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\n`);
-          const bad = results.filter((r) => r.outcome !== 'ok');
+          if (!commands.length && !values.sign && !values.click) throw new Error('send needs at least one --command');
+          if (commands.length) {
+            const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
+            for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\n`);
+          }
+          const bad = [];
+          // 对照组用：标准 Bedrock 服上的点击与写牌（BDS 没有服务端策略，能写就说明序列没问题）。
+          const ops = transport as unknown as {
+            clickBlock?: (pos: [number, number, number], face?: number, botPos?: [number, number, number], rid?: number) => Promise<{ ok: boolean; detail: string }>;
+            writeSign?: (pos: [number, number, number], front: string, back?: string, face?: number) => Promise<{ ok: boolean; detail: string }>;
+            syncSign?: (task: { pos: [number, number, number]; front: string; back: string }, mode: 'write' | 'verify') => Promise<{ status: string; detail: string }>;
+          };
+          const parsePos = (v: unknown) => (String(v).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number]);
+          if (values.click) {
+            const pos = parsePos(values.click);
+            const res = await ops.clickBlock!(pos, values.face === undefined ? 0 : Number(values.face), undefined, values.rid === undefined ? undefined : Number(values.rid));
+            process.stdout.write(`click ${res.ok ? 'ok' : 'fail'} ${res.detail}\n`);
+            await new Promise((r) => setTimeout(r, Number(process.env.NC_CLICK_LINGER_MS ?? 2500)));
+            if (!res.ok) bad.push('click');
+          }
+          if (values.sign) {
+            const pos = parsePos(values.sign);
+            const res = await ops.writeSign!(pos, String(values['sign-text'] ?? ''), String(values['sign-back'] ?? ''), values.face === undefined ? undefined : Number(values.face));
+            process.stdout.write(`sign: ${res.detail}\n`);
+            if (process.env.NC_SIGN_VERIFY !== '0' && ops.syncSign) {
+              const v = await ops.syncSign({ pos, front: String(values['sign-text'] ?? ''), back: String(values['sign-back'] ?? '') }, 'verify');
+              process.stdout.write(`sign verify: ${v.status} ${v.detail}\n`);
+            }
+            if (!res.ok) bad.push('sign');
+          }
           return bad.length ? 1 : 0;
         }
         return 0;
