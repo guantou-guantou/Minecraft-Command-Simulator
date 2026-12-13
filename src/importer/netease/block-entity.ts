@@ -229,6 +229,33 @@ export function buildClickBlock(pos: [number, number, number], runtimeId: number
 }
 
 /**
+ * 点击告示牌用的 `InventoryTransaction`，字段取自真人抓包（另一份实现 `buildSignClickReplay`）：
+ * - `HotBarSlot` 是 8，不是 0；
+ * - `Position` 是玩家相对方块的实测偏移；
+ * - `ClickedPosition` 是**方块内部**的落点 `(0.588, 0.872, 0.75)`——我们原来发 0,0,0（方块角上），
+ *   服务端很可能因此判这次点击无效，于是"点击从未生效、告示牌一直没字"。
+ */
+export function buildSignClick(pos: [number, number, number], runtimeId: number, face = 0): Uint8Array {
+  const [x, y, z] = pos;
+  const w = new Writer();
+  w.varint(InventoryTransactionPacket);
+  w.zigzag(0);             // LegacyRequestID
+  w.varint(2);             // UseItem
+  w.varint(0);             // Actions
+  w.varint(0);             // ActionType = ClickBlock
+  w.varint(1);             // TriggerType = PlayerInput
+  w.zigzag(x); w.varint(y >>> 0); w.zigzag(z);
+  w.zigzag(face);
+  w.zigzag(8);             // HotBarSlot = 8（抓包实测）
+  w.zigzag(0);             // 手持空气：ItemInstance 只写 Stack.NetworkID = 0
+  w.f32le(x + 0.66); w.f32le(y + 1.62); w.f32le(z + 3.42);
+  w.f32le(0.588); w.f32le(0.872); w.f32le(0.75);   // ClickedPosition：方块内部
+  w.varint(runtimeId);
+  w.varint(1);             // ClientPrediction = Success
+  return w.end();
+}
+
+/**
  * Full sign template for offline round trips. Keep numeric tags consistent with the sample.
  */
 /**

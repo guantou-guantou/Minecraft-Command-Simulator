@@ -7,7 +7,7 @@
  */
 import { appendFileSync } from 'node:fs';
 import { Reader, Writer } from '../net/bytes.ts';
-import { buildBlockEntityData, buildClickBlock, buildSignNbt, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildClickBlock, buildSignClick, buildSignNbt, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import type { SignResult, SignTask } from '../nbt/sign.ts';
@@ -116,6 +116,7 @@ export class BedrockTransport implements Transport {
     // 告示牌的 NBT 永远等不到。网易服由 NeteaseTransport 发这包，这里要自己发。
     const runtimeId = readRuntimeEntityId(result.startGame);
     if (runtimeId) {
+      this.runtimeIdBig = BigInt(runtimeId);
       const w = new Writer().u8(0x71).varint(Number(runtimeId));
       link.send(w.end());
       if (process.env.NC_DEBUG) process.stderr.write(`[init] SetLocalPlayerAsInitialized runtimeId=${runtimeId}\n`);
@@ -141,6 +142,8 @@ export class BedrockTransport implements Transport {
   private selfPitch = 0;
   private selfYaw = 0;
   private authTick = 0n;
+  /** StartGame 里的 runtimeEntityId（PlayerAction 要带它）。 */
+  private runtimeIdBig = 0n;
   /** 进服时服务端会把附近方块实体的 NBT 推下来——原版服读告示牌只能靠这个（点击不会回 56）。 */
   private readonly rawByPos = new Map<string, Uint8Array>();
   private signWait: { key: string; resolve: (raw?: Uint8Array) => void } | null = null;
@@ -241,6 +244,80 @@ export class BedrockTransport implements Transport {
     }));
   }
 
+  /**
+   * 「字节级三连点击」：`PlayerAction(0x38 按下) → InventoryTransaction(点击) → PlayerAction(0x3a 抬起)`。
+   *
+   * 这是另一份实现从**真人抓包**里还原出来的序列（`seq=10627/10629/10630`）。两个容易漏的细节：
+   * - 按下/抬起带的是**面方向换算后的结果坐标**（面 2 北 → z-1，3 南 → z+1，4 西 → x-1，5 东 → x+1）；
+   * - 抬起包尾部还有 4 个 0 字节。
+   */
+  private signTripleClick(pos: [number, number, number], runtimeId: number, face: number) {
+    if (!this.link) return;
+    const eid = this.runtimeIdBig || 0n;
+    let [rx, ry, rz] = pos;
+    if (face === 2) rz = pos[2] - 1;
+    else if (face === 3) rz = pos[2] + 1;
+    else if (face === 4) rx = pos[0] - 1;
+    else if (face === 5) rx = pos[0] + 1;
+
+    const press = new Writer();
+    press.varint(36);            // PlayerAction
+    press.varint64(eid);
+    press.u8(0x38);              // 按下
+    press.zigzag(pos[0]); press.varint(pos[1] >>> 0); press.zigzag(pos[2]);
+    press.zigzag(rx); press.varint(ry >>> 0); press.zigzag(rz);
+    press.zigzag(face);
+    this.link.send(press.end());
+
+    const release = new Writer();
+    release.varint(36);
+    release.varint64(eid);
+    release.u8(0x3a);            // 抬起
+    release.zigzag(rx); release.varint(ry >>> 0); release.zigzag(rz);
+    release.u8(0); release.u8(0); release.u8(0); release.u8(0);
+
+    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
+    return { press: press.end(), click: buildClickBlock(pos, runtimeId, clickAt, face), release: release.end() };
+  }
+
+  /**
+   * 照着「官方等价流程」写一块告示牌（另一份实现 2026-10-06 在真服上验过的顺序）：
+   *   清空手持 → 目标设空气 → 目标设**辅助墙牌** `cherry_wall_sign` → tp 到 y+2 面向 →
+   *   **结构化点击**（不发 PlayerAuthInput）→ `BlockActorData` **极简 NBT（只写 Text）**。
+   * 关键差异：辅助块是墙牌、站位高两格、NBT 只有 `FrontText/BackText.Text`。
+   */
+  async helperSignWrite(pos: [number, number, number], front: string, back: string, face = 0) {
+    if (!this.link) return { ok: false, detail: 'not connected' };
+    const who = this.identity?.displayName ?? 'Bot';
+    const [x, y, z] = pos;
+    const cmds = [
+      `replaceitem entity @s slot.hotbar 0 minecraft:air 1 0`,
+      `setblock ${x} ${y} ${z} air`,
+      `setblock ${x} ${y} ${z} minecraft:cherry_wall_sign ["facing_direction"=4]`,
+      `tp @s ${x} ${y + 2} ${z} facing ${x} ${y} ${z}`,
+    ];
+    for (const cmd of cmds) {
+      await this.sendBatch([cmd]).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_GAP_MS ?? 250)));
+    }
+    // 等 UpdateBlock 学到辅助块的 runtime id
+    let rid = this.blockRids.get(pos.join(','));
+    for (let i = 0; i < 20 && rid === undefined; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      rid = this.blockRids.get(pos.join(','));
+    }
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] helper rid=${rid ?? 'none'} who=${who}\n`);
+    const runtimeId = rid ?? 0;
+    this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, runtimeId, face) : buildClickBlock(pos, runtimeId, [x + 0.5, y + 0.5, z + 0.5], face));
+    await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 400)));
+    const nbt: Nbt = { t: 'compound', v: {} };
+    if (front) nbt.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
+    if (back) nbt.v.BackText = { t: 'compound', v: { Text: { t: 'string', v: back } } };
+    this.link.send(this.blockActorData(pos, nbt));
+    await new Promise((r) => setTimeout(r, 400));
+    return { ok: true, detail: `helper rid=${runtimeId} face=${face}` };
+  }
+
   /** 点一下方块：`ClickBlock` 打开编辑态，之后服务端才收这个方块的 NBT。 */
   async clickBlock(pos: [number, number, number], face = 0, botPos?: [number, number, number], rid?: number) {
     if (!this.link) return { ok: false, detail: 'not connected' };
@@ -293,10 +370,23 @@ export class BedrockTransport implements Transport {
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] rid=${rid ?? 'none'}\n`);
     const runtimeId = rid ?? 0;
     const face = faceOverride ?? 0;
+    if (process.env.NC_SIGN_HELPER === '1') return this.helperSignWrite(pos, front, back, face);
     await this.standAt(pos);
     const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
-    this.link.send(buildClickBlock(pos, runtimeId, clickAt, face));
-    await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+    if (process.env.NC_SIGN_TRIPLE === '1') {
+      const packets = this.signTripleClick(pos, runtimeId, face);
+      if (packets) {
+        this.link.send(packets.press);
+        await new Promise((r) => setTimeout(r, 30));
+        this.link.send(packets.click);
+        await new Promise((r) => setTimeout(r, 30));
+        this.link.send(packets.release);
+      }
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+    } else {
+      this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, runtimeId, face) : buildClickBlock(pos, runtimeId, clickAt, face));
+      await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
+    }
     // 发两次（间隔 600ms）：56 是静默失败的常客
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
       if (process.env.NC_SIGN_RESER === '1') {

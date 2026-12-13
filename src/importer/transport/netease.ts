@@ -22,7 +22,7 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
@@ -816,9 +816,48 @@ export class NeteaseTransport implements Transport {
     }
   }
 
+  /**
+   * 「官方等价」写牌流程（另一份实现 2026-10-06 在**网易租赁服**上验过）：
+   *   清空手持 → 目标设空气 → 目标设**辅助墙牌** `cherry_wall_sign` → tp 到 y+2 面向 →
+   *   抓包字节的 `InventoryTransaction` 点击（**不发 PlayerAuthInput**）→
+   *   `BlockActorData` 只写 `FrontText/BackText.Text` → 最后 setblock 回目标方块。
+   *
+   * 与旧实现的差别就三处：辅助块是墙牌、站位高两格、NBT 极简；点击包用抓包字节
+   * （`HotBarSlot=8`、`ClickedPosition` 落在方块内部）。
+   */
+  async writeSignOfficial(pos: [number, number, number], front: string, back: string) {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    const who = this.identity?.displayName;
+    if (!who) return { ok: false, detail: 'no display name' };
+    const [x, y, z] = pos;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const step = async (cmd: string, ms = 350) => {
+      await this.sendBatch([cmd], { lingerMs: 0 }).catch(() => undefined);
+      await wait(ms);
+    };
+    await step(`replaceitem entity @a[name="${who}"] slot.hotbar 0 minecraft:air 1 0`);
+    await step(`setblock ${x} ${y} ${z} air`);
+    await step(`setblock ${x} ${y} ${z} minecraft:cherry_wall_sign ["facing_direction"=4]`);
+    await step(`execute run tp @a[name="${who}"] ${x} ${y + 2} ${z} facing ${x} ${y} ${z}`, 400);
+
+    const rid = this.blockRids.get(pos.join(',')) ?? 0;
+    this.link.send(buildSignClick(pos, rid, 0));
+    await this.link.flush();
+    await wait(500);
+
+    const root: Nbt = { t: 'compound', v: {} };
+    if (front) root.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
+    if (back) root.v.BackText = { t: 'compound', v: { Text: { t: 'string', v: back } } };
+    this.link.send(buildBlockEntityData(pos, root));
+    await this.link.flush();
+    await wait(700);
+    return { ok: true, detail: `official rid=${rid}` };
+  }
+
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_SIGN_OFFICIAL !== '0') return this.writeSignOfficial(pos, front, back);
     // 方块"没有变化"时这个服不推 UpdateBlock（`setblock` 是幂等的），而 `ClickBlock` 的
     // BlockRuntimeID 实测不被校验，所以等不到就用 0 继续——在第二遍导入里放弃才是错的。
     const rid = (await this.waitBlockRid(pos)) ?? 0;
