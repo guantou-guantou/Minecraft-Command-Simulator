@@ -588,6 +588,7 @@ export class NeteaseTransport implements Transport {
         }
         continue;
       }
+      if (process.env.NC_DUMP_IDS) process.stderr.write(`[in] id=${id} len=${packet.length}\n`);
       if (id === 56) {
         // 记下编辑态原文（含位置头），供 NC_SIGN_ECHO 原样回发。
         this.lastEditorPacket = new Uint8Array(packet);

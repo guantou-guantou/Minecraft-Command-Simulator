@@ -144,6 +144,8 @@ export class BedrockTransport implements Transport {
   private authTick = 0n;
   /** StartGame 里的 runtimeEntityId（PlayerAction 要带它）。 */
   private runtimeIdBig = 0n;
+  /** 最近一次服务端下发的背包内容（放置事务要从中取物品 network id）。 */
+  private inventoryRaw: Uint8Array | null = null;
   /** 进服时服务端会把附近方块实体的 NBT 推下来——原版服读告示牌只能靠这个（点击不会回 56）。 */
   private readonly rawByPos = new Map<string, Uint8Array>();
   private signWait: { key: string; resolve: (raw?: Uint8Array) => void } | null = null;
@@ -158,6 +160,13 @@ export class BedrockTransport implements Transport {
           continue;
         }
         if (process.env.NC_DUMP_IDS) process.stderr.write(`[in] id=${id} len=${packet.length}\n`);
+        if (id === 49 || id === 50) {
+          this.inventoryRaw = new Uint8Array(packet);
+          if (process.env.NC_DUMP_INV) {
+            try { appendFileSync(process.env.NC_DUMP_INV, Buffer.concat([Buffer.from([id]), Buffer.from(packet)])); } catch { /* 调试 */ }
+          }
+        }
+        if (id === 51 && process.env.NC_DEBUG) process.stderr.write(`[sign] OpenSignEditor @${packet.length}B\n`);
         if (id === 58 && process.env.NC_CHUNK_STATS) {
           process.stderr.write(`[chunk] len=${packet.length}\n`);
         }
@@ -229,6 +238,30 @@ export class BedrockTransport implements Transport {
       await new Promise((r) => setTimeout(r, 100));
     }
     return null;
+  }
+
+  /**
+   * 直接「放置」一块告示牌，然后写文字：
+   *   replaceitem 拿牌 → 放置事务 → 等 OpenSignEditor(51) → 发 56。
+   */
+  async placeSignWrite(pos: [number, number, number], front: string, back: string, basePos?: [number, number, number]) {
+    if (!this.link) return { ok: false, detail: 'not connected' };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const base = basePos ?? [pos[0], pos[1] - 1, pos[2]];
+    // 手持告示牌
+    await this.sendBatch([`replaceitem entity @s slot.weapon.mainhand 0 minecraft:oak_sign 1 0`]).catch(() => undefined);
+    await wait(600);
+    const itemId = this.findItemId(0) ?? 0;
+    const rid = this.blockRids.get(base.join(',')) ?? 0;
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] place itemId=${itemId} baseRid=${rid}\n`);
+    this.link.send(this.buildPlaceTransaction(base, 1, 0, itemId, rid));   // face 1 = 上面
+    await wait(Number(process.env.NC_PLACE_WAIT_MS ?? 900));
+    const root: Nbt = { t: 'compound', v: {} };
+    if (front) root.v.FrontText = { t: 'compound', v: { Text: { t: 'string', v: front } } };
+    if (back) root.v.BackText = { t: 'compound', v: { Text: { t: 'string', v: back } } };
+    this.link.send(this.blockActorData(pos, root));
+    await wait(500);
+    return { ok: true, detail: `place itemId=${itemId} rid=${rid}` };
   }
 
   /** 原版服的 `PlayerAuthInput`：没有网易那个保留字节。 */
@@ -318,6 +351,55 @@ export class BedrockTransport implements Transport {
     return { ok: true, detail: `helper rid=${runtimeId} face=${face}` };
   }
 
+  /**
+   * 「放置」事务：`UseItem` + `ActionType=Place`。玩家手持告示牌右键放下时发的就是它，
+   * 服务端收到后才会给这块牌子**开编辑会话**（回 `OpenSignEditor(51)`），之后 56 才生效。
+   * 用 /setblock 放的牌子不会有这个会话，这就是我们一直写不进去的原因。
+   */
+  private buildPlaceTransaction(
+    pos: [number, number, number], face: number, hotbar: number, itemId: number, runtimeId: number,
+  ): Uint8Array {
+    const w = new Writer();
+    w.varint(30);            // InventoryTransaction
+    w.zigzag(0);             // LegacyRequestID
+    w.varint(2);             // UseItem
+    w.varint(0);             // Actions
+    w.varint(2);             // ActionType = Place
+    w.varint(1);             // TriggerType = PlayerInput
+    w.zigzag(pos[0]); w.varint(pos[1] >>> 0); w.zigzag(pos[2]);
+    w.zigzag(face);
+    w.zigzag(hotbar);
+    w.zigzag(itemId);        // 手持物品的 network id
+    w.f32le(this.selfPos[0]); w.f32le(this.selfPos[1]); w.f32le(this.selfPos[2]);
+    w.f32le(pos[0] + 0.5); w.f32le(pos[1] + 1); w.f32le(pos[2] + 0.5);
+    w.varint(runtimeId);
+    w.varint(1);             // ClientPrediction = Success
+    return w.end();
+  }
+
+  /** 从服务端下发的背包包里挖出某个物品的 network id（放置事务需要它）。 */
+  private findItemId(slot: number): number | null {
+    const raw = this.inventoryRaw;
+    if (!raw) return null;
+    try {
+      const r = new Reader(raw);
+      r.varint();
+      r.varint(); // window id
+      const count = r.varint();
+      for (let i = 0; i < count; i += 1) {
+        r.varint(); // stack count
+        const item = r.varint();
+        if (i === slot && item > 0) return item;
+        r.varint(); // aux
+        // 有 NBT 时跳过：这里只处理无 NBT 的简单物品
+        if (r.remaining > 0) r.varint();
+      }
+    } catch {
+      /* 背包结构不认识就算了 */
+    }
+    return null;
+  }
+
   /** 点一下方块：`ClickBlock` 打开编辑态，之后服务端才收这个方块的 NBT。 */
   async clickBlock(pos: [number, number, number], face = 0, botPos?: [number, number, number], rid?: number) {
     if (!this.link) return { ok: false, detail: 'not connected' };
@@ -370,6 +452,7 @@ export class BedrockTransport implements Transport {
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] rid=${rid ?? 'none'}\n`);
     const runtimeId = rid ?? 0;
     const face = faceOverride ?? 0;
+    if (process.env.NC_SIGN_PLACE === '1') return this.placeSignWrite(pos, front, back);
     if (process.env.NC_SIGN_HELPER === '1') return this.helperSignWrite(pos, front, back, face);
     await this.standAt(pos);
     const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
