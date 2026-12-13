@@ -22,7 +22,7 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { buildBlockEntityData, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
@@ -591,6 +591,14 @@ export class NeteaseTransport implements Transport {
       if (id === 56) {
         // 记下编辑态原文（含位置头），供 NC_SIGN_ECHO 原样回发。
         this.lastEditorPacket = new Uint8Array(packet);
+        if (process.env.NC_SIGN_SPLICE === '1') {
+          try {
+            const be = parseBlockActorData(packet);
+            this.signRawByPos.set(be.position.join(','), be.raw);
+          } catch {
+            /* 不是方块实体 NBT，跳过 */
+          }
+        }
         // NC_SIGN_DUMP=<file>：把每个 56 按 [u32 长度][原文] 追加进去，用来离线比对字段类型。
         if (process.env.NC_SIGN_DUMP) {
           try {
@@ -745,6 +753,9 @@ export class NeteaseTransport implements Transport {
 
   private signWait?: { key: string; resolve: (raw?: Uint8Array) => void };
 
+  /** 每个坐标最近一次收到的 56 里的网络 NBT 原文，供 NC_SIGN_SPLICE 原样回发。 */
+  private readonly signRawByPos = new Map<string, Uint8Array>();
+
   /** Listen before interacting. Cached data and replies from other coordinates cannot satisfy this request. */
   private async requestSign(pos: SignTask['pos']): Promise<Uint8Array | undefined> {
     if (this.signWait) throw new Error('已有告示牌回读任务');
@@ -892,11 +903,57 @@ export class NeteaseTransport implements Transport {
     }
     // 发两次（间隔 800ms）：56 是静默失败的常客，第二次常能补上
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
-      this.link.send(buildBlockEntityData(pos, this.signNbt(pos, front, back)));
+      let packet: Uint8Array;
+      if (process.env.NC_SIGN_SPLICE === '1') {
+        const splice = await this.splicePayload(pos, front, back);
+        if (typeof splice === 'string') return { ok: false, detail: splice };
+        packet = buildBlockEntityDataRaw(pos, splice);
+      } else {
+        packet = buildBlockEntityData(pos, this.signNbt(pos, front, back));
+      }
+      this.link.send(packet);
       await this.link.flush();
       await new Promise((r) => setTimeout(r, 800));
     }
     return { ok: true, detail: `rid=${rid} face=${face}` };
+  }
+
+  /**
+   * 判别实验：取服务端自己下发的这段 NBT，**只做等长文字替换**，其余字节原样回发。
+   * 这样服务端的解析器拿到的是一段它自己刚发出来的数据，编码问题被彻底排除。
+   */
+  private async splicePayload(pos: [number, number, number], front: string, back: string): Promise<Uint8Array | string> {
+    const key = pos.join(',');
+    let raw = this.signRawByPos.get(key);
+    if (!raw) {
+      for (let i = 0; i < 30 && !raw; i += 1) {
+        await new Promise((r) => setTimeout(r, 100));
+        raw = this.signRawByPos.get(key);
+      }
+    }
+    if (!raw) return `没有 ${key} 的 56 原文，无法做等长替换`;
+    let cur: { front: string; back: string };
+    try {
+      const sides = signSides(raw);
+      cur = {
+        front: sides.front.Text?.t === 'string' ? sides.front.Text.v : '',
+        back: sides.back.Text?.t === 'string' ? sides.back.Text.v : '',
+      };
+    } catch (e) {
+      return `解析 56 原文失败：${(e as Error).message}`;
+    }
+    const enc = new TextEncoder();
+    let out = raw;
+    for (const [from, to] of [[cur.front, front], [cur.back, back]] as [string, string][]) {
+      if (!from || from === to) continue;
+      if (enc.encode(from).length !== enc.encode(to).length) {
+        return `等长替换要求长度相同：${JSON.stringify(from)} → ${JSON.stringify(to)}（${enc.encode(from).length} vs ${enc.encode(to).length} 字节）`;
+      }
+      const r = replaceBytesEqualLength(out, enc.encode(from), enc.encode(to));
+      out = r.out;
+      process.stderr.write(`[sign] splice ${JSON.stringify(from)}→${JSON.stringify(to)}，替换 ${r.count} 处\n`);
+    }
+    return out.length === raw.length ? out : '替换改变了长度';
   }
 
   /** `NC_SIGN_NBT=minimal` 用另一份能写成功的实现那套形状（无 id / 无 IsWaxed，带 TextIgnoreDeletion）。 */

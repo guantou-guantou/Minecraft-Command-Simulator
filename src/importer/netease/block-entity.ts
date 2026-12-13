@@ -129,6 +129,39 @@ export function buildBlockEntityData(position: [number, number, number], root: N
   return w.end();
 }
 
+/**
+ * 原样发一段网络 NBT：位置头是我们自己的，NBT 字节一个字都不改。
+ * 用来做判别实验——如果连"服务端自己下发的包、只换等长文字"都被丢掉，说明问题在通道而不在编码。
+ */
+export function buildBlockEntityDataRaw(position: [number, number, number], nbtBytes: Uint8Array): Uint8Array {
+  const w = new Writer();
+  w.varint(BlockEntityPacket.BlockEntityData);
+  w.zigzag(position[0]);
+  w.varint(position[1] >>> 0);
+  w.zigzag(position[2]);
+  w.bytes(nbtBytes);
+  return w.end();
+}
+
+/** 等长字节替换；返回替换次数。长度不等就直接报错，绝不做重编码。 */
+export function replaceBytesEqualLength(buf: Uint8Array, from: Uint8Array, to: Uint8Array): { out: Uint8Array; count: number } {
+  if (from.length !== to.length) throw new Error(`字节长度不等：${from.length} vs ${to.length}`);
+  const out = buf.slice();
+  let count = 0;
+  for (let i = 0; i + from.length <= out.length; i += 1) {
+    let hit = true;
+    for (let j = 0; j < from.length; j += 1) {
+      if (out[i + j] !== from[j]) { hit = false; break; }
+    }
+    if (hit) {
+      out.set(to, i);
+      count += 1;
+      i += from.length - 1;
+    }
+  }
+  return { out, count };
+}
+
 export function parseBlockActorData(packet: Uint8Array): BlockEntityPayload {
   const r = new Reader(packet);
   const id = r.varint();
