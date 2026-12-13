@@ -251,7 +251,8 @@ export class BedrockTransport implements Transport {
     // 手持告示牌
     await this.sendBatch([`replaceitem entity @s slot.weapon.mainhand 0 minecraft:oak_sign 1 0`]).catch(() => undefined);
     await wait(600);
-    const itemId = this.findItemId(0) ?? 0;
+    // 1.21.93 的物品表里 minecraft:oak_sign = 383（minecraft-data，MIT）
+    const itemId = this.findItemId(0) ?? Number(process.env.NC_SIGN_ITEM ?? 383);
     const rid = this.blockRids.get(base.join(',')) ?? 0;
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] place itemId=${itemId} baseRid=${rid}\n`);
     this.link.send(this.buildPlaceTransaction(base, 1, 0, itemId, rid));   // face 1 = 上面
