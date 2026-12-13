@@ -459,9 +459,13 @@ is `minecraft:standing_sign`.
    correctness, `TextOwner` ownership, standing position (2 blocks away / inside the block / in front
    and one lower), `tp … facing`, fresh vs. existing sign, rental vs. lobby, `MobEquipment`, the two
    follow-up `PlayerAuthInput` frames, `BlockFace` 0 vs. 1, and the block id spelling.
-   The commit mechanism is now in the code (two `PlayerAuthInput` frames after the click,
-   `transport/netease.ts`), so what is missing is a **live run and a rejoin**, not an implementation.
-   If it still fails, the remaining path is a byte-level comparison against one known-good 56 packet.
+   **Measured on a live rental server, 2026-12-13:** the server answers the click with `BlockActorData`
+   every time (312 B for a `standing_sign`), but the payload always carries `LockedForEditingBy: -1`,
+   i.e. the server does not consider anyone to have that sign open. Two suspects were fixed that
+   day — the commit frames reported the *sign's* centre instead of the player's own position, and a
+   missing `UpdateBlock` aborted the write instead of falling back to block id 0 — and neither
+   changed the result. `NC_SIGN_DUMP=<file>` now appends every inbound 56 as `[u32 len][bytes]` so
+   the next attempt can be diffed offline instead of guessed at.
 2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 3. A performance baseline on a large structure, recorded next to the plan numbers.
 4. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.

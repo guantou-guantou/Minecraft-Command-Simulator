@@ -28,7 +28,7 @@ import { compareSignText, setSignText, signSides, signTextSnapshot } from '../ne
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
 import { joinSequence } from '../netease/join.ts';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { SendOutcome, SendResult, Transport, TransportStats } from '../transport.ts';
@@ -590,6 +590,16 @@ export class NeteaseTransport implements Transport {
       if (id === 56) {
         // 记下编辑态原文（含位置头），供 NC_SIGN_ECHO 原样回发。
         this.lastEditorPacket = new Uint8Array(packet);
+        // NC_SIGN_DUMP=<file>：把每个 56 按 [u32 长度][原文] 追加进去，用来离线比对字段类型。
+        if (process.env.NC_SIGN_DUMP) {
+          try {
+            const head = Buffer.alloc(4);
+            head.writeUInt32LE(packet.length);
+            appendFileSync(process.env.NC_SIGN_DUMP, Buffer.concat([head, Buffer.from(packet)]));
+          } catch {
+            /* 调试用，失败就算了 */
+          }
+        }
       }
       if (id === 76 && process.env.NC_DUMP_COMMANDS) {
         // AvailableCommands：服务端允许这个玩家执行的命令表。dump 下来看有没有能写方块实体的命令。
@@ -797,8 +807,9 @@ export class NeteaseTransport implements Transport {
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
-    const rid = await this.waitBlockRid(pos);
-    if (rid === null) return { ok: false, detail: 'no UpdateBlock for that position' };
+    // 方块"没有变化"时这个服不推 UpdateBlock（`setblock` 是幂等的），而 `ClickBlock` 的
+    // BlockRuntimeID 实测不被校验，所以等不到就用 0 继续——在第二遍导入里放弃才是错的。
+    const rid = (await this.waitBlockRid(pos)) ?? 0;
     if (process.env.NC_SIGN_ECHO === '1') {
       // 判别实验：点击之后把服务端发来的编辑态 NBT **原样**回发。
       // 若这个都没反应，说明 56 通道另有前提条件（不是内容问题）。
@@ -837,7 +848,10 @@ export class NeteaseTransport implements Transport {
       await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_TP_MS ?? 400)));
       this.selfPos = [stand[0] + 0.5, stand[1] + 1.5, stand[2] + 0.5];
     }
-    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 1.5, pos[2] + 0.5];
+    // 点击落点必须在**方块包围盒之内**。原来用的是 `pos+[0.5,1.5,0.5]`（方块顶面上方半格），
+    // 落在告示牌外面，服务端不当成"打开编辑"——编辑态 NBT 里 `LockedForEditingBy` 一直是 -1。
+    // 格心 `pos+[0.5,0.5,0.5]` 才是点在这块牌子上。
+    const clickAt: [number, number, number] = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5];
     // 先声明"我选中槽 0、手上是空的"，再点击。不发这个包时服务端对我们手持状态的认知是
     // 默认值，点击可能被判成"用物品碰方块"而不是"打开编辑"。
     if (this.runtimeEntityId) {
@@ -849,14 +863,17 @@ export class NeteaseTransport implements Transport {
     await this.link.flush();
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
     // v1.20.50 之后：点击必须再用 **两帧 PlayerAuthInput** 提交，否则服务端根本不认这次编辑。
-    // 实测必须发两帧才生效（发一帧服务端不认这次编辑）。位置用点击落点。
+    //
+    // 这两帧报的必须是**玩家自己**的位置（服务端认知的 `selfPos`），不是点击落点。之前报的是
+    // `pos+[0.5,1.5,0.5]`（告示牌格心），在服务端看来等于把玩家瞬移进方块里，交互随即作废：
+    // 编辑态能打开，但发回去的 56 一律被静默丢掉。点击落点只出现在 `ClickBlock` 包里。
     for (let i = 0; i < 2; i += 1) {
       await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_SUBMIT_MS ?? 350)));
       this.authTick += 1n;
       this.link.send(buildPlayerAuthInput({
         pitch: this.selfPitch,
         yaw: this.selfYaw,
-        position: clickAt,
+        position: this.selfPos,
         tick: this.authTick,
       }));
       await this.link.flush();

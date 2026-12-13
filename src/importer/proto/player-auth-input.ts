@@ -154,11 +154,9 @@ export function buildPlayerAuthInput(state: AuthInputState, idOverride?: number)
   w.f32le(state.yaw); // interact_yaw
   w.varint64(BigInt(state.tick));
   vec3(w, state.delta ?? [0, 0, 0]);
-  // 服务端在 `delta` 之后期望一个额外的保留字节（bool）。
+  // 服务端在 `delta` 之后期望一个额外的保留字节（bool），公开协议表里没有这一条。
   //
-  // 这一条来自 2026-12-13 的实测：按公开协议表（不含这个字节）构造的包会让服务端立刻
-  // Disconnect(180)，补上之后连接稳定。字段**顺序**是协议事实，本文件是照着事实自己写的
-  // 序列化实现，没有复制任何第三方代码。
+  // 2026-12-13 实测：不含这个字节时服务端一秒内 Disconnect(180)，补上后连接稳定。
   w.u8(state.reservedFlag ?? 0);
   // 四个可选分支由 input_data 的**位**控制，位为 0 时一个字节都不写
   // （不是「每个字段先写一个 present 标志」那种形式）。
