@@ -414,6 +414,13 @@ used packet id `0xaf`, which is a different packet entirely), and the consequenc
 - `tp <bot> <pos> facing <target>` had no effect;
 - block-entity edits were judged "player is not next to the block" and silently dropped.
 
+**Correction, measured 2026-12-13 (evening):** the skin missing from the player list had a second,
+independent cause — the `clientData` we signed carried `SkinResourcePatch: ""`, so the player had a
+texture but no geometry to draw it with. Sending `PlayerAuthInput` does not repair that. The default
+is now the standard `geometry.humanoid.custom` reference (an id, not an asset); a captured template
+still wins over it. So "the avatar does not load" is **not** a reliable sign that the bot has not
+finished joining, and it was never evidence about block-entity writes either way.
+
 The packet is 92 bytes with no input flags. Two details are not in the public protocol tables:
 
 1. **One extra reserved byte after `delta`.** The field order below `interactYaw` is

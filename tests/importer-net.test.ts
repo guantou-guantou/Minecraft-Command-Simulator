@@ -17,6 +17,7 @@ import {
   SessionCipher,
   b64url,
   deriveSessionKey,
+  buildClientDataJwt,
   generateIdentityKey,
   newSalt,
   readJwt,
@@ -151,6 +152,27 @@ test('crypto: offline chain is signed and readable', () => {
     const skin = readJwt(identity.clientData);
     assert.equal(skin?.payload.SkinImageHeight, 64);
   });
+});
+
+test('crypto: clientData names a skin geometry, so the avatar can be drawn', () => {
+  const key = generateIdentityKey();
+  // 只引用游戏自带的几何体 id：没有这一项时玩家只有贴图没有几何体映射，
+  // 玩家列表画不出头像，服务端也可能不认为这个玩家"进全了"。
+  const own = readJwt(buildClientDataJwt(key, { displayName: 'Importer', xuid: '', serverAddress: 'h:1' }));
+  const patch = String(own?.payload.SkinResourcePatch ?? '');
+  assert.ok(patch.length > 0, 'SkinResourcePatch is not empty');
+  assert.deepEqual(JSON.parse(Buffer.from(patch, 'base64').toString('utf8')), {
+    geometry: { default: 'geometry.humanoid.custom' },
+  });
+  assert.equal(own?.payload.SkinGeometryData, '', 'a standard skin sends no geometry file');
+  // 模板优先：抓到的真实 clientData 里那套几何体和尺寸不能被默认值盖掉。
+  const templated = readJwt(buildClientDataJwt(key, {
+    displayName: 'Importer', xuid: '', serverAddress: 'h:1',
+    template: { SkinResourcePatch: 'from-template', SkinImageHeight: 128, SkinId: 'Custom_1' },
+  }));
+  assert.equal(templated?.payload.SkinResourcePatch, 'from-template');
+  assert.equal(templated?.payload.SkinImageHeight, 128);
+  assert.equal(templated?.payload.SkinId, 'Custom_1');
 });
 
 /** An in-memory pair of RakNet payload channels; enough to run the real codecs and the cipher. */

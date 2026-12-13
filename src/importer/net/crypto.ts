@@ -235,6 +235,16 @@ export interface ClientDataOptions {
 }
 
 /** 64x64 solid RGBA skin, base64. Deterministic so tests can compare it. */
+/**
+ * The `SkinResourcePatch` every standard (non-persona) Bedrock skin carries: a base64 JSON object
+ * naming the geometry the client should render it with. `geometry.humanoid.custom` is the game's own
+ * built-in wide-arm model, so this references an id and ships no asset.
+ */
+export const HUMAN_SKIN_RESOURCE_PATCH = Buffer.from(
+  JSON.stringify({ geometry: { default: 'geometry.humanoid.custom' } }),
+  'utf8',
+).toString('base64');
+
 export const defaultSkinData = (): string => {
   const rgba = Buffer.alloc(64 * 64 * 4);
   for (let i = 0; i < rgba.length; i += 4) {
@@ -288,10 +298,13 @@ export function buildClientDataJwt(key: KeyPair, o: ClientDataOptions): string {
     SkinData: defaultSkinData(),
     SkinGeometryData: '',
     SkinGeometryDataEngineVersion: '',
+    // `SkinResourcePatch` 指向游戏自带的几何体。留空时这个玩家只有贴图、没有几何体映射，
+    // 玩家列表里就没有可画的头像——服务端也可能因此不把他当成"进全了"的玩家。
+    // 这里只是引用 `geometry.humanoid.custom` 这个名字，不附带任何资源包文件。
+    SkinResourcePatch: HUMAN_SKIN_RESOURCE_PATCH,
     SkinId: 'Standard_Custom',
     SkinImageHeight: 64,
     SkinImageWidth: 64,
-    SkinResourcePatch: '',
     ThirdPartyName: o.displayName,
     TrustedSkin: true,
     UIProfile: 0,
@@ -336,7 +349,7 @@ export function buildSkinJwt(key: KeyPair, name: string, skinBase64: string, wid
       ClientRandomId: Date.now(),
       ServerAddress: '',
       SkinGeometryData: '',
-      SkinResourcePatch: '',
+      SkinResourcePatch: HUMAN_SKIN_RESOURCE_PATCH,
       nbf: now - 60,
       exp: now + 24 * 3600,
     },
