@@ -82,6 +82,11 @@ export interface AuthInputState {
    * 漏掉会让后面所有字段左移一个字节，服务端读到的就是垃圾值。
    */
   reservedFlag?: number;
+  /**
+   * `delta` 之后那个保留字节是**网易特有的**。标准 Bedrock（BDS / 公开服）没有它，
+   * 发了会让后面所有字段整体错位。默认发（网易），原版传 `false`。
+   */
+  neteaseReserved?: boolean;
 }
 
 /**
@@ -157,7 +162,7 @@ export function buildPlayerAuthInput(state: AuthInputState, idOverride?: number)
   // 服务端在 `delta` 之后期望一个额外的保留字节（bool），公开协议表里没有这一条。
   //
   // 2026-12-13 实测：不含这个字节时服务端一秒内 Disconnect(180)，补上后连接稳定。
-  w.u8(state.reservedFlag ?? 0);
+  if (state.neteaseReserved !== false) w.u8(state.reservedFlag ?? 0);
   // 四个可选分支由 input_data 的**位**控制，位为 0 时一个字节都不写
   // （不是「每个字段先写一个 present 标志」那种形式）。
   vec2(w, state.analogueMove ?? [0, 0]);

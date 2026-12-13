@@ -10,6 +10,8 @@ import { buildClickBlock, buildSignNbt, parseUpdateBlock } from '../netease/bloc
 import { readNbt, writeNbt, type Nbt } from '../../nbt/nbt.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import type { SignResult, SignTask } from '../nbt/sign.ts';
+import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
+import { readRuntimeEntityId } from './netease.ts';
 import { BedrockLink, type LinkOptions, type RawChannel } from '../net/link.ts';
 import { LoginClient, PacketId, type LoginLayout } from '../net/login.ts';
 import { RaknetSession, type SessionState } from '../net/session.ts';
@@ -99,8 +101,20 @@ export class BedrockTransport implements Transport {
     });
     const result = await login.run();
     this.startGame = result.startGame;
-    this.state = 'connected';
     this.watchPackets();
+    // 原版服在收到 SetLocalPlayerAsInitialized 之前**不推区块**：没有区块就没有方块实体，
+    // 告示牌的 NBT 永远等不到。网易服由 NeteaseTransport 发这包，这里要自己发。
+    const runtimeId = readRuntimeEntityId(result.startGame);
+    if (runtimeId) {
+      const w = new Writer().u8(0x71).varint(Number(runtimeId));
+      link.send(w.end());
+      if (process.env.NC_DEBUG) process.stderr.write(`[init] SetLocalPlayerAsInitialized runtimeId=${runtimeId}\n`);
+    }
+    const spawn = readStartGameSpawn(result.startGame);
+    if (spawn) this.selfPos = spawn.position;
+    link.send(new Uint8Array([0x45, 0x08, 0x40])); // RequestChunkRadius(8)
+    this.state = 'connected';
+    await new Promise((r) => setTimeout(r, Number(process.env.NC_INIT_MS ?? 1200)));
     return { identity, encrypted: result.encrypted };
   }
 
@@ -110,6 +124,13 @@ export class BedrockTransport implements Transport {
   // 同样的 ClickBlock + BlockActorData(56)，能写说明序列没问题，写不进去说明问题在我们。
 
   private readonly blockRids = new Map<string, number>();
+  /** 服务端认为我们站在哪儿；`PlayerAuthInput` 必须报这个。 */
+  private selfPos: [number, number, number] = [0, 64, 0];
+  private selfPitch = 0;
+  private selfYaw = 0;
+  private authTick = 0n;
+  /** 进服时服务端会把附近方块实体的 NBT 推下来——原版服读告示牌只能靠这个（点击不会回 56）。 */
+  private readonly rawByPos = new Map<string, Uint8Array>();
   private signWait: { key: string; resolve: (raw?: Uint8Array) => void } | null = null;
 
   private watchPackets() {
@@ -120,6 +141,14 @@ export class BedrockTransport implements Transport {
           id = new Reader(packet).varint();
         } catch {
           continue;
+        }
+        if (id === 19) {
+          const mv = readMovePlayer(packet);
+          if (mv) {
+            this.selfPos = mv.position;
+            this.selfPitch = mv.pitch;
+            this.selfYaw = mv.yaw;
+          }
         }
         if (id === 21) {
           const u = parseUpdateBlock(packet);
@@ -134,6 +163,7 @@ export class BedrockTransport implements Transport {
             const z = r.zigzag();
             const raw = r.rest();
             readNbt(raw);
+            this.rawByPos.set([x, y, z].join(','), raw);
             if (this.signWait && [x, y, z].join(',') === this.signWait.key) {
               const resolve = this.signWait.resolve;
               this.signWait = null;
@@ -158,11 +188,42 @@ export class BedrockTransport implements Transport {
     return w.end();
   }
 
+  /** 等这个坐标的方块实体 NBT 被服务端推下来（重连后的区块同步），返回两面文字。 */
+  async readSign(pos: [number, number, number], timeoutMs = 8000): Promise<{ front: string; back: string } | null> {
+    const key = pos.join(',');
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const raw = this.rawByPos.get(key);
+      if (raw) {
+        const sign = this.signText(raw);
+        return { front: sign.front.text, back: sign.back.text };
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  }
+
+  /** 原版服的 `PlayerAuthInput`：没有网易那个保留字节。 */
+  private authInput() {
+    if (!this.link) return;
+    this.authTick += 1n;
+    this.link.send(buildPlayerAuthInput({
+      pitch: this.selfPitch,
+      yaw: this.selfYaw,
+      position: this.selfPos,
+      tick: this.authTick,
+      neteaseReserved: false,
+    }));
+  }
+
   /** 点一下方块：`ClickBlock` 打开编辑态，之后服务端才收这个方块的 NBT。 */
   async clickBlock(pos: [number, number, number], face = 0, botPos?: [number, number, number], rid?: number) {
     if (!this.link) return { ok: false, detail: 'not connected' };
     const runtimeId = rid ?? this.blockRids.get(pos.join(',')) ?? 0;
+    const frames = Number(process.env.NC_SIGN_AUTH_FRAMES ?? 2);
+    for (let i = 0; i < frames; i += 1) this.authInput();
     this.link.send(buildClickBlock(pos, runtimeId, botPos, face));
+    for (let i = 0; i < frames; i += 1) this.authInput();
     return { ok: true, detail: `rid=${runtimeId} face=${face}` };
   }
 

@@ -117,6 +117,7 @@ const main = async (): Promise<number> => {
       'dump-login': { type: 'string' },
       'import-file': { type: 'string' },
       'sign-mode': { type: 'string' },
+      'read-sign': { type: 'string' },
       'import-at': { type: 'string' },
       cmdblock: { type: 'string' },
       click: { type: 'string' },
@@ -253,7 +254,7 @@ const main = async (): Promise<number> => {
           }
           process.stderr.write(granted ? '[op] 已获得管理员权限\n' : '[op] 等待超时，仍未获得权限\n');
         }
-          if (!commands.length && !values.sign && !values.click) throw new Error('send needs at least one --command');
+          if (!commands.length && !values.sign && !values.click && !values['read-sign']) throw new Error('send needs at least one --command');
           if (commands.length) {
             const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
             for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\n`);
@@ -264,6 +265,7 @@ const main = async (): Promise<number> => {
             clickBlock?: (pos: [number, number, number], face?: number, botPos?: [number, number, number], rid?: number) => Promise<{ ok: boolean; detail: string }>;
             writeSign?: (pos: [number, number, number], front: string, back?: string, face?: number) => Promise<{ ok: boolean; detail: string }>;
             syncSign?: (task: { pos: [number, number, number]; front: string; back: string }, mode: 'write' | 'verify') => Promise<{ status: string; detail: string }>;
+            readSign?: (pos: [number, number, number], timeoutMs?: number) => Promise<{ front: string; back: string } | null>;
           };
           const parsePos = (v: unknown) => (String(v).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number]);
           if (values.click) {
@@ -272,6 +274,12 @@ const main = async (): Promise<number> => {
             process.stdout.write(`click ${res.ok ? 'ok' : 'fail'} ${res.detail}\n`);
             await new Promise((r) => setTimeout(r, Number(process.env.NC_CLICK_LINGER_MS ?? 2500)));
             if (!res.ok) bad.push('click');
+          }
+          if (values['read-sign']) {
+            const pos = parsePos(values['read-sign']);
+            const got = await ops.readSign!(pos, Number(process.env.NC_READ_SIGN_MS ?? 8000));
+            if (!got) throw new Error(`没有等到 ${pos.join(',')} 的方块实体数据`);
+            process.stdout.write(`read-sign ${pos.join(',')} front=${JSON.stringify(got.front)} back=${JSON.stringify(got.back)}\n`);
           }
           if (values.sign) {
             const pos = parsePos(values.sign);
