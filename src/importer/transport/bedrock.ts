@@ -5,6 +5,7 @@
  * `loginLayout`, `checksum`, ids) rather than constants, because the NetEase build's exact
  * shapes have to come from one real capture - see `docs/导入器-登录层.md`.
  */
+import { appendFileSync } from 'node:fs';
 import { Reader, Writer } from '../net/bytes.ts';
 import { buildClickBlock, buildSignNbt, parseUpdateBlock } from '../netease/block-entity.ts';
 import { readNbt, writeNbt, type Nbt } from '../../nbt/nbt.ts';
@@ -97,7 +98,16 @@ export class BedrockTransport implements Transport {
       // 有的服直接发 Login（不收 RequestNetworkSettings）；用 NC_SKIP_NET_SETTINGS=1 二分。
       skipNetworkSettings: process.env.NC_SKIP_NET_SETTINGS === '1',
       timeoutMs: 20000,
-      onPacket: this.o.trace ? (dir, id, packet) => this.o.trace!(dir, packet, `packet 0x${id.toString(16)}`) : undefined,
+      onPacket: (dir, id, packet) => {
+        if (dir === 'in' && id === 58 && process.env.NC_DUMP_CHUNKS) {
+          try {
+            appendFileSync(process.env.NC_DUMP_CHUNKS, Buffer.from(packet));
+          } catch {
+            /* 调试用 */
+          }
+        }
+        if (this.o.trace) this.o.trace(dir, packet, `packet 0x${id.toString(16)}`);
+      },
     });
     const result = await login.run();
     this.startGame = result.startGame;
@@ -141,6 +151,14 @@ export class BedrockTransport implements Transport {
           id = new Reader(packet).varint();
         } catch {
           continue;
+        }
+        if (id === 58 && process.env.NC_DUMP_CHUNKS) {
+          // 原版把方块实体塞在区块包里，文字是明文 UTF-8：整包落盘后直接搜字符串就能判定写没写进去。
+          try {
+            appendFileSync(process.env.NC_DUMP_CHUNKS, Buffer.from(packet));
+          } catch {
+            /* 调试用 */
+          }
         }
         if (id === 19) {
           const mv = readMovePlayer(packet);
