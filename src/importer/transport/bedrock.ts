@@ -7,8 +7,8 @@
  */
 import { appendFileSync } from 'node:fs';
 import { Reader, Writer } from '../net/bytes.ts';
-import { buildClickBlock, buildSignNbt, parseUpdateBlock } from '../netease/block-entity.ts';
-import { readNbt, writeNbt, type Nbt } from '../../nbt/nbt.ts';
+import { buildBlockEntityData, buildClickBlock, buildSignNbt, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import type { Nbt } from '../../nbt/nbt.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import type { SignResult, SignTask } from '../nbt/sign.ts';
 import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
@@ -178,14 +178,12 @@ export class BedrockTransport implements Transport {
           const u = parseUpdateBlock(packet);
           if (u) this.blockRids.set(u.position.join(','), u.runtimeId);
         } else if (id === 56) {
-          // 原版服的 BlockActorData 里是**小端 NBT**；网络 NBT 是网易那条线。
+          // 实测：BDS 1.21.94 的 56 里是**网络 NBT**（varint 长度），和网易一样。
+          // 早先按小端解析，抛错后被静默吞掉，才会一直"等不到方块实体"。
           try {
-            const r = new Reader(packet);
-            r.varint();
-            const x = r.zigzag();
-            const y = r.varint() | 0;
-            const z = r.zigzag();
-            const raw = r.rest();
+            const be = parseBlockActorData(packet);
+            const [x, y, z] = be.position;
+            const raw = be.raw;
             if (process.env.NC_DUMP_IDS) process.stderr.write(`[be] ${x},${y},${z} len=${raw.length}\n`);
             if (process.env.NC_DUMP_BE) {
               try {
@@ -194,12 +192,6 @@ export class BedrockTransport implements Transport {
                 const len = Buffer.alloc(4); len.writeUInt32LE(raw.length, 0);
                 appendFileSync(process.env.NC_DUMP_BE, Buffer.concat([head, len, Buffer.from(raw)]));
               } catch { /* 调试用 */ }
-            }
-            try {
-              readNbt(raw);
-            } catch (e) {
-              process.stderr.write(`[block] 小端解析失败 @${x},${y},${z}: ${(e as Error).message} head=${Buffer.from(raw.subarray(0, 16)).toString('hex')}\n`);
-              throw e;
             }
             this.rawByPos.set([x, y, z].join(','), raw);
             if (this.signWait && [x, y, z].join(',') === this.signWait.key) {
@@ -215,15 +207,10 @@ export class BedrockTransport implements Transport {
     });
   }
 
-  /** `BlockActorData(56)`，原版服要小端 NBT（网易是网络 NBT，走 block-entity.ts）。 */
+  /** `BlockActorData(56)`：两个场景都是网络 NBT（BDS 实测如此，网易也一样）。 */
   private blockActorData(pos: [number, number, number], nbt: Nbt): Uint8Array {
-    const w = new Writer();
-    w.varint(56);
-    w.zigzag(pos[0]);
-    w.varint(pos[1] >>> 0);
-    w.zigzag(pos[2]);
-    w.bytes(writeNbt(nbt));
-    return w.end();
+    // 网络 NBT（varint 长度）：BDS 自己发的 56 就是这个格式。
+    return buildBlockEntityData(pos, nbt);
   }
 
   /** 等这个坐标的方块实体 NBT 被服务端推下来（重连后的区块同步），返回两面文字。 */
@@ -305,27 +292,63 @@ export class BedrockTransport implements Transport {
     await new Promise((r) => setTimeout(r, Number(process.env.NC_SIGN_CLICK_MS ?? 500)));
     // 发两次（间隔 600ms）：56 是静默失败的常客
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
-      this.link.send(this.blockActorData(pos, buildSignNbt(pos, front, back)));
+      if (process.env.NC_SIGN_RESER === '1') {
+        // 判别试验：把服务端自己下发的这段 NBT 解析出来、只改文字、**用我们的序列化器**重新编码发回。
+        // 生效 → 序列化没错，问题在 buildSignNbt 的形状；不生效 → 序列化器本身有问题。
+        let raw = this.rawByPos.get(pos.join(','));
+        for (let i = 0; i < 50 && !raw; i += 1) {
+          await new Promise((r) => setTimeout(r, 100));
+          raw = this.rawByPos.get(pos.join(','));
+        }
+        if (!raw) return { ok: false, detail: '没有该坐标的 56 原文' };
+        const sides = signSides(raw);
+        this.setFaceText(sides.front, front);
+        this.setFaceText(sides.back, back);
+        this.link.send(buildBlockEntityData(pos, sides.value));
+        process.stderr.write('[sign] 重新编码回发（基于服务端原文）\n');
+        await new Promise((r) => setTimeout(r, 600));
+        return { ok: true, detail: `re-encode rid=${rid}` };
+      }
+      if (process.env.NC_SIGN_SPLICE === '1') {
+        let raw = this.rawByPos.get(pos.join(','));
+        for (let i = 0; i < 50 && !raw; i += 1) {
+          await new Promise((r) => setTimeout(r, 100));
+          raw = this.rawByPos.get(pos.join(','));
+        }
+        if (!raw) return { ok: false, detail: '没有该坐标的 56 原文' };
+        const enc = new TextEncoder();
+        const cur = this.signText(raw);
+        let out = raw;
+        for (const [from, to] of [[cur.front.text, front], [cur.back.text, back]] as [string, string][]) {
+          if (!from || from === to) continue;
+          if (enc.encode(from).length !== enc.encode(to).length) return { ok: false, detail: `等长替换失败：${from} → ${to}` };
+          out = replaceBytesEqualLength(out, enc.encode(from), enc.encode(to)).out;
+        }
+        const w = new Writer().varint(56).zigzag(pos[0]).varint(pos[1] >>> 0).zigzag(pos[2]).bytes(out);
+        this.link.send(w.end());
+      } else {
+        this.link.send(this.blockActorData(pos, buildSignNbt(pos, front, back)));
+      }
       await new Promise((r) => setTimeout(r, 600));
     }
     return { ok: true, detail: `rid=${rid} face=${face}` };
   }
 
-  /** 读一块告示牌的两面文字（原版服是小端 NBT）。 */
+  /** 读一块告示牌的两面文字（网络 NBT）。 */
   private signText(raw: Uint8Array) {
-    const { value } = readNbt(raw);
-    const face = (key: string): { text: string; node?: Nbt } => {
-      const node = value.t === 'compound' ? value.v[key] : undefined;
-      const text = node?.t === 'compound' ? node.v.Text : undefined;
-      return { text: text?.t === 'string' ? text.v : '', node };
+    const sides = signSides(raw);
+    const text = (face: Record<string, Nbt>) => (face.Text?.t === 'string' ? face.Text.v : '');
+    return {
+      value: sides.value,
+      front: { text: text(sides.front), face: sides.front },
+      back: { text: text(sides.back), face: sides.back },
     };
-    return { value, front: face('FrontText'), back: face('BackText') };
   }
 
-  private setFaceText(node: Nbt | undefined, text: string) {
-    if (!node || node.t !== 'compound') return;
-    node.v.Text = { t: 'string', v: text };
-    if (node.v.FilteredText?.t === 'string') node.v.FilteredText = { t: 'string', v: text };
+  private setFaceText(face: Record<string, Nbt> | undefined, text: string) {
+    if (!face) return;
+    face.Text = { t: 'string', v: text };
+    if (face.FilteredText?.t === 'string') face.FilteredText = { t: 'string', v: text };
   }
 
   async syncSign({ pos, front, back }: SignTask, mode: 'write' | 'verify'): Promise<SignResult> {
@@ -347,8 +370,8 @@ export class BedrockTransport implements Transport {
       if (mode === 'verify' || sent) {
         return result('mismatch', `回读正面=${JSON.stringify(sign.front.text)} 背面=${JSON.stringify(sign.back.text)}`);
       }
-      this.setFaceText(sign.front.node, front);
-      this.setFaceText(sign.back.node, back);
+      this.setFaceText(sign.front.face, front);
+      this.setFaceText(sign.back.face, back);
       this.link?.send(this.blockActorData(pos, sign.value));
       sent = true;
       await new Promise((r) => setTimeout(r, 800));
