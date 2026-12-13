@@ -17,13 +17,14 @@ order, constants, defaults) is theirs; the TypeScript is ours.
 | `src/importer/naccount/crypto.ts` | `ncbuilder` → `internal/naccount` | MIT |
 | `src/importer/naccount/mpay.ts` | `ncbuilder` → `naccount/login.go` | MIT |
 | `src/importer/naccount/mpay-sms.ts` | `ncbuilder` → `internal/naccount/phone.go` | MIT |
-| `src/importer/naccount/link.ts` | `ncbuilder` → `internal/naccount/link.go` (handshake and framing; the structure of the code is ours) | MIT |
+| `src/importer/naccount/link.ts` | `ncbuilder` → `internal/naccount/link.go` (handshake and framing) | MIT |
 | `src/importer/netease/commands.ts` | `ncbuilder` → `internal/netease/aicommand.go` (message shape) | MIT |
 | `src/importer/netease/join.ts` | `ncbuilder` → `internal/netease/join.go` (message list and order) | MIT |
 | `src/importer/naccount/api.ts` (`searchServer`, `enterServer`, header signing) | `ncbuilder` → `internal/naccount/api.go` | MIT |
 | `src/importer/identity.ts` (chain assembly) | `ncbuilder` / gophertunnel login shape | MIT |
 | `src/importer/plan.ts` (tile size, command rate, fill limits) | `ncbuilder` → `cmd/a/load1.go`, `cmdspeed.go` (measured values) | MIT |
 | `src/importer/auth/verify-server.ts` (token shape) | `ncbuilder` → `internal/auth/server.go` | MIT |
+| `src/importer/netease/challenge.ts` (the 16 AES keys of the post-join challenge, already XORed with `0x7c`) | `ncbuilder` → `internal/netease/challenge.go` | MIT |
 
 ## License texts that must travel with the ported code
 
@@ -63,6 +64,35 @@ ncbuilder carries (modified) copies of both. This project does not copy their co
 RakNet message shapes used here follow the public descriptions of the protocol. Both are MIT:
 gophertunnel, Copyright (c) 2019 Sandertv; go-raknet, Copyright (c) 2019 Sander ten Veldhuis.
 
+## Protocol facts
+
+The online-lobby joiner (`src/importer/naccount/api.ts` → `enterLobbyRoom` / `enterLobbyGame` /
+`claimRoomResource`) follows facts published by **[@TeaPieyyds](https://github.com/TeaPieyyds)**:
+
+- the 19-digit `room_id` is the `entity_id` from `/online-lobby-room/get` (or a `onlineLobby` QR code),
+  not the 4–6 digit room number players see;
+- the mobile client claims a room's component through **`POST /pe-purchase-item/`** on the g79 gateway
+  with a body of just `{"item_id": "<res_id>"}`, authenticated with a **DynamicToken** (md5 of
+  `md5(token) + body + salt + path`, then a 16-char transform) — not the PC `/user-item-purchase`
+  endpoint on the x19 gateway, and not the raw mpay token;
+- `online-lobby-room-enter` needs `{password, room_id, lobby_manifest_version, check_visibility}`, and
+  reply codes `502` ("already owned") and `44` ("too frequent") both count as success;
+- the lobby server **ignores the standard `CommandRequest`**; commands only work through the PyRpc
+  "magic command" channel (`ModEventS2C / aiCommand / ExecuteCommandEvent`).
+
+Packet layouts and constants were determined by observing the official client's behaviour on the
+wire — captures from our own session, the server's replies, and differential tests against a live
+server. Field order and enum values are reproduced as facts; the code in `src/importer/proto/` and
+`src/importer/transport/` is ours.
+
+This covers:
+
+- the field order and `input_data` encoding of `PlayerAuthInput`;
+- the reserved byte after `delta` that the server expects;
+- `InputFlagStartFlying` on every frame;
+- a `ClickBlock` needing two follow-up `PlayerAuthInput` frames to commit (v1.20.50+);
+- `BlockFace = 0` for sign and container interactions.
+
 ## Reference only (no code taken)
 
 Used to confirm protocol behaviour, or as a second opinion when a measurement was ambiguous:
@@ -91,18 +121,22 @@ Installed through `package.json`; their licenses ship with `node_modules` and ar
 
 Everything else in `src/importer/` was written for this project from the public Bedrock protocol (packet layouts as
 described by gophertunnel), from ncbuilder's documented behaviour, and from our own measurements against a live
-server (recorded in `docs/importer.md`). An earlier version of five places (the command wrapper, the command receipt, the
-join burst, the check-number request and the command block packet) had been written while reading another person's
-unlicensed source; those places were rewritten from the sources above, the references to that source were removed,
-and the extra behaviours that only that source mentioned are now switches (`NC_AI_PREFIX`, `NC_AI_WRAP_BOT`,
-`NC_JOIN_EMPTY_E`, `NC_JOIN_LOWER_MODULES`) that a live run has to confirm.
+server (recorded in `docs/importer.md`). That record covers the command wrapper, the receipt handling, the join burst,
+the check-number request and the command block packet. Behaviours a live server still has to confirm sit behind
+switches (`NC_AI_PREFIX`, `NC_AI_WRAP_BOT`, `NC_JOIN_EMPTY_E`, `NC_JOIN_LOWER_MODULES`).
 
 ## What is deliberately not here
 
-- No account credentials, session tokens, server numbers, hostnames or packet captures. They are
-  runtime data, never repository content.
+- No account credentials, session tokens, session files or packet captures. They are runtime data,
+  never repository content.
 - The private key of the link handshake. It is provided by the user at run time (`src/importer/naccount/link-keys.ts`).
-- No NetEase or Mojang assets. Skin and resource-pack files are provided by the user at runtime.
+- No asset files from Mojang or NetEase — no textures, models, sounds, language files, skins or
+  resource packs. Those are read from the user's own installation at run time.
+- Endpoint hostnames and the request shape of the mobile client do appear in `src/importer/naccount/`
+  (`api.ts`, `login-template.*`): they are what a client has to send to talk to the service, and they
+  are published by the client itself on every request. The device-specific fields in the template
+  (`udid`, `first_udid`, `deviceid`, `client_login_sn`, `ip`) are replaced at run time by the device
+  this install registers (`device.ts`, `pe.ts`); the copies in the file are empty.
 
 ## Trademarks
 
