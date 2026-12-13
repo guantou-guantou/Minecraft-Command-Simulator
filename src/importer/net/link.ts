@@ -73,6 +73,8 @@ export class BedrockLink implements Link {
   }
 
   private receive(payload: Uint8Array) {
+    // 1~2 字节的负载不可能是合法批次（原版服偶尔会把控制包当数据递上来），直接跳过。
+    if (payload.length < 2) return;
     let plain = payload;
     if (this.cipher) {
       try {

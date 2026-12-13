@@ -187,7 +187,13 @@ export const newSalt = (): Buffer => randomBytes(16);
  * `identity` is the offline form: every link is signed by the same local key and the
  * first link carries the local public key, which offline servers accept.
  */
-export function buildOfflineChain(key: KeyPair, identity: { name: string; uuid: string; xuid?: string }): string[] {
+/**
+ * 自签链，两种形状：
+ * - `flat`（**原版服**用）：`[<自签 JWT>]`，JWT 的 payload 直接带 `extraData` / `identityPublicKey`；
+ * - 默认（网易用）：外层 JWT 的 payload 里再嵌一层 `chain: [<自签 JWT>]`。
+ * 两种服务端认的形状不一样，混用会得到"发完 Login 服务端一声不响"。
+ */
+export function buildOfflineChain(key: KeyPair, identity: { name: string; uuid: string; xuid?: string }, flat = false): string[] {
   const identityPublicKey = b64spki(key.publicDer);
   const base = {
     identityPublicKey,
@@ -195,7 +201,9 @@ export function buildOfflineChain(key: KeyPair, identity: { name: string; uuid: 
     extraData: {
       displayName: identity.name,
       identity: identity.uuid,
-      XUID: identity.xuid ?? '',
+      // 离线服拿 XUID 当玩家身份：全空会让第二个连接被判成同一个玩家
+      // （BDS 回 `disconnectionScreen.serverIdConflict`）。每次运行给一个唯一值。
+      XUID: identity.xuid ?? `2${Array.from(randomBytes(7), (b) => (b % 10).toString()).join('')}`,
       titleId: '896928775',
     },
   };
@@ -205,6 +213,7 @@ export function buildOfflineChain(key: KeyPair, identity: { name: string; uuid: 
     { ...base, nbf: now - 60, exp: now + 24 * 3600, iat: now, certificateAuthority: true, randomNonce: b64url(randomBytes(8)) },
     key.privateKey,
   );
+  if (flat) return [jwt];
   const chain = signJwt(
     { alg: 'ES384', x5u: identityPublicKey },
     { chain: [jwt], nbf: now - 60, exp: now + 24 * 3600 },

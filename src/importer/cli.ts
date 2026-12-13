@@ -200,7 +200,7 @@ const main = async (): Promise<number> => {
       const netease = values.transport === 'netease';
       const auth = netease
         ? makeNeteaseAuth(values.uid, values.name, values['server-id'], values.session, values.xuid, values.address, values['allow-expired-session'], values.key ? loadKey(values.key) : undefined, values['skin-template'] ? loadClientDataTemplate(values['skin-template'], values['keep-device-id']) : undefined)
-        : makeAuth(values.auth!, values.session, values.name);
+        : makeAuth(values.auth!, values.session, values.name, values['skin-template']);
       const trace = values.trace ? openTrace(values.trace) : undefined;
       const transport = netease
         ? new NeteaseTransport({
@@ -915,8 +915,14 @@ const makeNeteaseAuth = (
   return new LocalChainAuth({ uid, displayName: name ?? 'Importer', serverId, xuid, serverAddress: address });
 };
 
-const makeAuth = (kind: string, session: string | undefined, name: string | undefined): AuthProvider => {
-  if (kind === 'none' || kind === 'offline') return new OfflineAuth({ name: name ?? 'Importer' });
+const makeAuth = (kind: string, session: string | undefined, name: string | undefined, template?: string): AuthProvider => {
+  if (kind === 'none' || kind === 'offline') {
+    // 原版服会校验皮肤，占位皮肤会被 invalidSkin 顶回来；给了模板就用模板里的皮肤字段。
+    return new OfflineAuth({
+      name: name ?? 'Importer',
+      ...(template ? { template: loadClientDataTemplate(template, false) } : {}),
+    });
+  }
   if (kind === 'netease') {
     if (!session) {
       throw new AuthError('netease auth needs --session FILE (or edit src/importer/cli.ts to use the oracle)', [
