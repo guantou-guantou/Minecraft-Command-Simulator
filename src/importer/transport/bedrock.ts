@@ -7,7 +7,7 @@
  */
 import { appendFileSync } from 'node:fs';
 import { Reader, Writer } from '../net/bytes.ts';
-import { buildBlockEntityData, buildClickBlock, buildSignClick, buildSignNbt, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildClickBlock, buildSignClick, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import type { SignResult, SignTask } from '../nbt/sign.ts';
@@ -424,7 +424,8 @@ export class BedrockTransport implements Transport {
         const w = new Writer().varint(56).zigzag(pos[0]).varint(pos[1] >>> 0).zigzag(pos[2]).bytes(out);
         this.link.send(w.end());
       } else {
-        this.link.send(this.blockActorData(pos, buildSignNbt(pos, front, back)));
+        const nbt = process.env.NC_SIGN_NBT === 'minimal' ? buildSignNbtMinimal(pos, front, back) : buildSignNbt(pos, front, back);
+        this.link.send(this.blockActorData(pos, nbt));
       }
       await new Promise((r) => setTimeout(r, 600));
     }
