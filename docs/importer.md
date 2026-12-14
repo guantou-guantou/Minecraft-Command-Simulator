@@ -14,7 +14,7 @@ contain real addresses); this file is the version that goes into the repository.
 ## What the importer is
 
 The importer logs into a NetEase Minecraft **rental server** with a normal account, joins it as
-a bot, and rebuilds a structure (BDX / mcstructure / mcworld / schematic) inside the world through
+a bot, and rebuilds a structure (BDX or mcstructure; `.mcworld` and `.schematic` are NOT implemented, `load.ts` says so) inside the world through
 the server's AI command channel. Command-block *contents* go out as a separate packet
 (`CommandBlockUpdate`), because a command cannot carry them.
 
@@ -68,7 +68,11 @@ Events (`src/importer/gui.ts`, mirrored in `src/ui/desktop.ts` as `ImporterEvent
 | `error` | `{ kind: risk \| auth \| network \| plan \| internal, message }` |
 | `exit` | child exit code |
 
-IPC channels: `importer:status`, `importer:save-credentials`, `importer:clear-credentials`,
+**Terminal.** The panel has one area, "terminal and log": every `log` event of the child (stages, warnings, stderr) goes there too, so there is no separate log box; the input line is enabled only while the child is connected in terminal mode. The terminal: `importer:start` with `terminal: true` makes the child keep the connection (`GuiConfig.terminal`, `runGui`). Without `file`/`at` it only logs in, joins and waits; **with** them it imports on the same connection and then stays connected until `importer:cancel` (the panel's "open the terminal together with an import" box, on by default). The child reads its config from the first stdin line (`guiMain`; a stream that ends without a newline still works) and every later line is one command; the main process keeps stdin open only in terminal mode and `importer:terminal-send` writes a line. Each line goes through `transport.sendBatch` one at a time (leading `/` stripped; it shares the pacer with the import, and a `tp` typed mid-import can move the bot away from the area being built) and comes back as a `terminal` event `{ command, outcome, ms, message?, output? }`.
+
+Reading what the server says back (chat, system messages, CommandOutput, extra receipt fields) was tried and **taken out again** because it did not work on the live server. `src/importer/netease/server-text.ts` and its test still exist but nothing calls them; the terminal shows only the receipt (success or failure).
+
+IPC channels: `importer:terminal-send`, `importer:status`, `importer:save-credentials`, `importer:clear-credentials`,
 `importer:login`, `importer:forget-session`, `importer:pick-file`, `importer:start`,
 `importer:cancel`, plus the `importer:event` stream.
 
@@ -309,12 +313,16 @@ The per-batch linger was the reason a big structure took minutes: with 64 comman
 `{ lingerMs }` and only the one-shot CLI paths pass it; between batches the next batch is already
 queued, so waiting there bought nothing.
 
+**No wait after a batch.** `NeteaseTransport.sendBatch` waits `options.lingerMs` (default 0) after a batch; it once ignored the option and always slept `NC_LINGER_MS` (1200 ms), which cost 1.2 s per batch again (`tests/importer-netease-transport.test.ts` locks it). Only the one-shot CLI paths pass `lingerMs`.
+
+**Tile size.** `fill` boxes are cut at 16-block x/z edges (`DEFAULT_TILE`, one game chunk; `NC_TILE` overrides, 48 also works) and the boxes are ordered tile by tile (z tile, x tile, then y, z, x). The old 64 tile and the old y-first order made one batch span the whole structure width, so its centre was far from most of its commands and the far fills landed in unloaded chunks and were lost. A batch now stays within a tile or two of its `batchCenter`.
+
 **Tile teleports.** The server only loads chunks around the player, so a structure wider than the
 view distance cannot be `fill`-ed from one spot — the far batches come back `executeResult=false`
 (measured: a whole large file rejected). `plan.ts` now records `batchCenters` (parsed from the
 `fill` / `setblock` coordinates it generated), and `runPlan` moves the bot to a batch's centre when
 it is farther than `NC_TP_RADIUS` (default 48) from where it stands, then waits
-`NC_TP_BATCH_SETTLE_MS` (default 400). The command-block phase reuses the same `standing` position,
+`NC_TP_BATCH_SETTLE_MS` (default 1000; it was 400 plus the 1200 ms linger that every batch used to wait, so a fresh chunk got about 1.6 s to load; 400 lost blocks, 1000 is the compromise and is untested on a live server). The command-block phase reuses the same `standing` position,
 so it does not walk back to the original spot.
 
 **Command blocks are distance-sensitive.** The server silently drops `CommandBlockUpdate` writes for
@@ -351,7 +359,7 @@ Permission: `NC_PERM_POLL_MS`, `NC_PERM_TIMEOUT_MS`.
 Live-server switches (behaviours a live run has to confirm): `NC_AI_PREFIX=0`, `NC_AI_WRAP_BOT=0`, `NC_JOIN_EMPTY_E=0`, `NC_JOIN_LOWER_MODULES=1`.
 Resume: `NC_RESUME_TRIES`, `NC_RESUME_GAP_MS`, `NC_BATCH_TIMEOUT_MS`.
 
-Tiles: `NC_TP_RADIUS`, `NC_TP_BATCH_SETTLE_MS`, `NC_CMDBLOCK_REACH`, `NC_CMDBLOCK_CHUNK`,
+Tiles: `NC_TILE`, `NC_TP_RADIUS`, `NC_TP_BATCH_SETTLE_MS`, `NC_CMDBLOCK_REACH`, `NC_CMDBLOCK_CHUNK`,
 `NC_CMDBLOCK_GAP_MS`, `NC_CMDBLOCK_MOVE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`.
 
 Timing: `NC_TP_SETTLE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`, `NC_CMD_GAP_MS`,
@@ -456,6 +464,38 @@ the import site — that mistake cost an hour on 2026-12-13.
 Also: `setblock` needs the full block id. `standing_sign` is rejected by the server; the working form
 is `minecraft:standing_sign`.
 
+## Keeping the login alive
+
+The chain is `mpay login → uni_sauth → pe-authentication`, and only the last hop's token (`uid` +
+`token`) used to be kept. That token lives for tens of minutes, so every expiry meant another SMS
+code even though the mpay session underneath (`sdkuid` + `mpayToken`) outlives it by hours.
+
+Both are now stored — in the CLI cache and, encrypted, in the app's own session file — and an
+expired token is renewed by replaying `uni_sauth` and `pe-authentication` with them, without the
+phone. Only a dead mpay session falls back to asking for a code. One caveat: the code that writes
+the cache must keep these fields when it refreshes the token, or the next expiry loses the seed.
+
+## Research tooling: reading the official client
+
+Not shipped, and not needed at runtime — but the conclusions above came from it, so the method is
+recorded. The client runs as an x64 process under Windows-on-ARM emulation.
+
+- **A debugger is not an option.** Attaching one terminates the game.
+- **Wireshark sees only ciphertext.** It is still useful: a capture of "standing still" diffed
+  against "write a sign" gives packet *counts* (two packets when the editor opens, one when it
+  saves). Sizes are not comparable between servers that compress per packet and continuously.
+- **API Monitor** injects successfully but the game protocol does not use `bcrypt`, so only TLS
+  traffic appears.
+- **Frida** works: `frida-inject-<ver>-windows-arm64.exe -n <game>.exe -s script.js`.
+  - `WS2_32.dll` exports can be hooked (note the upper-case module name — a lower-case lookup finds
+    nothing), which gives every datagram's length and its first bytes: ciphertext.
+  - OpenSSL (`libcrypto-1_1-x64.dll`) is loaded, but hooks on `EVP_EncryptUpdate`,
+    `AES_cfb128_encrypt` and `AES_encrypt` never fire: the protocol's AES is the game's own.
+  - **Memory scanning works for anything that persists** — the sign's block entity, the
+    `PlayerAuthInput` ring — and is how the packets above were read. The assembled packet buffer
+    itself lives for a few milliseconds, which a 10 ms scan cannot reliably catch; scanning for the
+    login JWT finds the identity strings, not the envelope.
+
 ## Facts measured against a standard (non-NetEase) server
 
 The offline transport targets any Bedrock server; running it against a dedicated server on
@@ -485,30 +525,31 @@ The offline transport targets any Bedrock server; running it against a dedicated
 
 ## Still open
 
-1. **Block-entity NBT (signs).** Reading works wherever it was tried; **writing has never been
-   seen to work.** The 2026-12-13 late session narrowed it down hard:
+1. **Block-entity NBT (signs).** Reading works; **writing has never been observed to work**, and
+   the reason is no longer the packet. A memory scan injected into the running client caught the
+   save packet in the clear, which settled the remaining questions about its contents:
 
-   - a sign written by hand in the game reads back correctly, so the read path and the network NBT
-     parser are sound;
-   - the official client's own copy of a block entity carries `FrontText`/`BackText`, each with
-     `FilteredText`, `HideGlowOutline`, `IgnoreLighting`, `PersistFormatting`, `SignTextColor`,
-     `Text` and `TextOwner` (an 8-hex id), plus root `IsWaxed`, `LockedForEditingBy`, `id: "Sign"`,
-     `isMovable`, `x`/`y`/`z` — the same field set this importer builds, with varint lengths and
-     zigzag integers;
-   - the client sends `LockedForEditingBy` = **its own runtime entity id** while editing, and the
-     server rewrites it to `-1` on store; `-1` on the wire means "nobody is editing";
-   - replaying the server's *own* `BlockActorData` with only the text bytes changed is still
-     dropped, so content, encoding and timing are not the cause;
-   - clicking a sign does **not** make a server answer with `OpenSignEditor(51)`; a real client
-     opens its editor locally and only sends the text packet;
-   - capture diffing gives the client's shape: **two packets** when the editor opens, **one** when
-     it saves. Packet counts survive encryption; byte sizes do not, because one server compresses
-     continuously and the other per packet.
+   - the client's `BlockActorData` is **349 bytes**, field order `BackText`, `FrontText`, `IsWaxed`,
+     `LockedForEditingBy`, `id`, `isMovable`, `x`, `y`, `z`;
+   - `LockedForEditingBy` is **-1** on the wire — the entity id that appears in the editor's own
+     state never leaves the client;
+   - `TextOwner` carries the player's **8-hex id**, not an empty string;
+   - an importer packet built with those values is **byte for byte identical** to the client's;
+   - the click is an `InventoryTransaction` `UseItem`/`click_block` carrying the held item, a click
+     position inside the block, and the sign's block runtime id.
 
-   What is missing is therefore a packet or field the client sends that has never been observed.
-   Encrypted captures, two full memory dumps (one taken within a second of saving) and a debugger
-   all failed to expose it: send buffers live for milliseconds, and the client's anti-debug
-   terminates the process under a debugger. `NC_SIGN_DUMP=<file>` records every inbound 56.
+   With all of that in place — hand-placed sign, correct position and facing, 20 Hz reporting, no
+   impostor `setblock` — the read path returns the real text and the write is still discarded. The
+   earlier "the server refuses our bytes" conclusion came from tests that were themselves broken
+   (see the fixes below), so treat this one as the measured result: the difference is in how a
+   client joins, not in what it sends afterwards.
+
+   Three bugs found on the way are worth remembering, because each of them made the earlier tests
+   meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
+   empty" was the importer reading its own sign), the click transaction reported the block's centre
+   as the player position, and `ClientCacheStatus` was sent with a one-byte id (`81`) where the
+   packet id is a two-byte varint (`81 01`), which the server parses as a `Login` with a garbage
+   body and answers by dropping the session.
 
 2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 3. A performance baseline on a large structure, recorded next to the plan numbers.
