@@ -6,6 +6,6 @@ export const scoreboardPlugin: Plugin = {
   name: 'Scoreboard',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Scoreboard', render: (ctx) => <ScoreboardPanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Scoreboard', category: 'world', render: (ctx) => <ScoreboardPanel ctx={ctx} /> });
   },
 };

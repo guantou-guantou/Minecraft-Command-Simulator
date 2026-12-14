@@ -6,6 +6,6 @@ export const structuresPlugin: Plugin = {
   name: 'Structures',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Structures', render: (ctx) => <StructuresPanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Structures', category: 'deliver', render: (ctx) => <StructuresPanel ctx={ctx} /> });
   },
 };

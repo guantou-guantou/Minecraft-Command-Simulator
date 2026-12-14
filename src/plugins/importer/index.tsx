@@ -6,6 +6,6 @@ export const importerPlugin: Plugin = {
   name: 'Importer',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Import', render: (ctx) => <ImporterPanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Import', category: 'deliver', keepAlive: true, render: (ctx) => <ImporterPanel ctx={ctx} /> });
   },
 };

@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState } from 'react';
 import type { SimState } from './useSimulation.ts';
 import type { SimEvent } from '../../engine/types.ts';
 import { gameText } from '../gameText.ts';
@@ -21,11 +21,9 @@ function McText({ text }: { text: string }) {
 interface Props {
   s: SimState;
   jump: (line: number) => void;
-  termRef: RefObject<HTMLDivElement | null>;
-  height: number;
 }
 
-export function ConsolePane({ s, jump, termRef, height }: Props) {
+export function ConsolePane({ s, jump }: Props) {
   const t = useT();
   const [lang] = useLang();
   const { sim, refresh } = s;
@@ -50,8 +48,7 @@ export function ConsolePane({ s, jump, termRef, height }: Props) {
   };
 
   return (
-    <div className="terminal" ref={termRef} style={{ height, maxHeight: '60%' }}>
-      <h3 style={{ margin: 0, padding: '4px 8px', fontSize: 12, background: '#252526', color: '#aaa' }}>{t('term.title')}</h3>
+    <>
       <div className="scroll" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>
         {chats.map((c, i) =>
           c.type === 'screen' ? (
@@ -88,6 +85,6 @@ export function ConsolePane({ s, jump, termRef, height }: Props) {
         />
         <button onClick={submitTerm}>{t('term.send')}</button>
       </div>
-    </div>
+    </>
   );
 }

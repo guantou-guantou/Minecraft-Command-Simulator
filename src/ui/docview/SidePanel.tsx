@@ -1,0 +1,88 @@
+import { useRef, useState, type ReactNode } from 'react';
+import type { PanelSpec, PluginContext, PluginHost } from '../../plugins/host.ts';
+import type { Program } from '../../language/types.ts';
+import type { Simulation } from '../../engine/simulation.ts';
+import { useT } from '../I18n.tsx';
+import type { Selection } from '../Inspector.tsx';
+import type { Cat } from './ActivityBar.tsx';
+import { Outline } from './Outline.tsx';
+import { PANEL_KEYS } from './panelNames.ts';
+import { BlockTable, EntityTable, ScoreTable, WorldStatus } from './WorldTables.tsx';
+import { ExportFiles } from './ExportFiles.tsx';
+import type { SimState } from './useSimulation.ts';
+import type { FileActions } from '../DocView.tsx';
+
+interface Tab {
+  id: string;
+  label: string;
+  render: () => ReactNode;
+  keepAlive?: boolean;
+}
+
+interface Props {
+  cat: Cat;
+  hidden: boolean;
+  width: number;
+  host: PluginHost;
+  s: SimState;
+  program: Program;
+  sim: Simulation;
+  sel: Selection;
+  setSel: (s: Selection) => void;
+  ctx: PluginContext;
+  files: FileActions;
+  jump: (line: number) => void;
+  ai: ReactNode;
+  panelRef: React.RefObject<HTMLDivElement | null>;
+}
+
+export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setSel, ctx, files, jump, ai, panelRef }: Props) {
+  const t = useT();
+  const [subs, setSubs] = useState<Record<string, string>>({});
+  const visited = useRef(new Set<string>());
+  const panel = (id: string): PanelSpec | undefined => host.panels.find((p) => p.id === id);
+  const panelTab = (p: PanelSpec): Tab => ({ id: p.id, label: PANEL_KEYS[p.title] ? t(PANEL_KEYS[p.title]) : p.title, render: () => p.render(ctx), keepAlive: p.keepAlive });
+  const named = (id: string): Tab[] => {
+    const p = panel(id);
+    return p ? [panelTab(p)] : [];
+  };
+
+  const tabsOf: Record<Exclude<Cat, 'script' | 'ai'>, Tab[]> = {
+    world: [
+      ...named('chains:panel'),
+      { id: 'entities', label: t('world.tabEntities'), render: () => <EntityTable sim={sim} sel={sel} setSel={setSel} /> },
+      { id: 'blocks', label: t('world.tabBlocks'), render: () => <BlockTable sim={sim} sel={sel} setSel={setSel} /> },
+      { id: 'scores', label: t('world.tabScores'), render: () => (<><ScoreTable sim={sim} />{panel('scoreboard:panel')?.render(ctx)}</>) },
+    ],
+    tools: host.panels.filter((p) => p.category === 'tools').map(panelTab),
+    deliver: [
+      { id: 'export', label: t('deliver.export'), render: () => (<><ExportFiles s={s} files={files} />{panel('structures:panel')?.render(ctx)}</>) },
+      ...named('importer:panel').map((tab) => ({ ...tab, label: t('deliver.import') })),
+    ],
+  };
+
+  const tabs = cat === 'script' || cat === 'ai' ? [] : tabsOf[cat];
+  const current = tabs.find((x) => x.id === subs[cat]) ?? tabs[0];
+  if (!hidden && current?.keepAlive) visited.current.add(current.id);
+  const keep = Object.values(tabsOf).flat().filter((x) => x.keepAlive && visited.current.has(x.id));
+  const shownKeep = !hidden && current?.keepAlive ? current.id : null;
+
+  return (
+    <div className="sidepanel" ref={panelRef} style={{ width, display: hidden ? 'none' : 'flex' }}>
+      {tabs.length > 0 && (
+        <div className="sidetabs" role="tablist">
+          {tabs.map((x) => (
+            <button key={x.id} role="tab" aria-selected={x.id === current?.id} className={`ptab${x.id === current?.id ? ' on' : ''}`} onClick={() => setSubs({ ...subs, [cat]: x.id })}>{x.label}</button>
+          ))}
+        </div>
+      )}
+      <div className="sidebody">
+        {cat === 'world' && <WorldStatus sim={sim} />}
+        {cat === 'script' && <Outline program={program} jump={jump} />}
+        {cat === 'ai' && ai}
+        {cat !== 'script' && cat !== 'ai' && current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
+        {keep.map((x) => <div key={x.id} style={{ display: x.id === shownKeep && (cat === 'tools' || cat === 'world' || cat === 'deliver') ? 'block' : 'none' }}>{x.render()}</div>)}
+      </div>
+    </div>
+  );
+}

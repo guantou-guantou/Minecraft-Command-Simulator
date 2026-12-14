@@ -7,7 +7,6 @@ body { margin: 0; background: #1e1e1e; color: #ddd; }
 button, select, input { background: #3a3a3a; color: #eee; border: 1px solid #555; border-radius: 3px; padding: 3px 8px; font: inherit; }
 button:hover:not(:disabled) { background: #4a4a4a; cursor: pointer; }
 button:disabled { opacity: .4; }
-.main { flex: 1 1 0; display: grid; min-height: 0; min-width: 0; overflow: hidden; }
 .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 .pane h3 { margin: 0; padding: 4px 8px; font-size: 12px; background: #252526; color: #aaa; text-transform: uppercase; letter-spacing: .5px; }
 .scroll { overflow: auto; flex: 1; min-height: 0; }
@@ -40,7 +39,6 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
 th, td { text-align: left; padding: 2px 8px; border-bottom: 1px solid #262626; }
 th { color: #999; font-weight: normal; position: sticky; top: 0; background: #252526; }
 .tag { background: #264f78; border-radius: 8px; padding: 0 6px; margin-right: 3px; }
-.terminal { display: flex; flex-direction: column; flex: none; min-height: 0; }
 .termin { display: flex; gap: 6px; padding: 4px 8px; background: #252526; }
 .termin input[type=text] { flex: 1; font-family: Consolas, monospace; }
 .chat { font-family: Consolas, "Courier New", monospace; padding: 1px 8px; cursor: pointer; }
@@ -59,10 +57,6 @@ tbody tr { cursor: pointer; }
 .cname { position: absolute; left: 2px; top: 2px; font-size: 9px; line-height: 10px; word-break: break-all; }
 .ccount { position: absolute; right: 2px; bottom: 0; font-size: 11px; font-weight: bold; }
 button.on { background: #264f78; }
-.drawer { flex: none; background: #1f1f1f; display: flex; flex-direction: column; min-width: 0; }
-.drawer h3 { display: flex; justify-content: space-between; align-items: center; }
-.drawer .close { padding: 0 6px; }
-.drawerbody { overflow: auto; scrollbar-gutter: stable; padding: 8px; flex: 1; }
 .nx .nxrow { display: flex; gap: 4px; align-items: center; margin: 3px 0; flex-wrap: wrap; }
 .nx .nxlabel { width: 120px; color: #aaa; }
 .nx .nxhead { margin-top: 10px; color: #aaa; font-size: 12px; }
@@ -79,7 +73,6 @@ canvas.pcanvas { border: 1px solid #333; cursor: grab; touch-action: none; displ
 .toolbar .doc { margin-left: 4px; color: #aaa; }
 
 .docview { flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
-.mainrow { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
 .splitter { flex: none; background: #111; z-index: 2; touch-action: none; }
 .splitter.col { width: 6px; cursor: col-resize; }
 .splitter.row { height: 6px; cursor: row-resize; }
@@ -187,3 +180,46 @@ tr { vertical-align: top; }
 .pftable tbody tr:hover { background: #2a2d2e; }
 .pfcmd { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, monospace; }
 .pfbar { display: inline-block; height: 8px; background: #4a8; vertical-align: middle; }
+
+:root { --bg: #1e1e1e; --bg-panel: #252526; --bg-side: #1f1f1f; --border: #111; --accent: #264f78; --fg-dim: #aaa; }
+.icon { vertical-align: -3px; flex: none; }
+.toolbar .grow { flex: 1; }
+.toolbar button { display: inline-flex; align-items: center; gap: 4px; }
+.toolbar button.primary { background: #0e639c; border-color: #1177bb; }
+.toolbar button.primary:hover:not(:disabled) { background: #1177bb; }
+.toolbar button.iconbtn { padding: 3px 6px; }
+.simctl { position: relative; display: inline-block; }
+.simctllist { position: absolute; top: 100%; left: 0; z-index: 30; min-width: 190px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-panel); border: 1px solid #454545; box-shadow: 0 2px 8px #000a; padding: 8px; }
+.workbench { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
+.activitybar { flex: none; width: 48px; display: flex; flex-direction: column; background: #2c2c2d; border-right: 1px solid var(--border); }
+.activitybar button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 6px; border: 0; border-radius: 0; background: transparent; color: var(--fg-dim); font-size: 10px; }
+.activitybar button:hover:not(:disabled) { background: #37373a; color: #fff; }
+.activitybar button.on { color: #fff; background: transparent; box-shadow: inset 2px 0 0 #4ec9b0; }
+.sidepanel { flex: none; flex-direction: column; min-width: 0; background: var(--bg-side); overflow: hidden; }
+.sidetabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 8px 2px; background: var(--bg-panel); border-bottom: 1px solid var(--border); }
+.sidebody { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 8px; }
+.centercol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.editorarea { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.editorarea > .pane { flex: 1; }
+.bottompanel { flex: none; flex-direction: column; min-height: 0; background: var(--bg-side); }
+.bottomtabs { display: flex; gap: 2px; padding: 0 6px; background: var(--bg-panel); border-bottom: 1px solid var(--border); flex: none; }
+.bottomtabs button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 0; background: transparent; color: var(--fg-dim); padding: 5px 10px; }
+.bottomtabs button:hover:not(:disabled) { background: #2d2d2e; color: #fff; }
+.bottomtabs button.on { color: #fff; box-shadow: inset 0 -2px 0 #4ec9b0; background: transparent; }
+.badge { background: #f14c4c; color: #fff; border-radius: 8px; padding: 0 6px; font-size: 11px; line-height: 16px; }
+.bottombody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bottomtab { flex: 1; min-height: 0; flex-direction: column; }
+.bottombar { display: flex; gap: 10px; align-items: center; padding: 3px 8px; background: #202020; border-bottom: 1px solid #2a2a2a; flex: none; }
+.bottombar .muted { margin-left: auto; padding: 0; }
+.diagrow { padding: 2px 8px; cursor: pointer; color: #f88; font-size: 12px; }
+.diagrow:hover { background: #2a2d2e; }
+.testsbody { padding: 8px; }
+.inspectorwrap { display: flex; flex: none; min-height: 0; }
+.inspectorpane { display: flex; flex-direction: column; background: var(--bg-side); min-width: 0; }
+.inspectorpane h3 { margin: 0; padding: 4px 8px; font-size: 12px; background: var(--bg-panel); color: var(--fg-dim); text-transform: uppercase; letter-spacing: .5px; }
+.outline { display: flex; flex-direction: column; gap: 8px; }
+.outlinehead { color: var(--fg-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 2px; }
+.outlineitem { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; }
+.outlineitem:hover { background: #2a2d2e; }
+.exportbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sidebody .worldstatus { margin: -8px -8px 8px; }

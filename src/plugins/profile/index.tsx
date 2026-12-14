@@ -6,6 +6,6 @@ export const profilePlugin: Plugin = {
   name: 'profile (what the commands cost)',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Profile', render: (ctx) => <ProfilePanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Profile', category: 'tools', render: (ctx) => <ProfilePanel ctx={ctx} /> });
   },
 };

@@ -23,9 +23,15 @@ export interface PluginContext {
   testSelection: { unchecked: Set<string>; set(next: Set<string>): void };
 }
 
+/** Where a panel lives: a task area of the side panel, or the bottom panel. */
+export type PanelCategory = 'world' | 'tools' | 'deliver' | 'bottom';
+
 export interface PanelSpec {
   id: string;
   title: string;
+  category: PanelCategory;
+  /** Keep the panel mounted while it is not shown (it runs something in the background). */
+  keepAlive?: boolean;
   render(ctx: PluginContext): ReactNode;
 }
 

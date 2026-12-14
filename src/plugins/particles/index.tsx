@@ -6,6 +6,6 @@ export const particlePlugin: Plugin = {
   name: 'particle viewer',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Particles', render: (ctx) => <ParticlePanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Particles', category: 'tools', render: (ctx) => <ParticlePanel ctx={ctx} /> });
   },
 };

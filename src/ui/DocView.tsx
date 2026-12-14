@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from './I18n.tsx';
 import { lintProgram } from '../engine/lint.ts';
 import { useCommandLint } from './useCommandLint.ts';
@@ -6,19 +6,20 @@ import { AiPane, type AiHost, type ChatApi } from './AiPane.tsx';
 import { sceneFrom } from '../language/complete.ts';
 import { Simulation } from '../engine/simulation.ts';
 import { logicalLines } from '../language/lines.ts';
-import type { PluginHost } from '../plugins/host.ts';
+import type { PluginContext, PluginHost } from '../plugins/host.ts';
 import { EditorView } from '@codemirror/view';
 import { type EditorHandle } from './CodeEditor.tsx';
 import { docName, type Doc } from './docs.ts';
 import { type Selection } from './Inspector.tsx';
-import { MIN, MIN_REST, SPLITTER, DEFAULT_LAYOUT, maxC1, maxC2, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, MIN, SPLITTER, maxBottom, maxInspector, maxSide, type Layout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
-import { ConsolePane } from './docview/ConsolePane.tsx';
+import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
+import { BottomPanel } from './docview/BottomPanel.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
-import { LogPane } from './docview/LogPane.tsx';
-import { PANEL_KEYS, SimToolbar } from './docview/SimToolbar.tsx';
+import { InspectorPane } from './docview/InspectorPane.tsx';
+import { SidePanel } from './docview/SidePanel.tsx';
+import { SimToolbar } from './docview/SimToolbar.tsx';
 import { useSimulation } from './docview/useSimulation.ts';
-import { WorldPane } from './docview/WorldPane.tsx';
 
 export interface ViewActions {
   run(): void;
@@ -49,23 +50,31 @@ interface Props {
   files: FileActions;
   chatApi: ChatApi;
   register: (id: number, actions: ViewActions) => void;
+  resetLayout: () => void;
 }
 
-export function DocView({ doc, active, host, layout, setLayout, setText, files, chatApi, register }: Props) {
+export function DocView({ doc, active, host, layout, setLayout, setText, files, chatApi, register, resetLayout }: Props) {
   const t = useT();
   const text = doc.text;
   const [uncheckedTests, setUncheckedTests] = useState<Set<string>>(new Set());
   const [curLine, setCurLine] = useState(0);
   const [sel, setSel] = useState<Selection>(null);
-  const [panelId, setPanelId] = useState<string | null>(null);
+  const [cat, setCat] = useState<Cat>('script');
   const editor = useRef<EditorHandle | null>(null);
-  const mainRef = useRef<HTMLDivElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
+  const benchRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<HTMLDivElement>(null);
-  const pane1 = useRef<HTMLDivElement>(null);
-  const pane2 = useRef<HTMLDivElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  const termRef = useRef<HTMLDivElement>(null);
+  const sideRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [benchWidth, setBenchWidth] = useState(1200);
+
+  useEffect(() => {
+    const el = benchRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setBenchWidth(el.getBoundingClientRect().width || 1200));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const panelState = useRef(new Map<string, unknown>());
   const s = useSimulation(text, host, active);
@@ -103,9 +112,17 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   });
 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
-  const mainWidth = () => size(mainRef.current, 'width') || 1200;
-  const panel = host.panels.find((p) => p.id === panelId);
-  const aiOpen = panelId === 'ai';
+  const benchW = () => size(benchRef.current, 'width') || 1200;
+  const aiOpen = layout.sideOpen && cat === 'ai';
+  const narrow = benchWidth < 900;
+  const inspectorShown = layout.inspectorOpen && !narrow;
+  const pick = (c: Cat) => {
+    if (layout.sideOpen && cat === c) setLayout({ ...layout, sideOpen: false });
+    else {
+      setCat(c);
+      if (!layout.sideOpen) setLayout({ ...layout, sideOpen: true });
+    }
+  };
   const aiHost: AiHost = {
     scriptText: text,
     selection: () => {
@@ -136,76 +153,87 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     },
   };
 
+  const ctx: PluginContext = { sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
+
   return (
     <div className="docview" ref={docRef} style={{ display: active ? 'flex' : 'none' }}>
-      <SimToolbar s={s} host={host} files={files} jump={jump} panelId={panelId} setPanelId={setPanelId} />
+      <SimToolbar
+        s={s}
+        jump={jump}
+        aiOpen={aiOpen}
+        toggleAi={() => pick('ai')}
+        inspectorOpen={layout.inspectorOpen}
+        toggleInspector={() => setLayout({ ...layout, inspectorOpen: !layout.inspectorOpen })}
+        bottomOpen={layout.bottomOpen}
+        toggleBottom={() => setLayout({ ...layout, bottomOpen: !layout.bottomOpen })}
+        resetLayout={resetLayout}
+      />
 
-      <div className="mainrow" ref={rowRef}>
-        <div
-          className="main"
-          ref={mainRef}
-          style={{ gridTemplateColumns: `minmax(0, ${layout.c1}px) ${SPLITTER}px minmax(0, ${layout.c2}px) ${SPLITTER}px minmax(${MIN_REST}px, 1fr)` }}
-        >
-          <EditorPane text={text} setText={setText} diagnostics={diagnostics} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} paneRef={pane1} jump={jump} />
-
+      <div className="workbench" ref={benchRef}>
+        <ActivityBar cat={cat} open={layout.sideOpen} onSelect={pick} />
+        <SidePanel
+          cat={cat}
+          hidden={!layout.sideOpen}
+          width={layout.side}
+          host={host}
+          s={s}
+          program={program}
+          sim={sim}
+          sel={sel}
+          setSel={setSel}
+          ctx={ctx}
+          files={files}
+          jump={jump}
+          ai={<AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} />}
+          panelRef={sideRef}
+        />
+        {layout.sideOpen && (
           <Splitter
             dir="col"
-            value={layout.c1}
-            min={MIN.c1}
-            measure={() => size(pane1.current, 'width')}
-            max={() => maxC1(mainWidth(), size(pane2.current, 'width'))}
-            onChange={(c1) => setLayout({ ...layout, c1 })}
-            onReset={() => setLayout({ ...layout, c1: DEFAULT_LAYOUT.c1 })}
+            value={layout.side}
+            min={MIN.side}
+            measure={() => size(sideRef.current, 'width')}
+            max={() => maxSide(benchW(), layout)}
+            onChange={(side) => setLayout({ ...layout, side })}
+            onReset={() => setLayout({ ...layout, side: DEFAULT_LAYOUT.side })}
           />
+        )}
 
-          <LogPane s={s} diagnostics={diagnostics} jump={jump} paneRef={pane2} />
-
-          <Splitter
-            dir="col"
-            value={layout.c2}
-            min={MIN.c2}
-            measure={() => size(pane2.current, 'width')}
-            max={() => maxC2(mainWidth(), size(pane1.current, 'width'))}
-            onChange={(c2) => setLayout({ ...layout, c2 })}
-            onReset={() => setLayout({ ...layout, c2: DEFAULT_LAYOUT.c2 })}
-          />
-
-          <WorldPane sim={sim} sel={sel} setSel={setSel} />
+        <div className="centercol">
+          <div className="editorarea">
+            <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+          </div>
+          {layout.bottomOpen && (
+            <Splitter
+              dir="row"
+              invert
+              value={layout.bottom}
+              min={MIN.bottom}
+              measure={() => size(bottomRef.current, 'height')}
+              max={() => maxBottom(size(docRef.current, 'height'))}
+              onChange={(bottom) => setLayout({ ...layout, bottom })}
+              onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
+            />
+          )}
+          <BottomPanel s={s} host={host} ctx={ctx} diagnostics={diagnostics} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
         </div>
 
-        {(panel || aiOpen) && (
+        {inspectorShown && (
           <>
             <Splitter
               dir="col"
               invert
-              value={layout.drawer}
-              min={MIN.drawer}
-              measure={() => size(drawerRef.current, 'width')}
-              max={() => size(rowRef.current, 'width') - SPLITTER - (MIN.c1 + MIN.c2 + 2 * SPLITTER + MIN_REST)}
-              onChange={(drawer) => setLayout({ ...layout, drawer })}
-              onReset={() => setLayout({ ...layout, drawer: DEFAULT_LAYOUT.drawer })}
+              value={layout.inspector}
+              min={MIN.inspector}
+              measure={() => size(inspectorRef.current, 'width')}
+              max={() => maxInspector(benchW(), layout)}
+              onChange={(inspector) => setLayout({ ...layout, inspector })}
+              onReset={() => setLayout({ ...layout, inspector: DEFAULT_LAYOUT.inspector })}
             />
-            <div className="drawer" ref={drawerRef} style={{ flex: `0 1 ${layout.drawer}px`, minWidth: MIN.drawer }}>
-              <h3>{aiOpen ? t('ai.title') : panel && PANEL_KEYS[panel.title] ? t(PANEL_KEYS[panel.title]) : panel?.title}<button className="close" onClick={() => setPanelId(null)}>x</button></h3>
-              <div className="drawerbody">
-                {aiOpen ? <AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} /> : panel?.render({ sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) })}
-              </div>
-            </div>
+            <div ref={inspectorRef} className="inspectorwrap"><InspectorPane sim={sim} sel={sel} width={layout.inspector} /></div>
           </>
         )}
       </div>
-
-      <Splitter
-        dir="row"
-        invert
-        value={layout.term}
-        min={MIN.term}
-        measure={() => size(termRef.current, 'height')}
-        max={() => size(docRef.current, 'height') - 220}
-        onChange={(term) => setLayout({ ...layout, term })}
-        onReset={() => setLayout({ ...layout, term: DEFAULT_LAYOUT.term })}
-      />
-      <ConsolePane s={s} jump={jump} termRef={termRef} height={layout.term} />
     </div>
   );
 }

@@ -6,6 +6,6 @@ export const testsPlugin: Plugin = {
   name: 'Script tests',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'Tests', render: (ctx) => <TestsPanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'Tests', category: 'bottom', render: (ctx) => <TestsPanel ctx={ctx} /> });
   },
 };

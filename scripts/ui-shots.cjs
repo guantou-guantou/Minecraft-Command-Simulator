@@ -15,13 +15,31 @@ app.whenReady().then(async () => {
   const demo = fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8');
   await js(`(() => { const cm = document.querySelector('.docview[style*="flex"] .cm-editor').cmView; cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: ${JSON.stringify(demo)} } }); })()`);
   await sleep(1200);
-  await js(`[...document.querySelectorAll('.toolbar button')].find((b) => b.textContent === '运行一次' || b.textContent === 'Run once')?.click()`);
+  const click = (q) => js(`document.querySelector('.docview[style*="flex"] ${q}')?.click()`);
+  const clickText = (q, re) => js(`[...document.querySelectorAll('.docview[style*="flex"] ${q}')].find((b) => /${re}/.test(b.textContent.trim()))?.click()`);
+  await clickText('.toolbar button', '运行一次|Run once');
   await sleep(500);
+  await click('.bottomtabs [data-tab="log"]');
+  await sleep(300);
   await snap('main');
-  for (const title of ['View', 'Import', 'Tests', 'Structures', 'FMBE']) {
-    await js(`[...document.querySelectorAll('.toolbar button')].find((b) => /${title === 'View' ? '视图|View' : title === 'Import' ? '导入|Import' : title === 'Tests' ? '测试|Tests' : title === 'Structures' ? '结构|Structures' : 'FMBE'}/.test(b.textContent))?.click()`);
+  const steps = [
+    ['script', null, null, 'script'], ['world-view', 'world', '视图|View', 'world'], ['world-entities', 'world', '实体|Entities', 'world'], ['world-blocks', 'world', '方块|Blocks', 'world'],
+    ['tools-fmbe', 'tools', 'FMBE', 'tools'], ['tools-particles', 'tools', '粒子|Particles', 'tools'], ['deliver-export', 'deliver', '导出文件|Export files', 'deliver'], ['deliver-import', 'deliver', '导入到游戏|Import to game', 'deliver'],
+  ];
+  for (const [name, cat, tab] of steps.map((x) => [x[0], x[1] ?? 'script', x[2]])) {
+    await js(`(() => { const b = document.querySelector('.docview[style*="flex"] .activitybar [data-cat="${cat}"]'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); })()`);
+    await sleep(300);
+    if (tab) await clickText('.sidetabs button', tab);
     await sleep(900);
-    await snap(title.toLowerCase());
+    await snap(name);
   }
+  for (const tabId of ['problems', 'tests', 'console']) {
+    await click(`.bottomtabs [data-tab="${tabId}"]`);
+    await sleep(500);
+    await snap(`bottom-${tabId}`);
+  }
+  await clickText('.toolbar button', '^AI$');
+  await sleep(600);
+  await snap('ai');
   app.exit(0);
 });

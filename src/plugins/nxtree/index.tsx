@@ -6,6 +6,6 @@ export const nxTreePlugin: Plugin = {
   name: 'nx tree generator and verifier',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'nx tree', render: (ctx) => <NxTreePanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'nx tree', category: 'tools', render: (ctx) => <NxTreePanel ctx={ctx} /> });
   },
 };

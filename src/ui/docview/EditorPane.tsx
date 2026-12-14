@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { sceneFrom } from '../../language/complete.ts';
 import { joinScript, wrapScript } from '../../language/format.ts';
 import { MISSING_SLASH_THRESHOLD, addSlashes, findMissingSlash } from '../../language/missing-slash.ts';
-import type { Diagnostic } from '../../language/types.ts';
 import { CodeEditor, type EditorHandle } from '../CodeEditor.tsx';
 import { loadHintMode, saveHintMode, type HintMode } from '../hints.ts';
 import { useT } from '../I18n.tsx';
@@ -10,17 +9,14 @@ import { useT } from '../I18n.tsx';
 interface Props {
   text: string;
   setText: (text: string) => void;
-  diagnostics: Diagnostic[];
   errLines: Set<number>;
   spans: { from: number; to: number }[];
   scene: ReturnType<typeof sceneFrom>;
   curLine: number;
   editor: RefObject<EditorHandle | null>;
-  paneRef: RefObject<HTMLDivElement | null>;
-  jump: (line: number, span?: { from: number; to: number }) => void;
 }
 
-export function EditorPane({ text, setText, diagnostics, errLines, spans, scene, curLine, editor, paneRef, jump }: Props) {
+export function EditorPane({ text, setText, errLines, spans, scene, curLine, editor }: Props) {
   const t = useT();
   const [softWrap, setSoftWrap] = useState(true);
   const [slashIgnored, setSlashIgnored] = useState(0);
@@ -31,7 +27,7 @@ export function EditorPane({ text, setText, diagnostics, errLines, spans, scene,
   const [showEol, setShowEol] = useState(false);
   const [hintMode, setHintMode] = useState<HintMode>(loadHintMode);
   return (
-    <div className="pane" ref={paneRef}>
+    <div className="pane">
       <h3>
         {t('script.title')}
         <span className="tools">
@@ -54,11 +50,6 @@ export function EditorPane({ text, setText, diagnostics, errLines, spans, scene,
         </div>
       )}
       <CodeEditor value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
-      {diagnostics.length > 0 && (
-        <div className="diags">
-          {diagnostics.map((d, i) => <div key={i} onClick={() => jump(d.line, d.span)}>line {d.line}: {d.message}</div>)}
-        </div>
-      )}
     </div>
   );
 }

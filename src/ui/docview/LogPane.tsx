@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useState } from 'react';
 import type { SimEvent } from '../../engine/types.ts';
 import type { Diagnostic } from '../../language/types.ts';
 import { useT } from '../I18n.tsx';
@@ -10,10 +10,9 @@ interface Props {
   s: SimState;
   diagnostics: Diagnostic[];
   jump: (line: number, span?: { from: number; to: number }) => void;
-  paneRef: RefObject<HTMLDivElement | null>;
 }
 
-export function LogPane({ s, diagnostics, jump, paneRef }: Props) {
+export function LogPane({ s, diagnostics, jump }: Props) {
   const t = useT();
   const { sim, logFrom, setLogFrom } = s;
   const [logShow, setLogShow] = useState({ trace: true, change: true, effect: true });
@@ -24,18 +23,16 @@ export function LogPane({ s, diagnostics, jump, paneRef }: Props) {
     .slice(-MAX_ROWS)
     .reverse();
   return (
-    <div className="pane" ref={paneRef}>
-      <h3>
-        {t('log.title')}
-        <span className="tools">
-          {(['trace', 'change', 'effect'] as const).map((k) => (
-            <label key={k}>
-              <input type="checkbox" checked={logShow[k]} onChange={(e) => setLogShow({ ...logShow, [k]: e.target.checked })} /> {t(`log.${k}`)}
-            </label>
-          ))}
-          <button onClick={() => setLogFrom(sim.events.length)}>{t('log.clear')}</button>
-        </span>
-      </h3>
+    <>
+      <div className="bottombar">
+        {(['trace', 'change', 'effect'] as const).map((k) => (
+          <label key={k}>
+            <input type="checkbox" checked={logShow[k]} onChange={(e) => setLogShow({ ...logShow, [k]: e.target.checked })} /> {t(`log.${k}`)}
+          </label>
+        ))}
+        <button onClick={() => setLogFrom(sim.events.length)}>{t('log.clear')}</button>
+        <span className="muted">{t('log.title')}</span>
+      </div>
       <div className="scroll">
         {rows.length === 0 && <div className="muted">{t('log.empty')}</div>}
         {rows.map((e, i) => (
@@ -50,6 +47,6 @@ export function LogPane({ s, diagnostics, jump, paneRef }: Props) {
           </div>
         ))}
       </div>
-    </div>
+    </>
   );
 }

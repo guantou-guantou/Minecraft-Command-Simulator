@@ -8,7 +8,7 @@ import {
   type Docs,
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
-import { loadLayout, saveLayout, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, loadLayout, saveLayout, type Layout } from './layout.ts';
 import { TabBar } from './TabBar.tsx';
 
 const host = createHost();
@@ -101,6 +101,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     tick: view('tick'),
     tick20: view('tick20'),
     reset: view('reset'),
+    resetLayout: () => setLayout({ ...DEFAULT_LAYOUT }),
   };
   const latest = useRef({ actions, openExternal, saveDoc, saveChat });
   latest.current = { actions, openExternal, saveDoc, saveChat };
@@ -166,6 +167,7 @@ function Workspace({ d }: { d: DesktopApi }) {
           files={files}
           chatApi={chatApiFor(doc)}
           register={register}
+          resetLayout={() => setLayout({ ...DEFAULT_LAYOUT })}
         />
       ))}
     </div>

@@ -17,7 +17,7 @@ const plugin: Plugin = {
         return 1;
       },
     });
-    api.registerPanel({ id: 'p', title: 'Demo', render: () => null });
+    api.registerPanel({ id: 'p', title: 'Demo', category: 'tools', render: () => null });
   },
 };
 

@@ -6,6 +6,6 @@ export const sdbePlugin: Plugin = {
   name: 'SDBE (armor stand display entities)',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'SDBE', render: (ctx) => <SdbePanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'SDBE', category: 'tools', render: (ctx) => <SdbePanel ctx={ctx} /> });
   },
 };

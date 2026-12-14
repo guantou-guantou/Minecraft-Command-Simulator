@@ -149,6 +149,7 @@ function buildMenu() {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
+        { label: T('resetLayout'), click: action('resetLayout') },
         { role: 'togglefullscreen' },
       ],
     },
@@ -766,7 +767,7 @@ function runSmoke() {
       const ui = await win.webContents.executeJavaScript(`(async () => {
         try {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const grid = () => getComputedStyle(document.querySelector('.docview[style*="flex"] .main')).gridTemplateColumns;
+        const grid = () => getComputedStyle(document.querySelector('.docview[style*="flex"] .sidepanel')).width;
         const before = grid();
         const sp = document.querySelector('.docview[style*="flex"] .splitter.col');
         sp.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -775,23 +776,23 @@ function runSmoke() {
         document.querySelector('.tabnew').click();
         await wait(200);
         const tabs = document.querySelectorAll('.tab').length;
-        const fmbe = [...document.querySelectorAll('.toolbar button')].find((b) => b.textContent === 'FMBE');
+        document.querySelector('.docview[style*="flex"] .activitybar [data-cat="tools"]').click();
+        await wait(200);
+        const fmbe = [...document.querySelectorAll('.docview[style*="flex"] .sidetabs button')].find((b) => b.textContent === 'FMBE');
         fmbe && fmbe.click();
         await wait(200);
-        const drawer = /Prerequisite|前置/.test(document.querySelector('.drawerbody')?.innerText ?? '');
-        const testsBtn = [...document.querySelectorAll('.toolbar button')].find((b) => b.textContent === 'Tests');
-        testsBtn && testsBtn.click();
+        const drawer = /Prerequisite|前置/.test(document.querySelector('.docview[style*="flex"] .sidebody')?.innerText ?? '');
+        document.querySelector('.docview[style*="flex"] .bottomtabs [data-tab="tests"]').click();
         await wait(200);
-        const testsPanel = /Run all tests|运行全部测试/.test(document.querySelector('.drawerbody')?.innerText ?? '');
+        const testsPanel = /Run all tests|运行全部测试/.test(document.querySelector('.docview[style*="flex"] .bottombody')?.innerText ?? '');
         const rect = (el) => el.getBoundingClientRect();
         const view = () => document.querySelector('.docview[style*="flex"]');
         const layoutOk = () => {
-          const main = rect(view().querySelector('.main'));
-          const drawerEl = view().querySelector('.drawer');
-          const panes = [...view().querySelectorAll('.main > .pane')].map(rect);
-          const insideMain = panes.every((p) => p.left >= main.left - 1 && p.right <= main.right + 1);
-          const clearOfDrawer = !drawerEl || main.right <= rect(drawerEl).left + 1;
-          return insideMain && clearOfDrawer;
+          const bench = rect(view().querySelector('.workbench'));
+          const parts = ['.activitybar', '.sidepanel', '.centercol', '.inspectorpane'].map((q) => view().querySelector(q)).filter(Boolean).map(rect);
+          const inside = parts.every((p) => p.left >= bench.left - 1 && p.right <= bench.right + 1);
+          const ordered = parts.every((p, i) => i === 0 || p.left >= parts[i - 1].right - 1);
+          return inside && ordered;
         };
         const layoutBefore = layoutOk();
         const cm = view().querySelector('.cm-editor').cmView;
@@ -803,7 +804,7 @@ function runSmoke() {
         setDoc(['/nosuchcommand x'].concat(Array.from({ length: 4000 }, (_, i) => '# padding line number ' + i + ' of a long script')).join('\\n'), 0);
         await wait(1500);
         const bigLint = !!view().querySelector('.cm-errline');
-        [...view().querySelectorAll('.toolbar button')].find((b) => b.textContent === 'AI')?.click();
+        [...view().querySelectorAll('.toolbar button')].find((b) => b.textContent.trim() === 'AI')?.click();
         await wait(400);
         const aiPane = !!document.querySelector('.aipane');
         const aiSettings = await window.desktop.aiGetSettings();
@@ -901,7 +902,7 @@ function runSmoke() {
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);
         const zhText = view().querySelector('.toolbar')?.innerText ?? '';
-        const zh = zhText.includes('运行一次') && zhText.includes('保存') && !zhText.includes('Run once');
+        const zh = zhText.includes('运行一次') && zhText.includes('重置') && !zhText.includes('Run once');
         selSetter.call(langSel, 'en');
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);

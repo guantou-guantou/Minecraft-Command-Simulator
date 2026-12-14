@@ -1,0 +1,56 @@
+import { useState, type ReactNode, type RefObject } from 'react';
+import type { Diagnostic } from '../../language/types.ts';
+import type { PluginContext, PluginHost } from '../../plugins/host.ts';
+import { Icon, type IconName } from '../Icon.tsx';
+import { useT } from '../I18n.tsx';
+import { ConsolePane } from './ConsolePane.tsx';
+import { LogPane } from './LogPane.tsx';
+import type { SimState } from './useSimulation.ts';
+
+type Tab = 'problems' | 'log' | 'tests' | 'console';
+const TABS: { id: Tab; icon: IconName; key: 'bottom.problems' | 'bottom.log' | 'bottom.tests' | 'bottom.console' }[] = [
+  { id: 'problems', icon: 'warning', key: 'bottom.problems' },
+  { id: 'log', icon: 'log', key: 'bottom.log' },
+  { id: 'tests', icon: 'tests', key: 'bottom.tests' },
+  { id: 'console', icon: 'console', key: 'bottom.console' },
+];
+
+interface Props {
+  s: SimState;
+  host: PluginHost;
+  ctx: PluginContext;
+  diagnostics: Diagnostic[];
+  jump: (line: number, span?: { from: number; to: number }) => void;
+  hidden: boolean;
+  height: number;
+  panelRef: RefObject<HTMLDivElement | null>;
+}
+
+export function BottomPanel({ s, host, ctx, diagnostics, jump, hidden, height, panelRef }: Props) {
+  const t = useT();
+  const [tab, setTab] = useState<Tab>('console');
+  const tests = host.panels.find((p) => p.id === 'tests:panel');
+  const body = (id: Tab, node: ReactNode) => <div className="bottomtab" style={{ display: tab === id ? 'flex' : 'none' }}>{node}</div>;
+  return (
+    <div className="bottompanel" ref={panelRef} style={{ height, display: hidden ? 'none' : 'flex' }}>
+      <div className="bottomtabs" role="tablist">
+        {TABS.map((x) => (
+          <button key={x.id} role="tab" data-tab={x.id} aria-selected={tab === x.id} className={tab === x.id ? 'on' : ''} onClick={() => setTab(x.id)}>
+            <Icon name={x.icon} size={15} /> {t(x.key)}{x.id === 'problems' && diagnostics.length > 0 ? <span className="badge">{diagnostics.length}</span> : null}
+          </button>
+        ))}
+      </div>
+      <div className="bottombody">
+        {body('problems', (
+          <div className="scroll">
+            {diagnostics.length === 0 && <div className="muted">{t('problems.empty')}</div>}
+            {diagnostics.map((d, i) => <div key={i} className="diagrow" onClick={() => jump(d.line, d.span)}><Icon name="error" size={14} /> line {d.line}: {d.message}</div>)}
+          </div>
+        ))}
+        {body('log', <LogPane s={s} diagnostics={diagnostics} jump={jump} />)}
+        {tab === 'tests' && body('tests', <div className="scroll testsbody">{tests?.render(ctx)}</div>)}
+        {body('console', <ConsolePane s={s} jump={jump} />)}
+      </div>
+    </div>
+  );
+}

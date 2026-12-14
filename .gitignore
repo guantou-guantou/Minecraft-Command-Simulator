@@ -51,3 +51,4 @@ scripts/inject-chain-into-nc.py
 scripts/make_chain.py
 scripts/decrypt-capture.mjs
 scripts/nc-gdb/
+design/icons/preview.html
