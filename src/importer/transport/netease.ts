@@ -358,6 +358,7 @@ export class NeteaseTransport implements Transport {
         process.stderr.write(`[auth] 出生点 ${spawn.position.map((n) => n.toFixed(2)).join(',')} pitch=${spawn.pitch.toFixed(1)} yaw=${spawn.yaw.toFixed(1)}\n`);
       }
     }
+    if (process.env.NC_DEBUG) process.stderr.write(`[ident] uuid=${this.identity?.uuid} xuid=${this.identity?.xuid} name=${this.identity?.displayName}\n`);
     await this.join();
     return { identity, encrypted: result.encrypted, entityUniqueId: this.entityUniqueId };
   }
@@ -645,6 +646,18 @@ export class NeteaseTransport implements Transport {
           this.authTimer = null;
         }
         continue;
+      }
+      if (process.env.NC_SIGN_WATCH === '1') {
+        let pid = 0, shift = 0, o = 0;
+        for (let i = 0; i < 5; i += 1) { const b = packet[o++] ?? 0; pid |= (b & 0x7f) << shift; if (!(b & 0x80)) break; shift += 7; }
+        if (pid === 56) {
+          const rd = (): number => { let r = 0, sh = 0; for (;;) { const b = packet[o++]; r |= (b & 0x7f) << sh; if (!(b & 0x80)) return r; sh += 7; } };
+          const zz = (v: number) => (v >>> 1) ^ -(v & 1);
+          const x = zz(rd()); const y = rd(); const z = zz(rd());
+          const txt = Array.from(packet).map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
+          const words = txt.match(/[ -~]{4,}/g) ?? [];
+          process.stderr.write(`[be] (${x},${y},${z}) len=${packet.length} 文本: ${words.slice(0, 4).join(' | ')}\n`);
+        }
       }
       if (process.env.NC_DEBUG_IDS === '1') {
         let pid = 0, shift = 0;

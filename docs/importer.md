@@ -568,9 +568,24 @@ The offline transport targets any Bedrock server; running it against a dedicated
    blocks away without noticing. Placement now teleports, waits for the server's own position echo,
    compares it with the target, and retries until they agree.
 
-   What is left is the state a client establishes while joining. That is not visible in any packet
-   we can read, and the three ways of reading the client's plaintext all ran out (see *Research
-   tooling*). Sign writing is therefore documented as unsupported rather than unfinished.
+   Four cheap hypotheses were then tested on the same server, and all four are closed:
+
+   - **`TextOwner` is the player's XUID.** The importer's own XUID is the value that appears in the
+     client's packet, so this field was already right.
+   - **The server answers nothing.** With every inbound packet logged for several seconds after a
+     write, nothing arrives that refers to the block — no revert, no error, no hint. The drop is
+     silent, which is now measured rather than assumed.
+   - **Waiting does not help.** Twenty to forty-five seconds of reporting before the write, and the
+     same write in creative mode, are both refused exactly as before.
+   - **The idle traffic matches.** Capture of the real client standing still for half a minute has
+     the same shape as the bot's: 35-byte input packets at 20 Hz plus 7–10 byte acknowledgements,
+     and a 33-byte server packet at roughly one per input in both. There is no periodic message the
+     client sends that the importer does not.
+
+   What is left is the state a client establishes while joining. Every way of reading that client's
+   plaintext has run out (see *Research tooling*), and the next step is instrumenting the send path
+   itself rather than scanning memory. Sign writing is documented as unsupported rather than
+   unfinished.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
