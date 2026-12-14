@@ -188,8 +188,6 @@ tr { vertical-align: top; }
 .toolbar button.primary { background: #0e639c; border-color: #1177bb; }
 .toolbar button.primary:hover:not(:disabled) { background: #1177bb; }
 .toolbar button.iconbtn { padding: 3px 6px; }
-.simctl { position: relative; display: inline-block; }
-.simctllist { position: absolute; top: 100%; left: 0; z-index: 30; min-width: 190px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-panel); border: 1px solid #454545; box-shadow: 0 2px 8px #000a; padding: 8px; }
 .workbench { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
 .activitybar { flex: none; width: 48px; display: flex; flex-direction: column; background: #2c2c2d; border-right: 1px solid var(--border); }
 .activitybar button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 6px; border: 0; border-radius: 0; background: transparent; color: var(--fg-dim); font-size: 10px; }
