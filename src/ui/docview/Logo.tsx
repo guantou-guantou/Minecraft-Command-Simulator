@@ -1,6 +1,3 @@
-import { desktop } from '../desktop.ts';
-import { useT } from '../I18n.tsx';
-
 /** The app icon: a command block with a slash. */
 export function Logo({ size = 72 }: { size?: number }) {
   return (
@@ -16,21 +13,3 @@ export function Logo({ size = 72 }: { size?: number }) {
   );
 }
 
-/** Shown over an empty, unsaved script: two ways to start, no sign-in and no resource pack needed. */
-export function Welcome({ onOpen }: { onOpen: () => void }) {
-  const t = useT();
-  return (
-    <div className="welcome">
-      <div className="welcomecard">
-        <Logo />
-        <h2>MC Command Simulator</h2>
-        <p>{t('welcome.sub')}</p>
-        <div className="welcomebtns">
-          <button className="primary" onClick={() => void desktop?.openExample()}>{t('welcome.example')}</button>
-          <button onClick={onOpen}>{t('welcome.open')}</button>
-        </div>
-        <p className="muted">{t('welcome.tip')}</p>
-      </div>
-    </div>
-  );
-}

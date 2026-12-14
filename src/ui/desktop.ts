@@ -122,6 +122,10 @@ export type PackStatus = { path: string } & ({ ok: true; name: string; version: 
 
 export interface DesktopApi {
   version(): Promise<string>;
+  /** Opens the syntax guide or the AI prompt reference in the system browser. */
+  openDoc(name: 'tutorial' | 'ai-prompt'): Promise<void>;
+  /** The recently opened files, newest first. */
+  recentFiles(): Promise<string[]>;
   /** Opens the example script as a new, unsaved tab. */
   openExample(): Promise<void>;
   launchFile(): Promise<FileResult | null>;

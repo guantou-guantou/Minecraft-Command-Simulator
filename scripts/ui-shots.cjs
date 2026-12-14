@@ -35,6 +35,14 @@ app.whenReady().then(async () => {
   await click('.bottomtabs [data-tab="log"]');
   await sleep(300);
   await snap('main');
+  await clickText('.pane h3 .tools button', '编辑器选项|Editor options');
+  await sleep(300);
+  await js(`[...document.querySelectorAll('.docview[style*="flex"] .optpop label')].find((l) => /行尾标记|line end/i.test(l.textContent))?.querySelector('input')?.click()`);
+  await sleep(300);
+  await click('.centerbar');
+  await sleep(300);
+  await snap('eol');
+  await js(`[...document.querySelectorAll('.docview[style*="flex"] .optpop label')].find((l) => /行尾标记|line end/i.test(l.textContent))?.querySelector('input')?.click()`);
   const steps = [
     ['script', null, null, 'script'], ['world-view', 'world', '视图|View', 'world'], ['world-entities', 'world', '实体|Entities', 'world'], ['world-blocks', 'world', '方块|Blocks', 'world'],
     ['tools-fmbe', 'tools', 'FMBE', 'tools'], ['tools-particles', 'tools', '粒子|Particles', 'tools'], ['deliver-export', 'deliver', '导出文件|Export files', 'deliver'], ['deliver-import', 'deliver', '导入到游戏|Import to game', 'deliver'],
@@ -60,10 +68,10 @@ app.whenReady().then(async () => {
     await sleep(1500);
     await snap('import-confirm');
   }
-  for (const preset of ['debug', 'scene', 'write']) {
-    await click(`.centerbar [data-preset="${preset}"]`);
+  for (const [name, key] of [['both', 'End,ArrowLeft,ArrowLeft'], ['view', 'End'], ['write', 'Home']]) {
+    for (const k of key.split(',')) await js(`document.querySelector('.docview[style*="flex"] .viewslider').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
     await sleep(900);
-    await snap(`preset-${preset}`);
+    await snap(`split-${name}`);
   }
   for (const tabId of ['problems', 'tests', 'console']) {
     await click(`.bottomtabs [data-tab="${tabId}"]`);

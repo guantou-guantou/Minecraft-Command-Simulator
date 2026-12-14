@@ -131,6 +131,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     save: () => void actions.save(),
     saveAs: () => void actions.saveAs(),
     exportText: (name, content) => void d.exportText(name, content),
+    openPath: (p) => void openExternal(p),
   };
 
   const chatApiFor = (doc: (typeof s.docs)[number]): ChatApi => ({

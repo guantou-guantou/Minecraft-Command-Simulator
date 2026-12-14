@@ -209,6 +209,8 @@ function openFailed(file, e) {
 function registerIpc() {
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:open-example', () => openExample());
+  ipcMain.handle('app:open-doc', (_e, name) => openDoc(name === 'ai-prompt' ? 'ai-prompt.html' : 'tutorial.html'));
+  ipcMain.handle('recent:list', () => recent);
   ipcMain.handle('file:launch', () => {
     const file = launchFile;
     launchFile = null;
@@ -916,17 +918,18 @@ function runSmoke() {
         await wait(300);
         const nbtDoc = cm.state.doc.toString();
         const nbt = nbtLabels.some((t) => t.startsWith('Command')) && nbtLabels.some((t) => t.startsWith('TickDelay')) && /nbt=\{[A-Za-z]+:/.test(nbtDoc);
-        const presetBtn = (p) => view().querySelector('.centerbar [data-preset="' + p + '"]');
+        const press = (k) => view().querySelector('.viewslider').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
         const editorShown = () => getComputedStyle(view().querySelector('.editorarea')).display !== 'none';
         cm.dispatch({ selection: { anchor: 3 } });
-        presetBtn('scene').click();
-        await wait(300);
+        press('End');
+        await wait(600);
         const sceneOnly = !!view().querySelector('.sceneslot') && !editorShown();
-        presetBtn('debug').click();
-        await wait(300);
-        const debugBoth = (!!view().querySelector('.sceneslot') && editorShown()) || !!view().querySelector('.centerbar [data-tab="scene"]');
-        presetBtn('write').click();
-        await wait(300);
+        press('ArrowLeft');
+        press('ArrowLeft');
+        await wait(600);
+        const debugBoth = !!view().querySelector('.sceneslot') && editorShown();
+        press('Home');
+        await wait(600);
         const writeOnly = !view().querySelector('.sceneslot') && editorShown();
         const presets = sceneOnly && debugBoth && writeOnly && cm.state.selection.main.head === 3 && view().querySelector('.cm-editor').cmView === cm;
         setDoc('say hi\\n\\ntest bad:\\n    expect chat contains "never"\\n');
@@ -941,15 +944,15 @@ function runSmoke() {
         view().querySelector('.bottomtabs [data-tab="tests"]').click();
         await wait(200);
         const testsKept = !!view().querySelector('.bottombody .test-row.bad') && failBadge;
-        presetBtn('scene').click();
-        await wait(200);
+        press('End');
+        await wait(600);
         view().querySelector('.activitybar [data-cat="script"]').click();
         await wait(200);
         view().querySelector('.outlineitem')?.click();
-        await wait(400);
+        await wait(700);
         const jumpBack = editorShown() && cm.state.selection.main.from > 0;
-        presetBtn('write').click();
-        await wait(200);
+        press('Home');
+        await wait(600);
         const planFile = ${JSON.stringify(path.join(__dirname, '..', 'tests', 'fixtures', 'test_structure.mcstructure'))};
         let previewOk = false;
         try {

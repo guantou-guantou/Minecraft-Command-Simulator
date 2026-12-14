@@ -8,6 +8,8 @@ const listen = (channel) => (cb) => {
 
 contextBridge.exposeInMainWorld('desktop', {
   version: () => ipcRenderer.invoke('app:version'),
+  openDoc: (name) => ipcRenderer.invoke('app:open-doc', name),
+  recentFiles: () => ipcRenderer.invoke('recent:list'),
   openExample: () => ipcRenderer.invoke('app:open-example'),
   launchFile: () => ipcRenderer.invoke('file:launch'),
   openDialog: () => ipcRenderer.invoke('file:open-dialog'),

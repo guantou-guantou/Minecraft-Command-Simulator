@@ -13,17 +13,17 @@ import { EditorView } from '@codemirror/view';
 import { type EditorHandle } from './CodeEditor.tsx';
 import { docName, type Doc } from './docs.ts';
 import { type Selection } from './Inspector.tsx';
-import { DEFAULT_LAYOUT, MIN, MIN_SPLIT, SPLITTER, maxBottom, maxInspector, maxScene, maxSide, type Layout, type Preset } from './layout.ts';
+import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, paneState, type Layout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
 import { BottomPanel } from './docview/BottomPanel.tsx';
-import { CenterBar } from './docview/CenterBar.tsx';
+import { ViewSlider } from './docview/ViewSlider.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
 import { InspectorPane } from './docview/InspectorPane.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
-import { Welcome } from './docview/Welcome.tsx';
+import { StartPage } from './docview/StartPage.tsx';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
@@ -43,6 +43,8 @@ export interface FileActions {
   save(): void;
   saveAs(): void;
   exportText(name: string, content: string): void;
+  /** Opens a file by its path (the recent list). */
+  openPath(path: string): void;
 }
 
 interface Props {
@@ -76,7 +78,10 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const centerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const [centerWidth, setCenterWidth] = useState(900);
-  const [narrowTab, setNarrowTab] = useState<'editor' | 'scene'>('editor');
+  const [dragging, setDragging] = useState(false);
+  const [instant, setInstant] = useState(false);
+  const instantTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [started, setStarted] = useState(false);
   const [selSeq, setSelSeq] = useState(0);
 
   useEffect(() => {
@@ -125,11 +130,9 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   };
   /** Jumping to the source needs the editor in view: from the scene-only layout (or the scene tab) it is brought back first. */
   const jump = (line: number, span?: { from: number; to: number }) => {
-    const hidden = layout.preset === 'scene' || (layout.preset === 'debug' && centerWidth < MIN_SPLIT && narrowTab === 'scene');
-    if (!hidden) return jumpNow(line, span);
-    if (layout.preset === 'scene') setLayout({ ...layout, preset: 'debug' });
-    setNarrowTab('editor');
-    setTimeout(() => jumpNow(line, span), 60);
+    if (ps.editor) return jumpNow(line, span);
+    setLayout({ ...layout, split: centerWidth >= 2 * MIN_PANE + SPLITTER ? 0.5 : 0 });
+    setTimeout(() => jumpNow(line, span), 340);
   };
 
   register(doc.id, {
@@ -142,11 +145,31 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
   const benchW = () => size(benchRef.current, 'width') || 1200;
   const aiOpen = layout.sideOpen && cat === 'ai';
-  const preset = layout.preset;
-  const split = centerWidth >= MIN_SPLIT;
-  const showEditor = preset === 'write' || (preset === 'debug' && (split || narrowTab === 'editor'));
-  const showScene = preset === 'scene' || (preset === 'debug' && (split || narrowTab === 'scene'));
-  const setPreset = (p: Preset) => setLayout({ ...layout, preset: p });
+  const nudge = () => {
+    setInstant(true);
+    if (instantTimer.current) clearTimeout(instantTimer.current);
+    instantTimer.current = setTimeout(() => setInstant(false), 160);
+  };
+  const welcome = text.trim() === '' && !doc.path && !started;
+  const ps = paneState(layout.split, centerWidth);
+  const [sceneMounted, setSceneMounted] = useState(ps.scene);
+  const [editorVisible, setEditorVisible] = useState(ps.editor);
+  useEffect(() => {
+    if (ps.scene) {
+      setSceneMounted(true);
+      return;
+    }
+    const id = setTimeout(() => setSceneMounted(false), 320);
+    return () => clearTimeout(id);
+  }, [ps.scene]);
+  useEffect(() => {
+    if (ps.editor) {
+      setEditorVisible(true);
+      return;
+    }
+    const id = setTimeout(() => setEditorVisible(false), 320);
+    return () => clearTimeout(id);
+  }, [ps.editor]);
   const viewPanel = host.panels.find((p) => p.category === 'center');
   const testsFailed = program.tests.filter((x) => testRun.results[x.name] && !testRun.results[x.name].passed).length;
   const testsRan = program.tests.filter((x) => testRun.results[x.name]).length;
@@ -237,26 +260,30 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
         )}
 
         <div className="centercol" ref={centerRef}>
-          <CenterBar preset={preset} setPreset={setPreset} tabs={preset === 'debug' && !split} tab={narrowTab} setTab={setNarrowTab} />
-          <div className="stage">
-            <div className="editorarea" style={{ display: showEditor ? 'flex' : 'none' }}>
-              <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
-              {text.trim() === '' && !doc.path && <Welcome onOpen={files.open} />}
+          <div className="centerbar">
+            <ViewSlider value={layout.split} onChange={(v) => setLayout({ ...layout, split: v })} onDragging={setDragging} />
+          </div>
+          <div className={`stage${dragging || instant ? ' instant' : ''}`}>
+            <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
+              <div className="editorwrap" style={{ display: welcome ? 'none' : 'flex' }}>
+                <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+              </div>
+              {welcome && <StartPage files={files} onStart={(ch) => { setStarted(true); setTimeout(() => { const v = editor.current?.view; if (!v) return; if (ch) v.dispatch({ changes: { from: 0, insert: ch }, selection: { anchor: ch.length } }); v.focus(); }, 30); }} />}
             </div>
-            {showEditor && showScene && (
+            {ps.editor && ps.scene && (
               <Splitter
                 dir="col"
                 invert
-                value={layout.scene}
-                min={MIN.scene}
+                value={size(sceneRef.current, 'width') || ps.share * (centerWidth - SPLITTER)}
+                min={MIN_PANE}
                 measure={() => size(sceneRef.current, 'width')}
-                max={() => maxScene(size(centerRef.current, 'width'))}
-                onChange={(sceneW) => setLayout({ ...layout, scene: sceneW })}
-                onReset={() => setLayout({ ...layout, scene: DEFAULT_LAYOUT.scene })}
+                max={() => size(centerRef.current, 'width') - SPLITTER - MIN_PANE}
+                onChange={(px) => { nudge(); setLayout({ ...layout, split: px / Math.max(1, size(centerRef.current, 'width') - SPLITTER) }); }}
+                onReset={() => setLayout({ ...layout, split: 0.5 })}
               />
             )}
-            {showScene && (
-              <div className="sceneslot" ref={sceneRef} style={showEditor ? { width: layout.scene, flex: 'none', maxWidth: `calc(100% - ${320 + SPLITTER}px)` } : { flex: 1 }}>
+            {sceneMounted && (
+              <div className="sceneslot" ref={sceneRef} style={{ flex: `${ps.share} 1 0` }}>
                 {viewPanel?.render(ctx)}
               </div>
             )}
