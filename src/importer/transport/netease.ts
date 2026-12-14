@@ -445,6 +445,12 @@ export class NeteaseTransport implements Transport {
       if (m.json) link.send(m.json);
       else if (m.pyRpc) link.send(new Uint8Array([...packetWithId(200), ...m.pyRpc]));
     }
+    // ClientCacheStatus(0x81)：真实客户端进服必发；不发的话服务端可能一直把玩家当"加载中"，
+    // 表现就是命令能跑、但 auth input 的位置/朝向被完全忽略。
+    // 实测：在租赁服上发 0x81 会让会话在 5 秒内被断开（包 id/形态与该服不一致），默认关闭。
+    if (process.env.NC_CACHE_STATUS === '1') {
+      link.send(new Uint8Array([0x81, 0x00]));   // enabled=false：没有客户端缓存
+    }
     // RequestChunkRadius(32,16) —— 参数和位置都照 nc 的抓包：在 PlayerUiInit 之后、同一批里。
     link.send(new Uint8Array([0x45, 0x20, 0x10]));
     await link.flush();
@@ -511,6 +517,13 @@ export class NeteaseTransport implements Transport {
     // `delta` 之后还期望一个额外的保留字节（公开协议表里没有），漏掉就整体错位一字节。
     // 补上之后连接稳定。
     const hz = Number(process.env.NC_AUTH_HZ ?? 2);
+    // 诊断用：每 N 秒把上报的 yaw 在 0/180 之间切换，用来肉眼确认服务端是否采纳我们的 auth input。
+    if (process.env.NC_BOT_TURN === '1') {
+      setInterval(() => {
+        this.selfYaw = Math.abs(this.selfYaw - 180) < 90 ? 0 : 180;
+        process.stderr.write(`[turn] 上报 yaw=${this.selfYaw}\n`);
+      }, 4000);
+    }
     if (!(hz > 0)) return;
     const period = Math.max(50, Math.round(1000 / hz));
     this.authTimer = setInterval(() => {
@@ -912,6 +925,13 @@ export class NeteaseTransport implements Transport {
 
   /** 写告示牌：ClickBlock 打开编辑态，再用 BlockEntityData(56) 覆盖 NBT。 */
   async writeSign(pos: [number, number, number], front: string, back = '', faceOverride?: number): Promise<{ ok: boolean; detail: string }> {
+    // 实测：刚进服时实体还没"活"，第一次 tp 无效、第二次才生效。
+    // 所以写告示牌前先等一会儿，让服务端把玩家实体真正挂进世界。
+    const pre = Number(process.env.NC_PRE_SIGN_MS ?? 0);
+    if (pre > 0) {
+      if (process.env.NC_DEBUG) process.stderr.write(`[sign] 进服后等待 ${pre}ms 再写\n`);
+      await new Promise((r) => setTimeout(r, pre));
+    }
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
     if (process.env.NC_SIGN_OFFICIAL !== '0') return this.writeSignOfficial(pos, front, back);
     // 方块"没有变化"时这个服不推 UpdateBlock（`setblock` 是幂等的），而 `ClickBlock` 的
