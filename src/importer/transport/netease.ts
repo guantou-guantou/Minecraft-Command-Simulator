@@ -522,7 +522,9 @@ export class NeteaseTransport implements Transport {
           yaw: this.selfYaw,
           position: this.selfPos,
           tick: this.authTick,
-          ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
+          // 抓包实测：客户端 input_data 是 LEB128 变长位图（80 80 80 80 80 80 80 02 = bit50），
+          // 不是"个数+id 列表"。用列表编码会让服务端把后面的字段全部读错位。
+          bitsetStyle: process.env.NC_AUTH_BITSET_STYLE === 'list' ? 'list' as const : 'varint' as const,
         }));
         void this.link.flush();
         if (process.env.NC_AUTH_DEBUG) {
@@ -900,9 +902,10 @@ export class NeteaseTransport implements Transport {
       yaw: this.selfYaw,
       position: this.selfPos,
       tick: this.authTick,
-      inputData: (1n << 42n) | (1n << 34n),
+      // 抓到的客户端点击帧只有 bit50（vertical_collision）；这里保留 start_flying 给站姿用。
+      inputData: (1n << 50n) | (1n << 34n),
       transaction: w.end(),
-      ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
+      bitsetStyle: process.env.NC_AUTH_BITSET_STYLE === 'list' ? 'list' as const : 'varint' as const,
     }));
   }
 
@@ -1012,7 +1015,9 @@ export class NeteaseTransport implements Transport {
       rel.zigzag(rx).varint(ry >>> 0).zigzag(rz).u8(0).u8(0).u8(0).u8(0);
       this.link.send(rel.end());
     } else {
-      this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1' ? buildSignClick(pos, rid, face) : buildClickBlock(pos, rid, clickAt, face));
+      this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1'
+        ? buildSignClick(pos, rid, face)
+        : buildClickBlock(pos, rid, clickAt, face, Number(process.env.NC_SIGN_ITEM_ID ?? 0)));
     }
     if (process.env.NC_SIGN_DOUBLECLICK === '1') {
       // 真实客户端点开告示牌时发两个包：传统事务 + auth input 里的交互。两路一起发试试。
@@ -1034,7 +1039,7 @@ export class NeteaseTransport implements Transport {
         yaw: this.selfYaw,
         position: this.selfPos,
         tick: this.authTick,
-        ...(process.env.NC_AUTH_BITSET_STYLE === 'varint' ? { bitsetStyle: 'varint' as const } : {}),
+        bitsetStyle: process.env.NC_AUTH_BITSET_STYLE === 'list' ? 'list' as const : 'varint' as const,
       }));
       await this.link.flush();
     }

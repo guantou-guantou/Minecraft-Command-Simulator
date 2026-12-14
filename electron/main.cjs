@@ -447,8 +447,14 @@ function registerIpc() {
   /** What the child sends back that belongs to this install: kept encrypted here. Returns what the window may see (never a token, a key or a device). */
   const importerKeep = (ctx, event) => {
     if (event?.type === 'session' && event.uid && event.token) {
-      importerCore.saveSession(ctx, { uid: event.uid, token: event.token, displayName: event.displayName });
-      return { ...event, token: '' };
+      importerCore.saveSession(ctx, {
+        uid: event.uid,
+        token: event.token,
+        displayName: event.displayName,
+        sdkuid: event.sdkuid,
+        mpayToken: event.mpayToken,
+      });
+      return { ...event, token: '', mpayToken: '' };
     }
     if (event?.type === 'device' && event.device) importerCore.saveDevice(ctx, event.device);
     if (event?.type === 'key' && event.pem) importerCore.saveKeyPem(ctx, event.pem);
@@ -473,7 +479,7 @@ function registerIpc() {
     if (kind === 'sms' && !login.mobile) throw new Error('还没有保存手机号');
     if (kind === 'sms' && !login.code && !login.upstream) throw new Error('这一轮需要验证码（或先登录一次，之后会复用登录态）');
     if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
-    if (!req?.file || !Array.isArray(req?.at)) throw new Error('缺少结构文件或目标坐标');
+    if ((!req?.terminal || req?.file) && (!req?.file || !Array.isArray(req?.at))) throw new Error('缺少结构文件或目标坐标');
     if (!req?.serverNumber && !req?.roomId) throw new Error('缺少租赁服号或联机大厅房间 ID');
     const config = importerCore.buildConfig({
       key: importerCore.loadKeyPem(ctx),
@@ -484,9 +490,10 @@ function registerIpc() {
       roomPassword: req.roomPassword,
       serverId: req.serverId ? String(req.serverId) : undefined,
       serverPassword: req.serverPassword ? String(req.serverPassword) : '',
-      file: req.file,
+      file: req.file || undefined,
       at: req.at,
       signMode: req.signMode,
+      terminal: Boolean(req.terminal),
       displayName: req.displayName,
     });
     importerRun = importerCore.run({
@@ -500,12 +507,17 @@ function registerIpc() {
         importerSend({ type: 'exit', code });
       },
     });
-    importerRun.stdin.write(JSON.stringify(config));
-    importerRun.stdin.end();
+    importerRun.stdin.write(`${JSON.stringify(config)}\n`);
+    if (!req.terminal) importerRun.stdin.end();
     return { started: true };
   });
+  ipcMain.handle('importer:terminal-send', (_e, line) => {
+    const text = String(line ?? '').replace(/[\r\n]+/g, ' ').trim();
+    if (!importerRun || !importerRun.stdin.writable) throw new Error('终端没有连接');
+    if (text) importerRun.stdin.write(`${text}\n`);
+  });
   ipcMain.handle('importer:pick-file', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure', 'mcworld', 'schematic'] }, { name: 'All files', extensions: ['*'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure'] }, { name: 'All files', extensions: ['*'] }] });
     return r.canceled ? null : r.filePaths[0] || null;
   });
   // 发验证码单独跑一个短命子进程：不启动整轮导入，失败也不污染会话

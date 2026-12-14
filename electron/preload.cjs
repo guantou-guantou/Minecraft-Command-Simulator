@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('desktop', {
   importerSaveCredentials: (payload) => ipcRenderer.invoke('importer:save-credentials', payload),
   importerClearCredentials: () => ipcRenderer.invoke('importer:clear-credentials'),
   importerStart: (req) => ipcRenderer.invoke('importer:start', req),
+  importerTerminalSend: (line) => ipcRenderer.invoke('importer:terminal-send', line),
   importerCancel: () => ipcRenderer.invoke('importer:cancel'),
   importerForgetSession: () => ipcRenderer.invoke('importer:forget-session'),
   importerLogin: (req) => ipcRenderer.invoke('importer:login', req),

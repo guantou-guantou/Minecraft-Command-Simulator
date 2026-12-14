@@ -201,7 +201,14 @@ export function parseUpdateBlock(packet: Uint8Array): { position: [number, numbe
  * `BlockRuntimeID` 必须是被点方块的**真实**运行时 id（从 UpdateBlock 里读），
  * 传 0 或猜的值服务端都会直接无视这次点击。
  */
-export function buildClickBlock(pos: [number, number, number], runtimeId: number, botPos?: [number, number, number], blockFace = 1): Uint8Array {
+export function buildClickBlock(
+  pos: [number, number, number],
+  runtimeId: number,
+  botPos?: [number, number, number],
+  blockFace = 1,
+  heldItemId = 0,
+  clickAt: [number, number, number] = [0.588, 0.872, 0.75],
+): Uint8Array {
   const [x, y, z] = pos;
   const [px, py, pz] = botPos ?? [x + 0.5, y + 1.5, z + 0.5];
   const w = new Writer();
@@ -216,13 +223,25 @@ export function buildClickBlock(pos: [number, number, number], runtimeId: number
   w.zigzag(z);
   w.zigzag(blockFace);
   w.zigzag(0); // HotBarSlot
-  w.zigzag(0); // 手持空气：ItemInstance 只写 Stack.NetworkID = 0
+  if (heldItemId > 0) {
+    // 抓到的真人点击里带的是**手里真实物品**（含 NBT）。空手时服务端会判这次交互不合法。
+    w.zigzag(heldItemId);
+    w.u16le(1);      // count
+    w.varint(0);     // metadata
+    w.u8(0);         // has_stack_id
+    w.zigzag(0);     // block_runtime_id
+    const extra = new Writer().u16le(0).u32le(0).u32le(0).end();
+    w.varint(extra.length);
+    w.bytes(extra);
+  } else {
+    w.zigzag(0); // 手持空气：ItemInstance 只写 Stack.NetworkID = 0
+  }
   w.f32le(px);
   w.f32le(py);
   w.f32le(pz);
-  w.f32le(0);
-  w.f32le(0);
-  w.f32le(0);
+  w.f32le(clickAt[0]);
+  w.f32le(clickAt[1]);
+  w.f32le(clickAt[2]);
   w.varint(runtimeId);
   w.varint(1); // ClientPrediction = Success
   return w.end();

@@ -496,6 +496,8 @@ const main = async (): Promise<number> => {
 
       const cachePath = cliFile('account.json');
       let auth: { uid: string; token: string; displayName?: string } | null = null;
+      /** 本次登录/续期拿到的 mpay 会话，用于写回缓存。 */
+      let mpaySession: { sdkuid: string; mpayToken: string } | null = null;
       if (values.reuse) {
         if (!existsSync(cachePath)) {
           throw new Error(`没有 ${cachePath}：先不带 --reuse 跑一次（它会走 mpay + pe-auth 并把 uid/token 存下来）`);
@@ -505,13 +507,27 @@ const main = async (): Promise<number> => {
           token?: string;
           displayName?: string;
           display_name?: string;
+          sdkuid?: string;
+          mpayToken?: string;
         };
         if (!rawCache.uid || !rawCache.token) throw new Error(`${cachePath} 里缺 uid 或 token`);
         auth = { uid: rawCache.uid, token: rawCache.token, displayName: rawCache.displayName ?? rawCache.display_name };
         process.stderr.write(`复用 ${cachePath} 里的 uid=${auth.uid}\n`);
         // A cached user-token goes stale silently; the display-name call is the cheapest probe.
         const probe = await realDisplayName(auth.uid, auth.token);
-        if (!probe) {
+        if (!probe && rawCache.sdkuid && rawCache.mpayToken) {
+          // game-token 过期但 mpay 会话还在 → 直接续期，不需要短信
+          process.stderr.write('  user-token 过期，用 mpay 会话续期…\n');
+          const { refreshGameToken } = await import('./naccount/login.ts');
+          try {
+            const fresh = await refreshGameToken(rawCache.sdkuid, rawCache.mpayToken, await cliDevice());
+            auth = { uid: fresh.uid, token: fresh.token, displayName: fresh.displayName };
+            process.stderr.write('  续期成功\n');
+          } catch (err) {
+            process.stderr.write(`  续期失败（mpay 会话也过期了）：${(err as Error).message}\n`);
+            auth = null;
+          }
+        } else if (!probe) {
           process.stderr.write('  缓存的 user-token 已失效，重新登录一次\n');
           auth = null;
         } else {
@@ -532,6 +548,7 @@ const main = async (): Promise<number> => {
           }
           const result = await loginWithSms(values.phone, values['sms-code'], await cliDevice());
           auth = { uid: result.uid, token: result.token, displayName: result.displayName };
+          mpaySession = result.sdkuid && result.mpayToken ? { sdkuid: result.sdkuid, mpayToken: result.mpayToken } : null;
         } else {
         process.stderr.write('1/5 mpay 登录…\n');
         const acc = await loginPassword(values.account, password, await cliDevice());
@@ -548,13 +565,15 @@ const main = async (): Promise<number> => {
           udid: acc.device.udid,
         });
         auth = { uid: pe.uid, token: pe.token };
+        mpaySession = { sdkuid: acc.sdkuid, mpayToken: acc.mpayToken };
         }
       }
       process.stdout.write(`uid ${auth.uid} token ${auth.token.slice(0, 6)}…\n`);
       const displayName = auth.displayName || (await realDisplayName(auth.uid, auth.token)) || values.display || previousDisplayName();
       if (!displayName) throw new Error('拿不到昵称：pe-user-detail 没返回，加 --display <昵称> 再跑一次');
       auth.displayName = displayName;
-      writeFileSync(cachePath, JSON.stringify(auth), { mode: 0o600 });
+      const cacheOut = mpaySession ? { ...auth, ...mpaySession } : auth;
+      writeFileSync(cachePath, JSON.stringify(cacheOut), { mode: 0o600 });
 
       if (values['server-number'] && !values['server-id']) {
         process.stderr.write(`按服号检索 server_id：${values['server-number']}…\n`);

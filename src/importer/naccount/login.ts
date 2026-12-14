@@ -18,6 +18,12 @@ export interface LoginResult {
   displayName: string;
   /** 手机号首次登录时网易会新建账号 */
   isNewUser?: boolean;
+  /**
+   * mpay 的会话凭据。gameToken 只活几十分钟，但这两个能活几小时到几天——
+   * 存下来之后过期时只要重跑 `uni_sauth → pe-authentication` 就能换新的，不必再发短信。
+   */
+  sdkuid?: string;
+  mpayToken?: string;
 }
 
 const tail = async (acc: Accounts, template = LOGIN_TEMPLATE as unknown as PeTemplate): Promise<LoginResult> => {
@@ -32,8 +38,22 @@ const tail = async (acc: Accounts, template = LOGIN_TEMPLATE as unknown as PeTem
     clientIp: acc.device.clientIp,
   });
   const displayName = (await _display(pe.uid, pe.token)) || '';
-  return { uid: pe.uid, token: pe.token, displayName };
+  return { uid: pe.uid, token: pe.token, displayName, sdkuid: acc.sdkuid, mpayToken: acc.mpayToken };
 };
+
+/**
+ * 用保存下来的 mpay 会话**续期**：不需要短信、不需要密码。
+ * 只有 mpay 会话本身失效时才需要重新登录。
+ */
+export async function refreshGameToken(
+  sdkuid: string,
+  mpayToken: string,
+  device: Device,
+  template = LOGIN_TEMPLATE as unknown as PeTemplate,
+): Promise<LoginResult> {
+  const acc: Accounts = { sdkuid, mpayToken, device };
+  return tail(acc, template);
+}
 
 /** 邮箱 + 密码。 */
 export async function loginWithPassword(account: string, password: string, device: Device): Promise<LoginResult> {

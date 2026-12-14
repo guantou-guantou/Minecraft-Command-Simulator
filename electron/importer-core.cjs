@@ -81,7 +81,15 @@ const clearCredentials = ({ userData }) => {
 /** 登录态（uid + token）加密存盘：下次启动直接复用，不必再要密码或验证码。 */
 const saveSession = ({ userData, crypto: crypt }, session) => {
   if (!crypt || !crypt.isAvailable()) return { saved: false };
-  const payload = { uid: String(session.uid), token: String(session.token), displayName: String(session.displayName || ''), savedAt: new Date().toISOString() };
+  const payload = {
+    uid: String(session.uid),
+    token: String(session.token),
+    displayName: String(session.displayName || ''),
+    // mpay 会话（不是游戏 token）：游戏 token 过期时用它静默续期，不必再走短信
+    ...(session.sdkuid ? { sdkuid: String(session.sdkuid) } : {}),
+    ...(session.mpayToken ? { mpayToken: String(session.mpayToken) } : {}),
+    savedAt: new Date().toISOString(),
+  };
   fs.writeFileSync(sessionFile(userData), crypt.encrypt(JSON.stringify(payload)), { mode: 0o600 });
   return { saved: true };
 };
@@ -305,7 +313,7 @@ const run = ({ appRoot, userData, crypto: crypt, env, execPath, onEvent, onExit,
  * (optional — the child looks it up when it is missing). `password` is the rental server password.
  * `at` is the world position the structure is pasted at.
  */
-const buildConfig = ({ key, device, login, serverNumber, serverId, serverPassword, roomId, roomPassword, file, at, signMode, displayName }) => ({
+const buildConfig = ({ key, device, login, serverNumber, serverId, serverPassword, roomId, roomPassword, file, at, signMode, displayName, terminal }) => ({
   login,
   server: roomId !== undefined ? {
     kind: 'lobby',
@@ -316,7 +324,8 @@ const buildConfig = ({ key, device, login, serverNumber, serverId, serverPasswor
     ...(serverId ? { id: String(serverId) } : {}),
     ...(serverPassword ? { password: String(serverPassword) } : {}),
   },
-  import: { file, at, ...(signMode !== undefined ? { signMode } : {}) },
+  ...(file ? { import: { file, at, ...(signMode !== undefined ? { signMode } : {}) } } : {}),
+  ...(terminal ? { terminal: true } : {}),
   ...(key ? { key } : {}),
   ...(device ? { device } : {}),
   ...(displayName ? { displayName } : {}),

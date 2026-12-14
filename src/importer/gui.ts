@@ -72,7 +72,7 @@ export type GuiEvent =
   | { type: 'device'; device: Device }
   /** A new session key was made: the main process keeps it (encrypted) for the next run. */
   | { type: 'key'; pem: string }
-  | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean };
+  | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean; sdkuid?: string; mpayToken?: string };
 
 /** 配置校验单独抽出来，好在没有网络的情况下测。 */
 export function validateConfig(raw: unknown): GuiConfig {
@@ -184,7 +184,15 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
         ? await loginWithPassword((config.login as { account: string }).account, (config.login as { password: string }).password, dev!.device)
         : await loginWithSms((config.login as { mobile: string }).mobile, (config.login as { code: string }).code, dev!.device, (config.login as { upstream?: string }).upstream);
     // 把 token 交回主进程（加密保存）；复用的那份也回传，主进程可以刷新时间戳
-    emit({ type: 'session', uid: auth.uid, token: auth.token, displayName: auth.displayName || config.displayName || '', reused });
+    emit({
+      type: 'session',
+      uid: auth.uid,
+      token: auth.token,
+      displayName: auth.displayName || config.displayName || '',
+      reused,
+      // mpay 会话：gameToken 过期时用它续期，避免每次都要短信
+      ...(('sdkuid' in auth && auth.sdkuid) ? { sdkuid: auth.sdkuid, mpayToken: (auth as { mpayToken?: string }).mpayToken } : {}),
+    });
     stage('login', 'done', `${reused ? '复用登录态' : '已登录'} uid ${auth.uid}`);
 
     if (config.loginOnly) {
