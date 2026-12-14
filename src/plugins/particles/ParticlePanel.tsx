@@ -141,6 +141,7 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
     return [...m];
   }, [particles.length, tab.winIdx, tab.region.on, tab.region.c.join(), tab.region.r, tab.id]);
 
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   useEffect(() => {
     const c = canvas.current;
     const g = c?.getContext('2d');
@@ -148,6 +149,7 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
     const { w, h } = dims;
     const { center, radius } = fit;
     const view = tab.view;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     g.fillStyle = '#141414';
     g.fillRect(0, 0, w, h);
@@ -298,8 +300,9 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
       </div>
       <canvas
         ref={canvas}
-        width={dims.w}
-        height={dims.h}
+        width={Math.round(dims.w * dpr)}
+        height={Math.round(dims.h * dpr)}
+        style={{ width: dims.w, height: dims.h }}
         className="pcanvas"
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY, moved: 0 };

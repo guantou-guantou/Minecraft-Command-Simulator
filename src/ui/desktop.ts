@@ -122,6 +122,8 @@ export type PackStatus = { path: string } & ({ ok: true; name: string; version: 
 
 export interface DesktopApi {
   version(): Promise<string>;
+  /** Opens the example script as a new, unsaved tab. */
+  openExample(): Promise<void>;
   launchFile(): Promise<FileResult | null>;
   openDialog(): Promise<FileResult | null>;
   readFile(path: string): Promise<FileResult | null>;

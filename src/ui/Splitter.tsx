@@ -41,6 +41,9 @@ export function Splitter({ dir, value, min, max, measure, invert = false, onChan
       role="separator"
       aria-orientation={dir === 'col' ? 'vertical' : 'horizontal'}
       tabIndex={0}
+      aria-label={t('split.tip')}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
       title={t('split.tip')}
       onDoubleClick={onReset}
       onKeyDown={onKey}

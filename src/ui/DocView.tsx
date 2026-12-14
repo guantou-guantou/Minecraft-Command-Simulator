@@ -20,8 +20,10 @@ import { BottomPanel } from './docview/BottomPanel.tsx';
 import { CenterBar } from './docview/CenterBar.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
 import { InspectorPane } from './docview/InspectorPane.tsx';
+import { Inspector } from './Inspector.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
+import { Welcome } from './docview/Welcome.tsx';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
@@ -75,6 +77,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const sceneRef = useRef<HTMLDivElement>(null);
   const [centerWidth, setCenterWidth] = useState(900);
   const [narrowTab, setNarrowTab] = useState<'editor' | 'scene'>('editor');
+  const [selSeq, setSelSeq] = useState(0);
 
   useEffect(() => {
     const el = benchRef.current;
@@ -97,6 +100,11 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const scene = useMemo(() => sceneFrom(text, program, [...library.current.keys(), ...sim.world.structures.keys()]), [text, program, sim, s.rev]);
   const errLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
 
+  useEffect(() => {
+    if (!sel) return;
+    setSelSeq((n) => n + 1);
+    if (benchWidth < 1120 && !layout.bottomOpen) setLayout({ ...layout, bottomOpen: true });
+  }, [sel]);
   const jumpNow = (line: number, span?: { from: number; to: number }) => {
     const view = editor.current?.view;
     if (!view || line < 1) return;
@@ -142,7 +150,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const viewPanel = host.panels.find((p) => p.category === 'center');
   const testsFailed = program.tests.filter((x) => testRun.results[x.name] && !testRun.results[x.name].passed).length;
   const testsRan = program.tests.filter((x) => testRun.results[x.name]).length;
-  const narrow = benchWidth < 900;
+  const narrow = benchWidth < 1120;
   const inspectorShown = layout.inspectorOpen && !narrow;
   const pick = (c: Cat) => {
     if (layout.sideOpen && cat === c) setLayout({ ...layout, sideOpen: false });
@@ -233,6 +241,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           <div className="stage">
             <div className="editorarea" style={{ display: showEditor ? 'flex' : 'none' }}>
               <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+              {text.trim() === '' && !doc.path && <Welcome onOpen={files.open} />}
             </div>
             {showEditor && showScene && (
               <Splitter
@@ -264,7 +273,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
             />
           )}
-          <BottomPanel s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== text} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
+          <BottomPanel inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector sim={sim} sel={sel} program={program} jump={jump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== text} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
         </div>
 
         {inspectorShown && (

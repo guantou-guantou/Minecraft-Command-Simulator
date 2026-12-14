@@ -154,7 +154,7 @@ function numbersFor(state: EditorState): string[] {
 
 const theme = EditorView.theme(
   {
-    '&': { height: '100%', backgroundColor: '#1e1e1e', color: '#d4d4d4', fontSize: '13px' },
+    '&': { height: '100%', backgroundColor: 'var(--bg)', color: '#d4d4d4', fontSize: '13px' },
     '.cm-scroller': { fontFamily: 'Consolas, "Courier New", monospace', lineHeight: '18px', overflow: 'auto' },
     '.cm-content': { caretColor: '#fff', padding: '4px 0 24px' },
     '.cm-line': { padding: '0 8px' },
@@ -163,11 +163,11 @@ const theme = EditorView.theme(
     '&.cm-focused': { outline: 'none' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: '#264f78aa !important' },
     '.cm-cursor': { borderLeftColor: '#fff' },
-    '.cm-tooltip': { backgroundColor: '#252526', border: '1px solid #454545', color: '#d4d4d4' },
+    '.cm-tooltip': { backgroundColor: 'var(--bg-1)', border: '1px solid #454545', color: '#d4d4d4' },
     '.cm-tooltip-autocomplete ul': { fontFamily: 'Consolas, "Courier New", monospace', fontSize: '12px' },
-    '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#04395e', color: '#fff' },
+    '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--select-bg)', color: '#fff' },
     '.cm-completionDetail': { color: '#888', marginLeft: '12px', fontStyle: 'normal' },
-    '.cm-panels': { backgroundColor: '#252526', color: '#d4d4d4' },
+    '.cm-panels': { backgroundColor: 'var(--bg-1)', color: '#d4d4d4' },
     '.cm-panels input, .cm-panels button': { fontSize: '12px' },
     '.cm-searchMatch': { backgroundColor: '#515c6a88' },
     '.cm-searchMatch-selected': { backgroundColor: '#a8ac9455' },

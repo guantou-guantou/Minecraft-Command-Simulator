@@ -59,6 +59,10 @@ export function addDoc(s: Docs, text: string, path: string | null = null, fileNa
 
 /** A new untitled tab holding generated text; it counts as unsaved so closing it asks first. */
 export function addScriptDoc(s: Docs, text: string): Docs {
+  const active = activeDoc(s);
+  if (active && isPristine(active)) {
+    return { ...s, docs: s.docs.map((d) => (d.id === active.id ? { ...d, text, savedText: '' } : d)) };
+  }
   const added = addDoc(s, text);
   return { ...added, docs: added.docs.map((d) => (d.id === added.activeId ? { ...d, savedText: '' } : d)) };
 }

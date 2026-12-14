@@ -45,7 +45,7 @@ export function ResultView({ result, logText }: Props) {
   );
   return (
     <div className="resultview">
-      <div className={`nxstatus ${banner.cls}`}><Icon name={banner.icon} size={15} /> <b>{t(banner.key)}</b></div>
+      <div className={`nxstatus noicon ${banner.cls}`}><Icon name={banner.icon} size={15} /> <b>{t(banner.key)}</b></div>
       {group('ok', t('res.confirmed'), conf)}
       {group('error', t('res.failedGroup'), fail)}
       {group('warning', t('res.skipped'), skip)}

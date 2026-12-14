@@ -16,10 +16,12 @@ export function Fmbe3D({ sim, label, axesLabel }: { sim: Simulation; label: stri
 
   const models = sim.world.entities.filter((e) => Object.keys(e.molang).some((k) => NAMES.has(k)));
 
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   useEffect(() => {
     const c = canvas.current;
     const g = c?.getContext('2d');
     if (!c || !g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#141414';
     g.fillRect(0, 0, W, H);
     const center: Vec3 = models.length
@@ -95,8 +97,9 @@ export function Fmbe3D({ sim, label, axesLabel }: { sim: Simulation; label: stri
     <div>
       <canvas
         ref={canvas}
-        width={W}
-        height={H}
+        width={Math.round(W * dpr)}
+        height={Math.round(H * dpr)}
+        style={{ width: W, height: H }}
         className="pcanvas"
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY };

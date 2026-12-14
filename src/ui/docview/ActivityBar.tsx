@@ -1,3 +1,4 @@
+import { arrowKeys } from '../arrowKeys.ts';
 import { Icon, type IconName } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
 
@@ -19,7 +20,7 @@ interface Props {
 export function ActivityBar({ cat, open, onSelect }: Props) {
   const t = useT();
   return (
-    <nav className="activitybar" aria-label="Activity bar">
+    <nav className="activitybar" aria-label="Activity bar" onKeyDown={arrowKeys(true, false)}>
       {ITEMS.map((it) => (
         <button key={it.cat} data-cat={it.cat} className={open && cat === it.cat ? 'on' : ''} title={t(it.key)} aria-label={t(it.key)} aria-pressed={open && cat === it.cat} onClick={() => onSelect(it.cat)}>
           <Icon name={it.icon} size={22} />

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { sceneFrom } from '../../language/complete.ts';
 import { joinScript, wrapScript } from '../../language/format.ts';
 import { MISSING_SLASH_THRESHOLD, addSlashes, findMissingSlash } from '../../language/missing-slash.ts';
 import { CodeEditor, type EditorHandle } from '../CodeEditor.tsx';
+import { Icon } from '../Icon.tsx';
 import { loadHintMode, saveHintMode, type HintMode } from '../hints.ts';
 import { useT } from '../I18n.tsx';
 
@@ -26,20 +27,35 @@ export function EditorPane({ text, setText, errLines, spans, scene, curLine, edi
   }, [missingSlash.length]);
   const [showEol, setShowEol] = useState(false);
   const [hintMode, setHintMode] = useState<HintMode>(loadHintMode);
+  const [optOpen, setOptOpen] = useState(false);
+  const optRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!optOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!optRef.current?.contains(e.target as Node)) setOptOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [optOpen]);
   return (
     <div className="pane">
       <h3>
         {t('script.title')}
-        <span className="tools">
-          <label><input type="checkbox" checked={softWrap} onChange={(e) => setSoftWrap(e.target.checked)} /> {t('script.wrap')}</label>
-          <label title={t('script.hintTip')}>{t('script.hint')} <select value={hintMode} onChange={(e) => { const m = e.target.value as HintMode; setHintMode(m); saveHintMode(m); }}>
-            <option value="bar">{t('script.hintBar')}</option>
-            <option value="float">{t('script.hintFloat')}</option>
-            <option value="off">{t('script.hintOff')}</option>
-          </select></label>
-          <label title={t('script.eolTip')}><input type="checkbox" checked={showEol} onChange={(e) => setShowEol(e.target.checked)} /> {t('script.eol')}</label>
-          <button title={t('script.splitTip')} onClick={() => setText(wrapScript(text, 100))}>{t('script.split')}</button>
-          <button title={t('script.joinTip')} onClick={() => setText(joinScript(text))}>{t('script.join')}</button>
+        <span className="tools" ref={optRef}>
+          <button className={optOpen ? 'on' : ''} aria-expanded={optOpen} onClick={() => setOptOpen(!optOpen)}><Icon name="sliders" size={14} /> {t('script.options')}</button>
+          {optOpen && (
+            <div className="optpop">
+              <label><input type="checkbox" checked={softWrap} onChange={(e) => setSoftWrap(e.target.checked)} /> {t('script.wrap')}</label>
+              <label title={t('script.hintTip')}>{t('script.hint')} <select value={hintMode} onChange={(e) => { const m = e.target.value as HintMode; setHintMode(m); saveHintMode(m); }}>
+                <option value="bar">{t('script.hintBar')}</option>
+                <option value="float">{t('script.hintFloat')}</option>
+                <option value="off">{t('script.hintOff')}</option>
+              </select></label>
+              <label title={t('script.eolTip')}><input type="checkbox" checked={showEol} onChange={(e) => setShowEol(e.target.checked)} /> {t('script.eol')}</label>
+              <button title={t('script.splitTip')} onClick={() => setText(wrapScript(text, 100))}>{t('script.split')}</button>
+              <button title={t('script.joinTip')} onClick={() => setText(joinScript(text))}>{t('script.join')}</button>
+            </div>
+          )}
         </span>
       </h3>
       {missingSlash.length >= MISSING_SLASH_THRESHOLD && missingSlash.length > slashIgnored && (

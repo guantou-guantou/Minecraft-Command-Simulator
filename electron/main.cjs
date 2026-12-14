@@ -208,6 +208,7 @@ function openFailed(file, e) {
 
 function registerIpc() {
   ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('app:open-example', () => openExample());
   ipcMain.handle('file:launch', () => {
     const file = launchFile;
     launchFile = null;

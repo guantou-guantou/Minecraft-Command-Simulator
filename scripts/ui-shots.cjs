@@ -10,6 +10,11 @@ app.whenReady().then(async () => {
   const [sw, sh] = (process.env.SHOT_SIZE || '1600x950').split('x').map(Number); win.setSize(sw, sh);
   await sleep(2500);
   const js = (s) => win.webContents.executeJavaScript(s);
+  if (process.env.SHOT_ZOOM) win.webContents.setZoomFactor(Number(process.env.SHOT_ZOOM));
+  if (process.env.SHOT_LANG) {
+    await js(`(() => { const sel = document.querySelector('.langsel'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, ${JSON.stringify(process.env.SHOT_LANG)}); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(500);
+  }
   const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(`${out}/${prefix}-${name}.png`, img.toPNG()); console.log('SHOT', name); };
   // example script in the editor
   if (process.env.SHOT_IMPORT_FILE) {

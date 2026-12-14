@@ -37,7 +37,7 @@ export function ConfirmCard({ plan, loading, serverText, sceneDim, onConfirm, on
         </tbody>
       </table>
       {sceneDim && sceneDim !== 'overworld' && <p className="muted">{t('confirm.sceneDim', { dim: sceneDim })}</p>}
-      <div className="nxstatus warn"><Icon name="warning" size={14} /> <b>{t('confirm.risk')}</b>: {t('confirm.riskText')}</div>
+      <div className="nxstatus warn noicon"><Icon name="warning" size={14} /> <b>{t('confirm.risk')}</b>: {t('confirm.riskText')}</div>
       {plan.warnings.map((w) => <div key={w} className="muted"><Icon name="info" size={13} /> {w}</div>)}
       {plan.degradedTotal > 0 && (
         <div className="invsec">

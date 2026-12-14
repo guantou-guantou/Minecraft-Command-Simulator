@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import type { PanelSpec, PluginContext, PluginHost } from '../../plugins/host.ts';
 import type { Program } from '../../language/types.ts';
 import type { Simulation } from '../../engine/simulation.ts';
+import { arrowKeys } from '../arrowKeys.ts';
 import { useT } from '../I18n.tsx';
 import type { Selection } from '../Inspector.tsx';
 import type { Cat } from './ActivityBar.tsx';
@@ -69,7 +70,7 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
   return (
     <div className="sidepanel" ref={panelRef} style={{ width, display: hidden ? 'none' : 'flex' }}>
       {tabs.length > 0 && (
-        <div className="sidetabs" role="tablist">
+        <div className="sidetabs" role="tablist" onKeyDown={arrowKeys(false, true)}>
           {tabs.map((x) => (
             <button key={x.id} role="tab" aria-selected={x.id === current?.id} className={`ptab${x.id === current?.id ? ' on' : ''}`} onClick={() => setSubs({ ...subs, [cat]: x.id })}>{x.label}</button>
           ))}
