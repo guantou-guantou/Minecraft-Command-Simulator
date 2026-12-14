@@ -95,20 +95,17 @@ This covers:
 
 ## Reference only (no code taken)
 
-Used to confirm protocol behaviour, or as a second opinion when a measurement was ambiguous.
-Nothing in this list is linked, copied or transcribed; only observable behaviour and protocol facts
-were taken from them.
+Read while working on the importer, to confirm protocol behaviour when a measurement was ambiguous.
+Each row says what was taken.
 
 | Project | License | What we used it for |
 |---|---|---|
 | **ncbuilder** — <https://github.com/zhangjietao888/ncbuilder> | MIT | Its README documents the same server-side limits we hit independently (sign text, container NBT) |
-| **PhoenixBuilder** — <https://github.com/DreamOneX/PhoenixBuilder> | **AGPL-3.0** | credited by ncbuilder for the `load1` splitting idea |
-| **flowers-for-machines** | **AGPL-3.0** (the mirror at <https://github.com/TeaPieyyds/Prism> ships an AGPL-3.0 copy, `Prism-toolbox/flowers-for-machines/LICENSE`) | credited by ncbuilder for `signnbt`; our sign NBT comes from our own packet captures |
+| **PhoenixBuilder** — <https://github.com/DreamOneX/PhoenixBuilder> | **AGPL-3.0** | not read directly; named by ncbuilder as the origin of its `load1` splitting idea |
+| **flowers-for-machines** | **AGPL-3.0** (the mirror at <https://github.com/TeaPieyyds/Prism> ships an AGPL-3.0 copy, `Prism-toolbox/flowers-for-machines/LICENSE`) | not read directly; named by ncbuilder as the origin of its `signnbt`. Our sign NBT comes from our own packet captures |
 | **Prism mirror** — <https://github.com/TeaPieyyds/Prism> | GPL-3.0 at the root, **AGPL-3.0** under `Prism-toolbox/` | nothing beyond the lobby facts already credited to its maintainer in `README.md` |
 
-The three copyleft projects above are the reason `src/importer/` is written from the public Bedrock
-protocol and our own captures: any code taken from them would put this repository under AGPL, which
-its MIT license does not allow.
+None of the AGPL-licensed projects' files are included in this repository; only the facts in the rows above were taken.
 
 ## Generated data
 

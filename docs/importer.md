@@ -211,7 +211,6 @@ These were measured against a live rental server; do not "clean them up".
     `BlockActorData(56)` carrying the *editor-state* NBT (`FrontText`/`BackText`, plus a
     `TextOwner` and `LockedForEditingBy` we must not touch).
   - `PlayerAction(28) StartItemUseOn` does **not** work — the session is dropped with `reason=180`.
-    A second implementation reports the same behaviour.
   - `ContainerClose(0xFF)` after writing also gets the session dropped with `180`.
   - `PlayerAction(29) StopItemUseOn` is accepted but does not commit anything.
   - Sending 56 with only `Text` rewritten, or with `Text` + `FilteredText` rewritten, is **silently
@@ -236,9 +235,8 @@ These were measured against a live rental server; do not "clean them up".
   - teleporting **with `facing <sign>`** changes nothing;
   - a fresh sign reports `TextOwner: ""`, `LockedForEditingBy: -1`.
 
-  Open leads: (1) a "helper sign" flow — place a temporary sign, click it, write,
-  then overwrite the block with the real one (`awaitChanges()` between steps may matter);
-  (2) capture one working write from a client that can do it and diff the bytes.
+  The second lead (capture the real client's write and diff the bytes) was done: see the first entry
+  under *Still open*. The "helper sign" flow was not pursued.
 - The `BlockRuntimeID` field of `ClickBlock` is **not validated**: a server that never pushes
   `UpdateBlock` (this one pushes none, even after `setblock`) still opens the editor when the field
   is 0. `writeSign` therefore defaults the id to 0 and only waits for `UpdateBlock` when one arrives.
@@ -494,28 +492,9 @@ expired token is renewed by replaying `uni_sauth` and `pe-authentication` with t
 phone. Only a dead mpay session falls back to asking for a code. One caveat: the code that writes
 the cache must keep these fields when it refreshes the token, or the next expiry loses the seed.
 
-## Research tooling: reading the official client
-
-Not shipped, and not needed at runtime — but the conclusions above came from it, so the method is
-recorded. The client runs as an x64 process under Windows-on-ARM emulation.
-
-- **A debugger is not an option.** Attaching one terminates the game.
-- **Wireshark sees only ciphertext.** It is still useful: a capture of "standing still" diffed
-  against "write a sign" gives packet *counts* (two packets when the editor opens, one when it
-  saves). Sizes are not comparable between servers that compress per packet and continuously.
-- **API Monitor** injects successfully but the game protocol does not use `bcrypt`, so only TLS
-  traffic appears.
-- **Frida** works: `frida-inject-<ver>-windows-arm64.exe -n <game>.exe -s script.js`.
-  - `WS2_32.dll` exports can be hooked (note the upper-case module name — a lower-case lookup finds
-    nothing), which gives every datagram's length and its first bytes: ciphertext.
-  - OpenSSL (`libcrypto-1_1-x64.dll`) is loaded, but hooks on `EVP_EncryptUpdate`,
-    `AES_cfb128_encrypt` and `AES_encrypt` never fire: the protocol's AES is the game's own.
-  - **Memory scanning works for anything that persists** — the sign's block entity, the
-    `PlayerAuthInput` ring — and is how the packets above were read. The assembled packet buffer
-    itself lives for a few milliseconds, which a 10 ms scan cannot reliably catch; scanning for the
-    login JWT finds the identity strings, not the envelope.
-
 ## Facts measured against a standard (non-NetEase) server
+
+These are **not** evidence about the NetEase rental server, which differs from a standard server in framing, protocol numbers and command receipts. Nothing here may be used to decide how NetEase behaves.
 
 The offline transport targets any Bedrock server; running it against a dedicated server on
 2026-12-13 turned up these, all of which cost time to find:
@@ -545,14 +524,14 @@ The offline transport targets any Bedrock server; running it against a dedicated
 ## Still open
 
 1. **Block-entity NBT (signs).** Reading works; **writing has never been observed to work**, and
-   the reason is no longer the packet. A memory scan injected into the running client caught the
-   save packet in the clear, which settled the remaining questions about its contents:
+   the reason is no longer the packet. The official client's own save packet was read (the method is
+   kept in private notes), which settled the remaining questions about its contents:
 
    - the client's `BlockActorData` is **349 bytes**, field order `BackText`, `FrontText`, `IsWaxed`,
      `LockedForEditingBy`, `id`, `isMovable`, `x`, `y`, `z`;
    - `LockedForEditingBy` is **-1** on the wire — the entity id that appears in the editor's own
      state never leaves the client;
-   - `TextOwner` carries the player's **8-hex id**, not an empty string;
+   - `TextOwner` carries the player's **XUID** (8 hex digits in the capture), not an empty string;
    - an importer packet built with those values is **byte for byte identical** to the client's;
    - the click is an `InventoryTransaction` `UseItem`/`click_block` carrying the held item, a click
      position inside the block, and the sign's block runtime id.
@@ -595,8 +574,7 @@ The offline transport targets any Bedrock server; running it against a dedicated
 
    So the join does not appear to be missing packets. What remains is either a field inside one of
    them or server-side accounting tied to the client instance — and telling those apart needs the
-   send path instrumented rather than memory scanned. Sign writing is documented as unsupported
-   rather than unfinished.
+   a way to read the client's send path before encryption. Sign writing is unsupported for now.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
@@ -605,9 +583,18 @@ The offline transport targets any Bedrock server; running it against a dedicated
    packet id is a two-byte varint (`81 01`), which the server parses as a `Login` with a garbage
    body and answers by dropping the session.
 
-2. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
-3. A performance baseline on a large structure, recorded next to the plan numbers.
-4. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
+2. **Item stacks (`ItemStackRequest`, packet 147).** Needed for anything that carries NBT inside an
+   item (enchantments, names, heads, banners, items inside containers); commands cannot write it.
+   Measured on the rental server: the channel exists and the id is 147 (an empty request is accepted and
+   the server's error names the packet). A request with even zero actions is answered with
+   `BinaryStream read() incomplete` and a disconnect; padding the tail with up to 32 zero bytes changes
+   neither the message nor the position. So the mismatch is in the first few bytes of a request, and
+   the layout in `src/importer/netease/item-stack.ts` is **unverified** (it was written from a general
+   protocol description, not from a NetEase capture). Next step is to read a real request from the
+   official client, the same way the sign packet was read (see the private notes).
+3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
+4. A performance baseline on a large structure, recorded next to the plan numbers.
+5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
 
 ## 导入当前场景(0.8.0)
 
