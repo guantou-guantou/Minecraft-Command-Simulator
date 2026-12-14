@@ -312,3 +312,20 @@ test('终端模式：配置不需要结构文件，main 进程的配置带 termi
   assert.equal(built.terminal, true);
   assert.equal('import' in built, false);
 });
+
+test('预览模式：不需要登录和服务器，读文件出计划就结束', async () => {
+  const { runGui } = await import('../src/importer/gui.ts');
+  const cfg = validateConfig({ previewOnly: true, import: { file: 'tests/fixtures/test_structure.mcstructure', at: [0, 64, 0] } });
+  assert.equal(cfg.previewOnly, true);
+  const events: { type: string; summary?: Record<string, unknown> }[] = [];
+  const ok = await runGui(cfg, (e) => events.push(e as never));
+  assert.equal(ok, true);
+  assert.deepEqual(events.map((e) => e.type), ['plan']);
+  const s = events[0].summary as { blocks: number; from: number[]; to: number[]; size: number[] };
+  assert.equal(s.blocks, 12);
+  assert.equal(s.from[1], 64);
+  assert.equal(s.size.every((n) => n >= 1), true);
+  const bad = await runGui(validateConfig({ previewOnly: true, import: { file: 'tests/fixtures/nope.bdx', at: [0, 0, 0] } }), (e) => events.push(e as never));
+  assert.equal(bad, false);
+  assert.equal(events[events.length - 1].type, 'error');
+});

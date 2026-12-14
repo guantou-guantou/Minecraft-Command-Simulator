@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { desktop, type ImporterEvent, type ImporterStatus } from '../../ui/desktop.ts';
+import { desktop, type ImporterEvent, type ImporterPlanSummary, type ImporterStatus } from '../../ui/desktop.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 import type { Dimension } from '../../language/dimension.ts';
 import { SceneExportError } from '../../engine/scene-export.ts';
 import { guardFunctions } from '../../ui/functionsGuard.ts';
 import { sceneToBdx, toBase64 } from './sceneBdx.ts';
+import { ConfirmCard } from './ConfirmCard.tsx';
+import { copyText } from './clipboard.ts';
+import { redactText } from './redact.ts';
+import { classifyResult } from './result.ts';
+import { ResultView } from './ResultView.tsx';
 
 /**
  * 导入面板：登录一次（邮箱密码 / 手机验证码），之后每次只需要结构文件 + 坐标。
@@ -41,6 +46,11 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [perm, setPerm] = useState('');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState('');
+  const [plan, setPlan] = useState<ImporterPlanSummary | null>(null);
+  const planRef = useRef<ImporterPlanSummary | null>(null);
+  const [confirm, setConfirm] = useState<{ file: string; at: [number, number, number]; sceneDim: string | null } | null>(null);
+  const [lastSummary, setLastSummary] = useState<Record<string, unknown> | null>(null);
+  const [logCopied, setLogCopied] = useState(false);
   const [termOn, setTermOn] = useState(false);
   const [withTerm, setWithTerm] = useState(true);
   const [term, setTerm] = useState<string[]>([]);
@@ -84,6 +94,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         if (termLive.current) setRunning(false);
         const n = (key: string) => Number(s[key] ?? 0);
         const verifyOnly = s.signMode === 'verify';
+        if (!verifyOnly) {
+          setLastSummary(s);
+          return;
+        }
         const parts = [t(event.ok ? (verifyOnly ? 'importer.signCheckDone' : 'importer.done') : 'importer.partial')];
         if (!verifyOnly) parts.push(t('importer.receipts', { ok: n('ok'), rejected: n('rejected'), timeouts: n('timeouts'), ms: n('ms') }));
         if (n('signs')) parts.push(t('importer.signResult', { sent: n('signsSent'), matched: n('signsMatched'), total: n('signs') }));
@@ -234,6 +248,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const start = async (over?: { file: string; at: [number, number, number] }) => {
     setTerm([]);
     setResult('');
+    setLastSummary(null);
     setProgress(null);
     setRunning(true);
     try {
@@ -253,6 +268,32 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     }
   };
 
+  /** Reads the file and plans the import offline, then shows the check page; nothing is sent until it is confirmed. */
+  const request = async (over?: { file: string; at: [number, number, number]; sceneDim?: string }) => {
+    const f = over?.file ?? file;
+    const a = over?.at ?? (at.map(Number) as [number, number, number]);
+    if (signMode === 'verify') return start(over);
+    setResult('');
+    setLastSummary(null);
+    setPlan(null);
+    planRef.current = null;
+    setConfirm({ file: f, at: a, sceneDim: over?.sceneDim ?? null });
+    try {
+      const p = await api.importerPreview({ file: f, at: a, signMode });
+      planRef.current = p;
+      setPlan(p);
+    } catch (err) {
+      setConfirm(null);
+      setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const secrets = [serverNumber, serverId, serverPassword, account, mobile, status?.credentials?.account, status?.credentials?.mobile, session?.uid, session?.displayName];
+  const copyLog = async () => {
+    setLogCopied(await copyText(redactText(term.join('\n'), secrets)));
+    setTimeout(() => setLogCopied(false), 2000);
+  };
+
   /** Builds the current script's scene as a temporary BDX and imports it at the scene's own coordinates, in one click. */
   const saveAndImport = async () => {
     try {
@@ -263,11 +304,30 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       setFile(path);
       setAt([String(r.origin[0]), String(r.origin[1]), String(r.origin[2])]);
       setResult('');
-      await start({ file: path, at: r.origin });
+      await request({ file: path, at: r.origin, sceneDim: dim });
     } catch (err) {
       setResult(`${t('importer.failed')}: ${err instanceof SceneExportError ? err.message : err instanceof Error ? err.message : String(err)}`);
     }
   };
+
+  if (confirm) {
+    return (
+      <div className="pane importer">
+        <ConfirmCard
+          plan={plan}
+          loading={!plan}
+          serverText={scene === 'lobby' ? `${t('importer.lobbyId')}: ${serverNumber}` : serverNumber}
+          sceneDim={confirm.sceneDim}
+          onBack={() => setConfirm(null)}
+          onConfirm={() => {
+            const c = confirm;
+            setConfirm(null);
+            void start({ file: c.file, at: c.at });
+          }}
+        />
+      </div>
+    );
+  }
 
   const credText = !status ? '' : status.credentials ? `${status.credentials.account || status.credentials.mobile} · ${t('importer.saved')}` : t('importer.notSaved');
 
@@ -429,7 +489,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       )}
 
       <div className="row">
-        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={() => void start()}>
+        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={() => void request()}>
           {running ? t('importer.running') : t(signMode === 'verify' ? 'importer.startSignCheck' : 'importer.start')}
         </button>
         <button disabled={signMode === 'verify' || running || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
@@ -449,6 +509,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         </progress>
       )}
       {result && <p>{result}</p>}
+      {lastSummary && <ResultView result={classifyResult(lastSummary, plan)} logText={() => redactText(term.join('\n'), secrets)} />}
       <h4>{t('importer.termTitle')}</h4>
       <p className="muted">{t('importer.termTip')}</p>
       <label className="nxrow"><input type="checkbox" checked={withTerm} disabled={running} onChange={(e) => setWithTerm(e.target.checked)} /> {t('importer.termWithImport')}</label>
@@ -456,6 +517,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         <button disabled={running || !serverNumber || !useSession} onClick={() => void termConnect()}>{t('importer.termConnect')}</button>
         <button disabled={!termOn} onClick={() => void api.importerCancel()}>{t('importer.termDisconnect')}</button>
         <button onClick={() => setTerm([])}>{t('importer.termClear')}</button>
+        <button onClick={() => void copyLog()}>{logCopied ? t('res.copied') : t('res.copyLog')}</button>
       </div>
       <div className="log" ref={termRef} style={{ height: 220, overflow: 'auto', fontFamily: 'monospace', fontSize: 12 }}>
         {term.map((line, i) => (

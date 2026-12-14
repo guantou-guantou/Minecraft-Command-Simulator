@@ -12,6 +12,14 @@ app.whenReady().then(async () => {
   const js = (s) => win.webContents.executeJavaScript(s);
   const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(`${out}/${prefix}-${name}.png`, img.toPNG()); console.log('SHOT', name); };
   // example script in the editor
+  if (process.env.SHOT_IMPORT_FILE) {
+    const { safeStorage } = require('electron');
+    const core = require(require('node:path').join(process.cwd(), 'electron', 'importer-core.cjs'));
+    const ctx = { userData: app.getPath('userData'), crypto: { isAvailable: () => safeStorage.isEncryptionAvailable(), encrypt: (x) => safeStorage.encryptString(x), decrypt: (b) => safeStorage.decryptString(b) } };
+    core.acceptConsent(ctx);
+    core.setEnabled(ctx, true);
+    core.saveSession(ctx, { uid: '1', token: 't', displayName: 'tester' });
+  }
   const demo = fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8');
   await js(`(() => { const cm = document.querySelector('.docview[style*="flex"] .cm-editor').cmView; cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: ${JSON.stringify(demo)} } }); })()`);
   await sleep(1200);
@@ -32,6 +40,20 @@ app.whenReady().then(async () => {
     if (tab) await clickText('.sidetabs button', tab);
     await sleep(900);
     await snap(name);
+  }
+  if (process.env.SHOT_IMPORT_FILE) {
+    const setInput = (q, v) => js(`(() => { const el = document.querySelector('.docview[style*="flex"] ${q}'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await js(`(() => { const b = document.querySelector('.docview[style*="flex"] .activitybar [data-cat="deliver"]'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); })()`);
+    await sleep(300);
+    await clickText('.sidetabs button', '导入到游戏|Import to game');
+    await sleep(800);
+    await setInput('.importer label:nth-of-type(2) input', '12345678');
+    await setInput('input[placeholder="*.bdx / *.mcstructure"]', process.env.SHOT_IMPORT_FILE);
+    await sleep(300);
+    await snap('import-form');
+    await clickText('.importer button.primary', '开始导入|Start|Import');
+    await sleep(1500);
+    await snap('import-confirm');
   }
   for (const preset of ['debug', 'scene', 'write']) {
     await click(`.centerbar [data-preset="${preset}"]`);

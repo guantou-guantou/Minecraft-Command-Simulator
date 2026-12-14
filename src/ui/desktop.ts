@@ -51,6 +51,27 @@ export interface ImporterSmsResult {
   tips?: string;
 }
 
+/** The plan the child computes before anything is sent (mirrors `PlanSummary` in src/importer/gui.ts). */
+export interface ImporterPlanSummary {
+  name: string;
+  format: string;
+  blocks: number;
+  size: [number, number, number];
+  from: [number, number, number];
+  to: [number, number, number];
+  commands: number;
+  fills: number;
+  setblocks: number;
+  entities: number;
+  commandBlocks: number;
+  containerCommands: number;
+  signs: number;
+  signMode: string;
+  degraded: { pos: [number, number, number]; block: string; reason: string }[];
+  degradedTotal: number;
+  warnings: string[];
+}
+
 export type ImporterEvent =
   | { type: 'stage'; name: string; status: 'start' | 'done'; message?: string }
   | { type: 'progress'; phase: string; done: number; total: number }
@@ -152,6 +173,8 @@ export interface DesktopApi {
   importerForgetSession(): Promise<{ saved: boolean }>;
   /** 选一个结构文件，返回绝对路径（子进程要自己读盘）。 */
   importerPickFile(): Promise<string | null>;
+  /** Reads the file and plans the import without logging in or connecting. */
+  importerPreview(req: { file: string; at: [number, number, number]; signMode?: 'skip' | 'write' | 'verify' }): Promise<ImporterPlanSummary>;
   /** Writes the BDX content (base64, uncompressed) to a temporary .bdx file and returns its path. */
   importerStageBdx(base64: string): Promise<string>;
   /** 发短信验证码；需要"上行短信"时返回号码与内容。 */

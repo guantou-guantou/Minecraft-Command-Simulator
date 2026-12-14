@@ -517,6 +517,25 @@ function registerIpc() {
     if (!importerRun || !importerRun.stdin.writable) throw new Error('终端没有连接');
     if (text) importerRun.stdin.write(`${text}\n`);
   });
+  ipcMain.handle('importer:preview', (_e, req) => new Promise((resolve, reject) => {
+    if (!req?.file || !Array.isArray(req?.at)) return reject(new Error('缺少结构文件或目标坐标'));
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      fn(value);
+    };
+    const child = importerCore.run({
+      ...importerCtx(),
+      onEvent: (event) => {
+        if (event?.type === 'plan') finish(resolve, event.summary);
+        else if (event?.type === 'error') finish(reject, new Error(event.message));
+      },
+      onExit: () => finish(reject, new Error('预览没有结果')),
+    });
+    child.stdin.write(`${JSON.stringify({ previewOnly: true, import: { file: req.file, at: req.at, ...(req.signMode ? { signMode: req.signMode } : {}) } })}\n`);
+    child.stdin.end();
+  }));
   ipcMain.handle('importer:pick-file', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure'] }, { name: 'All files', extensions: ['*'] }] });
     return r.canceled ? null : r.filePaths[0] || null;
@@ -930,6 +949,12 @@ function runSmoke() {
         const jumpBack = editorShown() && cm.state.selection.main.from > 0;
         presetBtn('write').click();
         await wait(200);
+        const planFile = ${JSON.stringify(path.join(__dirname, '..', 'tests', 'fixtures', 'test_structure.mcstructure'))};
+        let previewOk = false;
+        try {
+          const pv = await window.desktop.importerPreview({ file: planFile, at: [0, 64, 0] });
+          previewOk = pv.blocks === 12 && pv.from[1] === 64 && pv.commands > 0 && Array.isArray(pv.degraded);
+        } catch (e) { previewOk = String(e); }
         const langSel = document.querySelector('.langsel');
         const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
         selSetter.call(langSel, 'zh');
@@ -941,7 +966,7 @@ function runSmoke() {
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, presets, testsKept, jumpBack, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, presets, testsKept, jumpBack, previewOk, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -950,7 +975,7 @@ function runSmoke() {
       console.log('SMOKE_RESULT ' + JSON.stringify({ ...result, ui, consoleProblems: problems }));
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
-        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.presets && ui.testsKept && ui.jumpBack && ui.layoutBefore && ui.layoutAfter &&
+        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.presets && ui.testsKept && ui.jumpBack && ui.previewOk === true && ui.layoutBefore && ui.layoutAfter &&
         ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext && ui.states && ui.components && ui.nbt;
       app.exit(ok ? 0 : 1);
     } catch (e) {

@@ -243,3 +243,12 @@ tr { vertical-align: top; }
 .proptable th { position: static; background: transparent; color: var(--fg-dim); font-weight: normal; width: 42%; white-space: nowrap; }
 .proptable td { word-break: break-word; }
 .srcjump { margin: 4px 0 8px; }
+
+.confirmcard { padding: 4px 2px; }
+.confirmcard h4 { margin: 4px 0 6px; }
+.confirmcard .proptable th { width: 28%; }
+.degradedlist { font-family: Consolas, monospace; font-size: 12px; max-height: 160px; overflow: auto; margin: 4px 0; background: #181818; padding: 4px 6px; border-radius: 3px; }
+.resultview { margin: 8px 0; }
+.resgroup { margin: 6px 0; }
+.reshead { display: flex; align-items: center; gap: 6px; }
+.resline { padding-left: 22px; font-size: 12px; }

@@ -46,6 +46,8 @@ export interface GuiConfig {
     | { kind: 'lobby'; roomId: string; password?: string; roomNumber?: string };
   /** `loginOnly` 为 true 时只登录、不导入（界面上的「登录」按钮走这条）。 */
   loginOnly?: boolean;
+  /** 只读文件、出计划、发一个 `plan` 事件就结束：不登录、不联网，给界面做“导入前预览”。 */
+  previewOnly?: boolean;
   /** 终端模式：进服后不导入，保持连接，stdin 里每一行都当命令发出去，直到 stdin 关闭。 */
   terminal?: boolean;
   import?: { file: string; at: [number, number, number]; signMode?: SignMode };
@@ -57,12 +59,34 @@ export interface GuiConfig {
   commandRatePerSecond?: number;
 }
 
+/** What the panel shows before anything is sent: counts, the box the structure will fill and what cannot be written. */
+export interface PlanSummary {
+  name: string;
+  format: string;
+  blocks: number;
+  size: [number, number, number];
+  from: [number, number, number];
+  to: [number, number, number];
+  commands: number;
+  fills: number;
+  setblocks: number;
+  entities: number;
+  commandBlocks: number;
+  containerCommands: number;
+  signs: number;
+  signMode: string;
+  degraded: { pos: [number, number, number]; block: string; reason: string }[];
+  degradedTotal: number;
+  warnings: string[];
+}
+
 export type GuiEvent =
   | { type: 'stage'; name: string; status: 'start' | 'done'; message?: string }
   | { type: 'progress'; phase: string; done: number; total: number }
   | { type: 'log'; level: 'info' | 'warn'; message: string }
   /** 终端里发出的一条命令的回执（服务端只回成功与否，没有聊天式的输出文字）。 */
   | { type: 'terminal'; command: string; outcome: string; ms: number; message?: string }
+  | { type: 'plan'; summary: PlanSummary }
   | { type: 'result'; ok: boolean; summary: Record<string, unknown> }
   | { type: 'error'; kind: 'risk' | 'auth' | 'network' | 'plan' | 'permission' | 'internal'; message: string }
   /** 等管理员权限的过程；`waiting` 会反复出现。 */
@@ -79,10 +103,11 @@ export function validateConfig(raw: unknown): GuiConfig {
   if (!raw || typeof raw !== 'object') throw new Error('配置不是对象');
   const c = raw as Record<string, unknown>;
   const loginOnly = c.loginOnly === true;
+  const previewOnly = c.previewOnly === true;
   const terminal = c.terminal === true;
   const server = c.server as Record<string, unknown> | undefined;
   // 只登录（界面上的「登录」按钮）用不到服号，别在这里拦人。
-  if (!loginOnly || server) {
+  if ((!loginOnly && !previewOnly) || server) {
     if (!server) throw new Error('缺少 server（租赁服号或联机大厅 id）');
     if (server.kind === 'lobby') {
       // 19 位 room_id 超过 2^53，必须按字符串传
@@ -102,12 +127,15 @@ export function validateConfig(raw: unknown): GuiConfig {
     }
   }
   const imp = c.import as { file?: unknown; at?: unknown; signMode?: unknown } | undefined;
-  if ((!loginOnly && !terminal) || imp) {
+  if ((!loginOnly && !terminal) || imp || previewOnly) {
     if (!imp?.file || typeof imp.file !== 'string') throw new Error('缺少 import.file');
     const at = imp.at;
     if (!Array.isArray(at) || at.length !== 3 || at.some((v) => typeof v !== 'number')) throw new Error('import.at 必须是三个数字');
   }
   const login = c.login as Record<string, unknown> | undefined;
+  if (previewOnly && !login) {
+    return { login: { kind: 'session', uid: '', token: '' }, previewOnly: true, import: { file: String(imp?.file), at: imp!.at as [number, number, number], signMode: signModeOf(imp?.signMode) } };
+  }
   if (!login || !['session', 'password', 'sms'].includes(String(login.kind))) throw new Error('login.kind 必须是 session / password / sms');
   if (login.kind === 'session' && (!login.uid || !login.token)) throw new Error('session 登录缺少 uid / token');
   if (login.kind === 'password' && (!login.account || !login.password)) throw new Error('邮箱登录缺少 account / password');
@@ -162,7 +190,58 @@ export interface CommandInput {
   closed: Promise<void>;
 }
 
+/** Loads the file and plans the import without any network: what the confirmation page shows. */
+export function previewImport(config: GuiConfig, emit: (e: GuiEvent) => void): boolean {
+  const target = config.import;
+  if (!target) {
+    emit({ type: 'error', kind: 'plan', message: '缺少 import.file' });
+    return false;
+  }
+  try {
+    const loaded = loadStructureFile(target.file);
+    const plan = planImport(loaded.cells, loaded.entities, { at: target.at, signMode: target.signMode, entities: false });
+    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const c of loaded.cells) {
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i], c.pos[i] + target.at[i]);
+        hi[i] = Math.max(hi[i], c.pos[i] + target.at[i]);
+      }
+    }
+    if (!loaded.cells.length) lo.fill(0), hi.fill(0);
+    const size = [0, 1, 2].map((i) => hi[i] - lo[i] + 1) as [number, number, number];
+    const containerCommands = plan.phases.filter((p) => p.kind === 'items').reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), 0);
+    emit({
+      type: 'plan',
+      summary: {
+        name: loaded.name,
+        format: loaded.format,
+        blocks: plan.stats.blocks,
+        size,
+        from: lo,
+        to: hi,
+        commands: plan.stats.commands,
+        fills: plan.stats.fills,
+        setblocks: plan.stats.setblocks,
+        entities: loaded.entities.length,
+        commandBlocks: plan.commandBlocks.length,
+        containerCommands,
+        signs: plan.signs.length,
+        signMode: plan.signMode,
+        degraded: plan.degraded.slice(0, 300).map((d) => ({ pos: d.pos, block: d.block, reason: d.reason })),
+        degradedTotal: plan.degraded.length,
+        warnings: [...loaded.warnings, ...plan.warnings, ...(loaded.entities.length ? [`${loaded.entities.length} 个实体不会导入`] : [])],
+      },
+    });
+    return true;
+  } catch (err) {
+    emit({ type: 'error', kind: 'plan', message: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
 export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, input?: CommandInput): Promise<boolean> {
+  if (config.previewOnly) return previewImport(config, emit);
   const stage = (name: string, status: 'start' | 'done', message?: string) => {
     emit({ type: 'stage', name, status, ...(message ? { message } : {}) });
     // 同时落一行日志：面板的日志区只显示 log/error，之前"日志停在 MCP"就是这个原因。

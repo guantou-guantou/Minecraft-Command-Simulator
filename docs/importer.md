@@ -72,7 +72,11 @@ Events (`src/importer/gui.ts`, mirrored in `src/ui/desktop.ts` as `ImporterEvent
 
 Reading what the server says back (chat, system messages, CommandOutput, extra receipt fields) was tried and **taken out again** because it did not work on the live server. `src/importer/netease/server-text.ts` and its test still exist but nothing calls them; the terminal shows only the receipt (success or failure).
 
-IPC channels: `importer:terminal-send`, `importer:status`, `importer:save-credentials`, `importer:clear-credentials`,
+**Preview before sending.** `importer:preview` runs the child with `previewOnly: true` (`previewImport` in `gui.ts`): it loads the file and plans the import, emits one `plan` event (`PlanSummary`: counts, the box from/to, container and command-block numbers, the blocks that cannot be written with a reason each, warnings) and exits. It does not log in or connect, so it works without an account. The panel shows it as a check page (target, area, dimension, contents, overwrite risk, the list of what will not be written) and only starts the import after the overwrite box is ticked. The importer never switches dimension: everything goes into the dimension the bot joins in, and the page says so.
+
+**Result groups.** The panel sorts a finished run into four groups (`src/plugins/importer/result.ts`): *confirmed* (commands and container slots the server answered, signs read back with the same text), *failed* (the run stopped, commands never sent, command-block contents never written, signs that could not be written), *skipped* (what the planner could not write, entities) and *not confirmed* (refused commands, which can mean "already there", commands without an answer, command blocks that were only sent, signs without a matching read-back). The banner says success only when nothing is left in the last three groups; since the server never answers command-block writes, a structure with command blocks always ends as "sent, not confirmed". The copy-log buttons hide the typed server and account values, phone numbers, long ids, tokens, addresses and user names in paths (`redact.ts`).
+
+IPC channels: `importer:preview`, `importer:terminal-send`, `importer:status`, `importer:save-credentials`, `importer:clear-credentials`,
 `importer:login`, `importer:forget-session`, `importer:pick-file`, `importer:start`,
 `importer:cancel`, plus the `importer:event` stream.
 
