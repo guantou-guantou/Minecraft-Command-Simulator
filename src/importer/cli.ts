@@ -111,6 +111,7 @@ const main = async (): Promise<number> => {
       'password-file': { type: 'string' },
       'server-code': { type: 'string' },
       reuse: { type: 'boolean', default: false },
+      'stack-probe': { type: 'boolean', default: false },
       connect: { type: 'boolean', default: false },
       'skin-template': { type: 'string' },
       'connect-address': { type: 'string' },
@@ -254,7 +255,7 @@ const main = async (): Promise<number> => {
           }
           process.stderr.write(granted ? '[op] 已获得管理员权限\n' : '[op] 等待超时，仍未获得权限\n');
         }
-          if (!commands.length && !values.sign && !values.click && !values['read-sign']) throw new Error('send needs at least one --command');
+          if (!commands.length && !values.sign && !values.click && !values['read-sign'] && !values['stack-probe']) throw new Error('send needs at least one --command');
           if (commands.length) {
             const results = await transport.sendBatch(commands, { lingerMs: Number(process.env.NC_LINGER_MS ?? 1200) });
             for (const r of results) process.stdout.write(`${r.outcome}\t${r.command}${r.message ? `\t${r.message}` : ''}\n`);
@@ -274,6 +275,15 @@ const main = async (): Promise<number> => {
             process.stdout.write(`click ${res.ok ? 'ok' : 'fail'} ${res.detail}\n`);
             await new Promise((r) => setTimeout(r, Number(process.env.NC_CLICK_LINGER_MS ?? 2500)));
             if (!res.ok) bad.push('click');
+          }
+          if (values['stack-probe']) {
+            const probe = (transport as unknown as { probeStackRequest?: () => Promise<{ ok: boolean; detail: string }> }).probeStackRequest;
+            if (probe) {
+              const r = await probe.call(transport);
+              process.stdout.write(`stack-probe: ${r.detail}\n`);
+            } else {
+              process.stdout.write('stack-probe: 当前传输层没有这个方法\n');
+            }
           }
           if (values['read-sign']) {
             const pos = parsePos(values['read-sign']);
@@ -662,6 +672,17 @@ const main = async (): Promise<number> => {
           }
         }
         const commands = values.command ?? [];
+        if (values['stack-probe']) {
+          const probe = (transport as unknown as { probeStackRequest?: () => Promise<{ ok: boolean; detail: string }> }).probeStackRequest;
+          if (probe) {
+            const r = await probe.call(transport);
+            process.stdout.write(`stack-probe: ${r.detail}\n`);
+            await new Promise((res) => setTimeout(res, Number(process.env.NC_STACK_LINGER_MS ?? 1500)));
+            return r.ok ? 0 : 1;
+          }
+          process.stdout.write('stack-probe: 当前传输层没有这个方法\n');
+          return 1;
+        }
         if (values.click) {
           // 交互实验：点一下方块，看服务端是否打开编辑器（告示牌/容器要编辑态才收 NBT）
           const pos = (values.click as string).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number];

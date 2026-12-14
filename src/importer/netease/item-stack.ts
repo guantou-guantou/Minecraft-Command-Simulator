@@ -1,0 +1,131 @@
+/**
+ * `ItemStackRequest(147)` —— 物品栈事务。
+ *
+ * 这是"带 NBT 的物品"唯一的正规通道：命令（`replaceitem`）只能给物品 id + 数量，
+ * 写不了附魔、自定义名、`SkullOwner`、旗帜图案这些东西；它们都活在**物品栈的 NBT 段**里，
+ * 只能由客户端事务提交。
+ *
+ * 结构（1.21.x 协议表）：
+ *   packet 147 | varint(requests) | 每个请求：
+ *     zigzag request_id | varint(actions) | 每个动作：
+ *       u8 type | 按类型分支（本次只实现 place / take / destroy）
+ *
+ * 槽位 `StackRequestSlotInfo`：
+ *   FullContainerName{ u8 container_id, option<u32> dynamic_container_id } | u8 slot | zigzag stack_id
+ */
+import { Writer } from '../net/bytes.ts';
+
+/** 容器槽位类型（协议里的 `ContainerSlotType`）。 */
+export const SlotType = {
+  inventory: 12,      // hotbar_and_inventory
+  container: 7,       // 箱子/潜影盒这类容器
+  hotbar: 12,
+  armor: 6,
+  offhand: 11,
+  creativeOutput: 15,
+} as const;
+
+export interface SlotRef {
+  /** `SlotType` 之一 */
+  container: number;
+  /** 槽位下标 */
+  slot: number;
+  /** 服务端为该物品栈分配的 network id；空槽为 0 */
+  stackId?: number;
+  /** 动态容器 id（一般不用） */
+  dynamicId?: number;
+}
+
+export const ActionType = {
+  take: 0,
+  place: 1,
+  swap: 2,
+  drop: 3,
+  destroy: 4,
+  consume: 5,
+  create: 6,
+  placeInContainer: 7,
+} as const;
+
+function writeSlot(w: Writer, s: SlotRef): void {
+  w.u8(s.container);
+  if (s.dynamicId === undefined) w.u8(0);   // option = none
+  else {
+    w.u8(1);
+    w.u32le(s.dynamicId);
+  }
+  w.u8(s.slot);
+  w.zigzag(s.stackId ?? 0);
+}
+
+/** 一次物品栈请求：若干个动作，服务端要么整条接受，要么整条拒绝（返回 `ItemStackResponse`）。 */
+export class StackRequest {
+  private readonly w = new Writer();
+  private actions = 0;
+
+  private readonly requestId: number;
+
+  constructor(requestId: number) {
+    this.requestId = requestId;
+  }
+
+  /** 把 `count` 个物品从 `source` 移到 `destination`。 */
+  place(count: number, source: SlotRef, destination: SlotRef): this {
+    this.w.u8(ActionType.place);
+    this.w.u8(count);
+    writeSlot(this.w, source);
+    writeSlot(this.w, destination);
+    this.actions += 1;
+    return this;
+  }
+
+  /** 从槽位取走 `count` 个（丢弃到脚下时服务端会生成掉落物）。 */
+  take(count: number, source: SlotRef, destination: SlotRef): this {
+    this.w.u8(ActionType.take);
+    this.w.u8(count);
+    writeSlot(this.w, source);
+    writeSlot(this.w, destination);
+    this.actions += 1;
+    return this;
+  }
+
+  /** 销毁槽位里的 `count` 个（清空用）。 */
+  destroy(count: number, source: SlotRef): this {
+    this.w.u8(ActionType.destroy);
+    this.w.u8(count);
+    writeSlot(this.w, source);
+    this.actions += 1;
+    return this;
+  }
+
+  /** `cause` 取值：0 聊天 / 2 告示牌文字 / 6 方块实体文字 …… */
+  private cause = 0;
+
+  /** 设置 `cause`。写方块实体文字时客户端用的是 `sign_text`(2) / `block_actor_data_text`(6)。 */
+  withCause(cause: number): this {
+    this.cause = cause;
+    return this;
+  }
+
+  /** 只发包头 + `requests=0`：用来判定包 id 是否正确（空请求应当合法）。 */
+  static empty(): Uint8Array {
+    const out = new Writer();
+    out.varint(Number(process.env.NC_STACK_ID ?? 147));
+    out.varint(0);
+    return out.end();
+  }
+
+  build(): Uint8Array {
+    const body = this.w.end();
+    const out = new Writer();
+    out.varint(Number(process.env.NC_STACK_ID ?? 147));   // ItemStackRequest（各版本 id 有位移，可扫）
+    out.varint(1);          // requests 数量
+    out.zigzag(this.requestId);
+    out.varint(this.actions);
+    out.bytes(body);
+    // 少了这两个字段，服务端会读到流末尾并报 "BinaryStream read ..." 错误（实测）。
+    out.varint(0);          // custom_names：可选的自定义名称列表，通常为空
+    out.u32le(this.cause >>> 0);  // cause：32 位整数（枚举），负值不出现
+    return out.end();
+  }
+}

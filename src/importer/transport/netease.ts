@@ -22,6 +22,7 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
+import { StackRequest, SlotType } from '../netease/item-stack.ts';
 import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
@@ -440,6 +441,27 @@ export class NeteaseTransport implements Transport {
     return false;
   }
 
+  /**
+   * 探测 `ItemStackRequest` 通道：发一条最小请求（销毁背包槽 0 的 0 个物品），
+   * 只要服务端回 `ItemStackResponse`，就说明包格式被正确解析（内容对不对是下一步的事）。
+   */
+  async probeStackRequest(): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_STACK_EMPTY === '1') {
+      this.link.send(StackRequest.empty());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: 'sent empty ItemStackRequest' };
+    }
+    const req = process.env.NC_STACK_NOACTION === '1'
+      ? new StackRequest(1)   // 只有头部：request_id + actions=0 + custom_names + cause
+      : new StackRequest(1).destroy(1, { container: SlotType.inventory, slot: 0, stackId: 0 });
+    this.link.send(req.build());
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 800));
+    return { ok: true, detail: 'sent destroy(inventory 0, stack 0)' };
+  }
+
   /** The burst the rental server requires right after StartGame. */
   private async join() {
     const link = this.link!;
@@ -623,6 +645,16 @@ export class NeteaseTransport implements Transport {
           this.authTimer = null;
         }
         continue;
+      }
+      if (process.env.NC_DEBUG_IDS === '1') {
+        let pid = 0, shift = 0;
+        for (let i = 0; i < 5; i += 1) { const b = packet[i] ?? 0; pid |= (b & 0x7f) << shift; if (!(b & 0x80)) break; shift += 7; }
+        process.stderr.write(`[in] id=${pid} len=${packet.length}\n`);
+      }
+      if (id === 148 || id === 156) {
+        // ItemStackResponse：通道是否被服务端接受的直接证据。
+        const hex = Array.from(packet.subarray(0, Math.min(24, packet.length))).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+        process.stderr.write(`[stack] 收到 id=${id} len=${packet.length} ${hex}\n`);
       }
       if (id === 0x32) {
         // S2CHeartBeat(0x32) → C2SHeartBeat(0x33)：照抄载荷、只改包 id。
