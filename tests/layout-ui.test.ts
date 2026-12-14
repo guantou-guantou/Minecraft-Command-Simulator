@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LAYOUT, MIN, clamp, maxBottom, maxInspector, maxSide, sanitize } from '../src/ui/layout.ts';
+import { DEFAULT_LAYOUT, MIN, clamp, maxBottom, maxInspector, maxScene, maxSide, sanitize } from '../src/ui/layout.ts';
 
 test('clamp keeps values in range and survives max < min', () => {
   assert.equal(clamp(5, 10, 100), 10);
@@ -15,6 +15,9 @@ test('sanitize fills defaults and rejects junk', () => {
   assert.deepEqual(sanitize({ version: 2, side: 300, inspector: 'no', bottom: NaN, bottomOpen: 'yes' }), { ...DEFAULT_LAYOUT, side: 300 });
   assert.equal(sanitize({ version: 2, side: 5 }).side, MIN.side);
   assert.equal(sanitize({ version: 2, sideOpen: false }).sideOpen, false);
+  assert.equal(sanitize({ version: 2, preset: 'debug' }).preset, 'debug');
+  assert.equal(sanitize({ version: 2, preset: 'nope' }).preset, 'write');
+  assert.equal(sanitize({ version: 2, scene: 5 }).scene, MIN.scene);
 });
 
 test('a layout saved by the old four-column version gives the defaults', () => {
@@ -27,4 +30,5 @@ test('limits leave room for the centre, the activity bar and the splitters', () 
   assert.equal(maxSide(1400, { ...l, inspectorOpen: false }), 1400 - 48 - 12 - 320);
   assert.equal(maxInspector(1400, l), 1400 - 48 - (360 + 6) - 12 - 320);
   assert.equal(maxBottom(900), 900 - 160 - 6);
+  assert.equal(maxScene(1000), 1000 - 320 - 6);
 });

@@ -24,7 +24,7 @@ export interface PluginContext {
 }
 
 /** Where a panel lives: a task area of the side panel, or the bottom panel. */
-export type PanelCategory = 'world' | 'tools' | 'deliver' | 'bottom';
+export type PanelCategory = 'world' | 'tools' | 'deliver' | 'bottom' | 'center';
 
 export interface PanelSpec {
   id: string;

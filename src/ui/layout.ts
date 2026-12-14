@@ -1,5 +1,12 @@
+export type Preset = 'write' | 'debug' | 'scene';
+export const PRESETS: Preset[] = ['write', 'debug', 'scene'];
+
 export interface Layout {
   version: 2;
+  /** Which of the centre layouts is active: editor only, editor beside the scene, or the scene only. */
+  preset: Preset;
+  /** Width of the scene next to the editor in the debug layout. */
+  scene: number;
   /** Width of the side panel (the part next to the activity bar) and whether it is shown. */
   side: number;
   sideOpen: boolean;
@@ -11,8 +18,10 @@ export interface Layout {
   bottomOpen: boolean;
 }
 
-export const DEFAULT_LAYOUT: Layout = { version: 2, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true };
-export const MIN = { side: 220, inspector: 200, bottom: 100 } as const;
+export const DEFAULT_LAYOUT: Layout = { version: 2, preset: 'write', scene: 520, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true };
+export const MIN = { side: 220, inspector: 200, bottom: 100, scene: 280 } as const;
+/** Below this width the debug layout shows the editor and the scene as two tabs instead of side by side. */
+export const MIN_SPLIT = 760;
 export const ACTIVITY = 48;
 export const SPLITTER = 6;
 export const MIN_CENTER = 320;
@@ -27,7 +36,8 @@ export function sanitize(raw: unknown): Layout {
   const out = { ...DEFAULT_LAYOUT };
   if (!raw || typeof raw !== 'object' || (raw as Record<string, unknown>).version !== 2) return out;
   const r = raw as Record<string, unknown>;
-  for (const k of ['side', 'inspector', 'bottom'] as const) {
+  if (PRESETS.includes(r.preset as Preset)) out.preset = r.preset as Preset;
+  for (const k of ['side', 'inspector', 'bottom', 'scene'] as const) {
     const v = r[k];
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(MIN[k], v);
   }
@@ -56,4 +66,6 @@ export function saveLayout(l: Layout): void {
 /** Widest the side panel may get: the centre keeps MIN_CENTER and the inspector (when shown) keeps its width. */
 export const maxSide = (total: number, l: Layout) => total - ACTIVITY - (l.inspectorOpen ? l.inspector + SPLITTER : 0) - 2 * SPLITTER - MIN_CENTER;
 export const maxInspector = (total: number, l: Layout) => total - ACTIVITY - (l.sideOpen ? l.side + SPLITTER : 0) - 2 * SPLITTER - MIN_CENTER;
+/** Widest the scene may get next to the editor, given the width of the centre. */
+export const maxScene = (centerWidth: number) => centerWidth - MIN_CENTER - SPLITTER;
 export const maxBottom = (height: number) => height - MIN_CENTER_HEIGHT - SPLITTER;

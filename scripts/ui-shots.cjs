@@ -7,7 +7,7 @@ app.whenReady().then(async () => {
   let win;
   for (let i = 0; i < 100 && !win; i++) { await sleep(200); win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().includes('index')); }
   if (!win) { console.log('SHOT no window'); app.exit(1); return; }
-  win.setSize(1600, 950);
+  const [sw, sh] = (process.env.SHOT_SIZE || '1600x950').split('x').map(Number); win.setSize(sw, sh);
   await sleep(2500);
   const js = (s) => win.webContents.executeJavaScript(s);
   const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(`${out}/${prefix}-${name}.png`, img.toPNG()); console.log('SHOT', name); };
@@ -32,6 +32,11 @@ app.whenReady().then(async () => {
     if (tab) await clickText('.sidetabs button', tab);
     await sleep(900);
     await snap(name);
+  }
+  for (const preset of ['debug', 'scene', 'write']) {
+    await click(`.centerbar [data-preset="${preset}"]`);
+    await sleep(900);
+    await snap(`preset-${preset}`);
   }
   for (const tabId of ['problems', 'tests', 'console']) {
     await click(`.bottomtabs [data-tab="${tabId}"]`);

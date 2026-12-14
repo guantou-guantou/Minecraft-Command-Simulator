@@ -11,6 +11,7 @@ import { textureCanvas } from './glTextures.ts';
 import { GlView } from '../../render/gl.ts';
 import { cameraAxes, tanHalfFov, type Orbit } from '../../render/camera.ts';
 import { SceneView } from './SceneView.tsx';
+import { fillHeight } from './fillHeight.ts';
 import { usePack } from '../../ui/usePack.ts';
 
 const VIEWS: { key: AxisView; label: 'part.v.front' | 'part.v.back' | 'part.v.left' | 'part.v.right' | 'part.v.top' | 'part.v.bottom' }[] = [
@@ -122,11 +123,15 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      setDims((d) => canvasSize(d, el.clientWidth - 4));
+      const fh = fillHeight(el, canvas.current);
+      if (fh !== null) setDims((d) => { const w = Math.max(304, el.clientWidth - 4); return Math.abs(w - d.w) < 4 && Math.abs(fh - d.h) < 4 ? d : { w, h: fh }; });
+      else setDims((d) => canvasSize(d, el.clientWidth - 4));
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
+    const slot = el.closest('.sceneslot');
+    if (slot) ro.observe(slot);
     return () => ro.disconnect();
   }, []);
   /** World units per canvas pixel at the target for a zoom (the camera distance is fixed by the perspective strength). */

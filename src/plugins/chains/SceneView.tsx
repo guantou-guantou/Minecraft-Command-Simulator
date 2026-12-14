@@ -17,12 +17,13 @@ import { DimensionPicker } from './DimensionPicker.tsx';
 import { chainBatches, numberBatches } from './scene3d.ts';
 import { entityBatches } from '../../render/entities.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
+import { fillHeight } from './fillHeight.ts';
 import { FOX, foxBatches, foxRig } from '../fmbe/forward.ts';
 import { ARMOR_STAND } from '../sdbe/core.ts';
 import { sdbeActive, sdbeBatches } from '../sdbe/forward.ts';
 import { hasStandardOutputs } from '../fmbe/render.ts';
 
-const H = 420;
+const DEFAULT_H = 420;
 const BLOCK_LIMIT = 400000;
 const SOLID_WHITE = 'solid:#ffffff';
 
@@ -36,6 +37,7 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   const view = useRef<GlView | null>(null);
   const drag = useRef<{ x: number; y: number; pan: boolean; moved: number } | null>(null);
   const [width, setWidth] = useState(480);
+  const [H, setH] = useState(DEFAULT_H);
   const [loaded, setLoaded] = useState(0);
   const [glError, setGlError] = useState<string | null>(null);
   const saved = ctx.panelState.get('scene') as Orbit | undefined;
@@ -106,12 +108,18 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const fit = () => setWidth(Math.max(240, el.clientWidth - 4));
+    const fit = () => {
+      setWidth(Math.max(240, el.clientWidth - 4));
+      const fh = fillHeight(el, canvas.current);
+      if (fh !== null) setH((h) => (Math.abs(h - fh) < 4 ? h : fh));
+    };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
+    const slot = el.closest('.sceneslot');
+    if (slot) ro.observe(slot);
     return () => ro.disconnect();
-  }, []);
+  }, [data]);
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;

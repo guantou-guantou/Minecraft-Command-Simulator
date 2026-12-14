@@ -6,6 +6,6 @@ export const chainsPlugin: Plugin = {
   name: 'command block chain view',
   version: '0.1.0',
   setup(api) {
-    api.registerPanel({ id: 'panel', title: 'View', category: 'world', render: (ctx) => <ChainsPanel ctx={ctx} /> });
+    api.registerPanel({ id: 'panel', title: 'View', category: 'center', render: (ctx) => <ChainsPanel ctx={ctx} /> });
   },
 };

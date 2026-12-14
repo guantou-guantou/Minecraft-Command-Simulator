@@ -49,7 +49,6 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
 
   const tabsOf: Record<Exclude<Cat, 'script' | 'ai'>, Tab[]> = {
     world: [
-      ...named('chains:panel'),
       { id: 'entities', label: t('world.tabEntities'), render: () => <EntityTable sim={sim} sel={sel} setSel={setSel} /> },
       { id: 'blocks', label: t('world.tabBlocks'), render: () => <BlockTable sim={sim} sel={sel} setSel={setSel} /> },
       { id: 'scores', label: t('world.tabScores'), render: () => (<><ScoreTable sim={sim} />{panel('scoreboard:panel')?.render(ctx)}</>) },

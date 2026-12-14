@@ -197,8 +197,16 @@ tr { vertical-align: top; }
 .sidetabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 8px 2px; background: var(--bg-panel); border-bottom: 1px solid var(--border); }
 .sidebody { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 8px; }
 .centercol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.editorarea { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage { flex: 1; min-height: 0; display: flex; min-width: 0; }
+.editorarea { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .editorarea > .pane { flex: 1; }
+.sceneslot { min-width: 0; min-height: 0; overflow: auto; background: var(--bg-side); padding: 8px; }
+.centerbar { flex: none; display: flex; gap: 12px; align-items: center; padding: 4px 8px; background: var(--bg-panel); border-bottom: 1px solid var(--border); }
+.segmented { display: inline-flex; }
+.segmented button { border-radius: 0; margin-left: -1px; }
+.segmented button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+.segmented button:last-child { border-radius: 0 3px 3px 0; }
+.segmented button.on { background: #0e639c; border-color: #1177bb; color: #fff; position: relative; }
 .bottompanel { flex: none; flex-direction: column; min-height: 0; background: var(--bg-side); }
 .bottomtabs { display: flex; gap: 2px; padding: 0 6px; background: var(--bg-panel); border-bottom: 1px solid var(--border); flex: none; }
 .bottomtabs button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 0; background: transparent; color: var(--fg-dim); padding: 5px 10px; }

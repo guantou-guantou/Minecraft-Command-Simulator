@@ -11,10 +11,11 @@ import { EditorView } from '@codemirror/view';
 import { type EditorHandle } from './CodeEditor.tsx';
 import { docName, type Doc } from './docs.ts';
 import { type Selection } from './Inspector.tsx';
-import { DEFAULT_LAYOUT, MIN, SPLITTER, maxBottom, maxInspector, maxSide, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, MIN, MIN_SPLIT, SPLITTER, maxBottom, maxInspector, maxScene, maxSide, type Layout, type Preset } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
 import { BottomPanel } from './docview/BottomPanel.tsx';
+import { CenterBar } from './docview/CenterBar.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
 import { InspectorPane } from './docview/InspectorPane.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
@@ -67,12 +68,20 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const inspectorRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [benchWidth, setBenchWidth] = useState(1200);
+  const centerRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const [centerWidth, setCenterWidth] = useState(900);
+  const [narrowTab, setNarrowTab] = useState<'editor' | 'scene'>('editor');
 
   useEffect(() => {
     const el = benchRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setBenchWidth(el.getBoundingClientRect().width || 1200));
+    const ro = new ResizeObserver(() => {
+      setBenchWidth(el.getBoundingClientRect().width || 1200);
+      setCenterWidth(centerRef.current?.getBoundingClientRect().width || 900);
+    });
     ro.observe(el);
+    if (centerRef.current) ro.observe(centerRef.current);
     return () => ro.disconnect();
   }, []);
 
@@ -114,6 +123,12 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
   const benchW = () => size(benchRef.current, 'width') || 1200;
   const aiOpen = layout.sideOpen && cat === 'ai';
+  const preset = layout.preset;
+  const split = centerWidth >= MIN_SPLIT;
+  const showEditor = preset === 'write' || (preset === 'debug' && (split || narrowTab === 'editor'));
+  const showScene = preset === 'scene' || (preset === 'debug' && (split || narrowTab === 'scene'));
+  const setPreset = (p: Preset) => setLayout({ ...layout, preset: p });
+  const viewPanel = host.panels.find((p) => p.category === 'center');
   const narrow = benchWidth < 900;
   const inspectorShown = layout.inspectorOpen && !narrow;
   const pick = (c: Cat) => {
@@ -199,9 +214,29 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           />
         )}
 
-        <div className="centercol">
-          <div className="editorarea">
-            <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+        <div className="centercol" ref={centerRef}>
+          <CenterBar preset={preset} setPreset={setPreset} tabs={preset === 'debug' && !split} tab={narrowTab} setTab={setNarrowTab} />
+          <div className="stage">
+            <div className="editorarea" style={{ display: showEditor ? 'flex' : 'none' }}>
+              <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+            </div>
+            {showEditor && showScene && (
+              <Splitter
+                dir="col"
+                invert
+                value={layout.scene}
+                min={MIN.scene}
+                measure={() => size(sceneRef.current, 'width')}
+                max={() => maxScene(size(centerRef.current, 'width'))}
+                onChange={(sceneW) => setLayout({ ...layout, scene: sceneW })}
+                onReset={() => setLayout({ ...layout, scene: DEFAULT_LAYOUT.scene })}
+              />
+            )}
+            {showScene && (
+              <div className="sceneslot" ref={sceneRef} style={showEditor ? { width: layout.scene, flex: 'none', maxWidth: `calc(100% - ${320 + SPLITTER}px)` } : { flex: 1 }}>
+                {viewPanel?.render(ctx)}
+              </div>
+            )}
           </div>
           {layout.bottomOpen && (
             <Splitter
