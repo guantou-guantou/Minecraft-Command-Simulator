@@ -11,11 +11,22 @@ function pickFileArg(argv, cwd) {
 }
 
 /** Puts `file` at the front of the recent list without duplicates (Windows paths compare case-insensitively). */
-function addRecent(list, file, max = 10) {
+function addRecent(list, file, max = RECENT_MAX) {
   return [file, ...list.filter((f) => f.toLowerCase() !== file.toLowerCase())].slice(0, max);
 }
 
+/** How many recent files are kept. */
+const RECENT_MAX = 3;
+
+/** True when `file` lies inside one of the temporary folders `dirs` (such files are not worth remembering). Windows paths compare case-insensitively. */
+function isTemporary(file, dirs) {
+  const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const f = norm(file);
+  return dirs.some((d) => d && f.startsWith(`${norm(d)}/`));
+}
+
 function windowTitle(name, dirty) {
+  if (!name) return 'MC Command Simulator';
   return `${dirty ? '* ' : ''}${name} - MC Command Simulator`;
 }
 
@@ -189,4 +200,4 @@ function packPath(root, rel) {
   return full.startsWith(base + path.sep) ? full : null;
 }
 
-module.exports = { validatePack, packPath, lenientJson, diagnosticsText, decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };
+module.exports = { RECENT_MAX, isTemporary, validatePack, packPath, lenientJson, diagnosticsText, decodeStructureFile, bdxFile, pickFileArg, addRecent, windowTitle, atomicWrite, decodeText, encodeText, windowOptions };

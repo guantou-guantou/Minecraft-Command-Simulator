@@ -5,6 +5,7 @@ import type { Simulation } from '../../engine/simulation.ts';
 import { arrowKeys } from '../arrowKeys.ts';
 import { useT } from '../I18n.tsx';
 import type { Selection } from '../Inspector.tsx';
+import { SettingsPanel } from '../Settings.tsx';
 import type { Cat } from './ActivityBar.tsx';
 import { Outline } from './Outline.tsx';
 import { PANEL_KEYS } from './panelNames.ts';
@@ -34,10 +35,11 @@ interface Props {
   files: FileActions;
   jump: (line: number) => void;
   ai: ReactNode;
+  resetLayout: () => void;
   panelRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setSel, ctx, files, jump, ai, panelRef }: Props) {
+export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setSel, ctx, files, jump, ai, resetLayout, panelRef }: Props) {
   const t = useT();
   const [subs, setSubs] = useState<Record<string, string>>({});
   const visited = useRef(new Set<string>());
@@ -48,7 +50,7 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
     return p ? [panelTab(p)] : [];
   };
 
-  const tabsOf: Record<Exclude<Cat, 'script' | 'ai'>, Tab[]> = {
+  const tabsOf: Record<Exclude<Cat, 'script' | 'ai' | 'settings'>, Tab[]> = {
     world: [
       { id: 'entities', label: t('world.tabEntities'), render: () => <EntityTable sim={sim} sel={sel} setSel={setSel} /> },
       { id: 'blocks', label: t('world.tabBlocks'), render: () => <BlockTable sim={sim} sel={sel} setSel={setSel} /> },
@@ -61,7 +63,7 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
     ],
   };
 
-  const tabs = cat === 'script' || cat === 'ai' ? [] : tabsOf[cat];
+  const tabs = cat === 'script' || cat === 'ai' || cat === 'settings' ? [] : tabsOf[cat];
   const current = tabs.find((x) => x.id === subs[cat]) ?? tabs[0];
   if (!hidden && current?.keepAlive) visited.current.add(current.id);
   const keep = Object.values(tabsOf).flat().filter((x) => x.keepAlive && visited.current.has(x.id));
@@ -80,7 +82,8 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
         {cat === 'world' && <WorldStatus sim={sim} />}
         {cat === 'script' && <Outline program={program} jump={jump} />}
         {cat === 'ai' && ai}
-        {cat !== 'script' && cat !== 'ai' && current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
+        {cat === 'settings' && <SettingsPanel resetLayout={resetLayout} />}
+        {cat !== 'script' && cat !== 'ai' && cat !== 'settings' && current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
         {keep.map((x) => <div key={x.id} style={{ display: x.id === shownKeep && (cat === 'tools' || cat === 'world' || cat === 'deliver') ? 'block' : 'none' }}>{x.render()}</div>)}
       </div>
     </div>

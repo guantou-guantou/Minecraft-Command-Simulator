@@ -24,7 +24,8 @@ export interface ChatState {
 
 export interface Docs {
   docs: Doc[];
-  activeId: number;
+  /** The shown tab; null when no file is open (the start page is shown). */
+  activeId: number | null;
   nextId: number;
   nextUntitled: number;
 }
@@ -44,9 +45,12 @@ export const isChatDirty = (d: Doc) => !!d.chat && serializeChat(d.chat.messages
 export const isUnsaved = (d: Doc) => isDirty(d) || isChatDirty(d);
 export const isPristine = (d: Doc) => d.path === null && d.fileName === null && !isDirty(d);
 export const docName = (d: Doc) => (d.path ? baseName(d.path) : (d.fileName ?? `Untitled-${d.untitled}.mcsim`));
-export const activeDoc = (s: Docs) => s.docs.find((d) => d.id === s.activeId) ?? s.docs[0];
+export const activeDoc = (s: Docs): Doc | undefined => s.docs.find((d) => d.id === s.activeId) ?? s.docs[0];
 
 const samePath = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** No file open: the app starts like this, and closing the last tab comes back to it. */
+export const emptyDocs = (): Docs => ({ docs: [], activeId: null, nextId: 1, nextUntitled: 1 });
 
 export function initialDocs(text: string): Docs {
   return { docs: [{ id: 1, path: null, fileName: null, text, savedText: text, untitled: 1, eol: 'lf' }], activeId: 1, nextId: 2, nextUntitled: 2 };
@@ -81,11 +85,11 @@ export function openFile(s: Docs, file: OpenedFile): Docs {
   return addDoc(s, file.content, file.path, file.name ?? null, file.eol ?? 'lf');
 }
 
-export function closeDoc(s: Docs, id: number, blankText: string): Docs {
+export function closeDoc(s: Docs, id: number): Docs {
   const idx = s.docs.findIndex((d) => d.id === id);
   if (idx < 0) return s;
   const docs = s.docs.filter((d) => d.id !== id);
-  if (!docs.length) return addDoc({ ...s, docs: [] }, blankText);
+  if (!docs.length) return { ...s, docs: [], activeId: null };
   const activeId = s.activeId === id ? docs[Math.min(idx, docs.length - 1)].id : s.activeId;
   return { ...s, docs, activeId };
 }
@@ -103,6 +107,7 @@ export function activate(s: Docs, id: number): Docs {
 }
 
 export function cycle(s: Docs, dir: 1 | -1): Docs {
+  if (!s.docs.length) return s;
   const i = s.docs.findIndex((d) => d.id === s.activeId);
   return { ...s, activeId: s.docs[(i + dir + s.docs.length) % s.docs.length].id };
 }
@@ -120,7 +125,8 @@ export function moveDoc(s: Docs, id: number, toIndex: number): Docs {
 export function dirtyLabel(s: Docs): { dirty: boolean; name: string } {
   const dirty = s.docs.filter(isUnsaved);
   if (dirty.length > 1) return { dirty: true, name: `${dirty.length} documents` };
-  return { dirty: dirty.length === 1, name: docName(dirty[0] ?? activeDoc(s)) };
+  const shown = dirty[0] ?? activeDoc(s);
+  return { dirty: dirty.length === 1, name: shown ? docName(shown) : '' };
 }
 
 /** Replaces the conversation of a tab; path and saved change only when the conversation was just saved or opened. */

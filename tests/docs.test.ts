@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activate, activeDoc, addDoc, closeDoc, cycle, dirtyLabel, docName, initialDocs, isDirty, isPristine, markSaved, moveDoc, openFile, setText,
+  activate, activeDoc, addDoc, closeDoc, cycle, dirtyLabel, docName, emptyDocs, initialDocs, isDirty, isPristine, markSaved, moveDoc, openFile, setText,
 } from '../src/ui/docs.ts';
 
 const names = (s: ReturnType<typeof initialDocs>) => s.docs.map(docName);
@@ -11,22 +11,22 @@ test('new tabs get increasing Untitled numbers and become active', () => {
   s = addDoc(s, 'b');
   s = addDoc(s, 'c');
   assert.deepEqual(names(s), ['Untitled-1.mcsim', 'Untitled-2.mcsim', 'Untitled-3.mcsim']);
-  assert.equal(activeDoc(s).text, 'c');
+  assert.equal(activeDoc(s)!.text, 'c');
 });
 
 test('openFile replaces an untouched untitled tab, otherwise adds one, and focuses duplicates', () => {
   let s = initialDocs('sample');
   s = openFile(s, { path: 'C:\\x\\a.mcsim', content: 'A' });
   assert.deepEqual(names(s), ['a.mcsim']);
-  assert.equal(isDirty(activeDoc(s)), false);
+  assert.equal(isDirty(activeDoc(s)!), false);
   s = openFile(s, { path: 'C:\\x\\b.mcsim', content: 'B' });
   assert.deepEqual(names(s), ['a.mcsim', 'b.mcsim']);
   s = openFile(s, { path: 'c:\\X\\A.MCSIM', content: 'ignored' });
   assert.equal(s.docs.length, 2);
-  assert.equal(docName(activeDoc(s)), 'a.mcsim');
-  assert.equal(activeDoc(s).text, 'A');
+  assert.equal(docName(activeDoc(s)!), 'a.mcsim');
+  assert.equal(activeDoc(s)!.text, 'A');
   s = addDoc(s, 'blank');
-  s = setText(s, s.activeId, 'edited');
+  s = setText(s, s.activeId!, 'edited');
   s = openFile(s, { path: 'C:\\x\\c.mcsim', content: 'C' });
   assert.equal(s.docs.length, 4);
   assert.equal(isPristine(s.docs[2]), false);
@@ -35,23 +35,36 @@ test('openFile replaces an untouched untitled tab, otherwise adds one, and focus
 test('openFile with a browser file name (no path) keeps the name', () => {
   const s = openFile(initialDocs('x'), { path: null, name: 'demo.mcsim', content: 'D' });
   assert.deepEqual(names(s), ['demo.mcsim']);
-  assert.equal(isPristine(activeDoc(s)), false);
+  assert.equal(isPristine(activeDoc(s)!), false);
 });
 
-test('closeDoc activates the neighbour, keeps the active tab otherwise, and never leaves zero tabs', () => {
+test('closeDoc activates the neighbour, keeps the active tab otherwise, and the last close leaves no tab', () => {
   let s = initialDocs('a');
   s = addDoc(s, 'b');
   s = addDoc(s, 'c');
   const [a, b, c] = s.docs.map((d) => d.id);
   s = activate(s, b);
-  s = closeDoc(s, b, 'blank');
+  s = closeDoc(s, b);
   assert.equal(s.activeId, c);
-  s = closeDoc(s, a, 'blank');
+  s = closeDoc(s, a);
   assert.equal(s.activeId, c);
-  s = closeDoc(s, c, '# blank\n');
-  assert.equal(s.docs.length, 1);
-  assert.equal(activeDoc(s).text, '# blank\n');
-  assert.equal(closeDoc(s, 999, 'x'), s);
+  s = closeDoc(s, c);
+  assert.equal(s.docs.length, 0);
+  assert.equal(s.activeId, null);
+  assert.equal(activeDoc(s), undefined);
+  assert.deepEqual(dirtyLabel(s), { dirty: false, name: '' });
+  assert.equal(cycle(s, 1), s);
+  assert.equal(closeDoc(s, 999), s);
+});
+
+test('the app starts with no file, and opening or adding a file from there makes the first tab', () => {
+  const none = emptyDocs();
+  assert.equal(none.docs.length, 0);
+  assert.equal(none.activeId, null);
+  const opened = openFile(none, { path: 'C:\\x\\a.mcsim', content: 'A' });
+  assert.deepEqual(names(opened), ['a.mcsim']);
+  assert.equal(activeDoc(opened)!.text, 'A');
+  assert.deepEqual(names(addDoc(none, '')), ['Untitled-1.mcsim']);
 });
 
 test('dirty tracking, saving and the window label', () => {
@@ -81,9 +94,9 @@ test('cycle wraps around and moveDoc reorders', () => {
 test('the line ending of an opened file is kept per document', () => {
   let s = initialDocs('x');
   s = openFile(s, { path: 'C:\\a.mcsim', content: 'A', eol: 'crlf' });
-  assert.equal(activeDoc(s).eol, 'crlf');
+  assert.equal(activeDoc(s)!.eol, 'crlf');
   s = addDoc(s, 'new');
-  assert.equal(activeDoc(s).eol, 'lf');
+  assert.equal(activeDoc(s)!.eol, 'lf');
   s = openFile(s, { path: 'C:\\b.mcsim', content: 'B' });
-  assert.equal(activeDoc(s).eol, 'lf');
+  assert.equal(activeDoc(s)!.eol, 'lf');
 });

@@ -4,11 +4,13 @@ import { DocView, type ChatApi, type FileActions, type ViewActions } from './Doc
 import { baseName, desktop, type DesktopApi } from './desktop.ts';
 import { closeAcp } from '../acp/connection.ts';
 import {
-  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, cycle, dirtyLabel, docName, initialDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText,
+  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, cycle, dirtyLabel, docName, emptyDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText,
   type Docs,
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
 import { DEFAULT_LAYOUT, loadLayout, saveLayout, type Layout } from './layout.ts';
+import { useLang } from './I18n.tsx';
+import { StartPage } from './StartPage.tsx';
 import { TabBar } from './TabBar.tsx';
 
 const host = createHost();
@@ -21,8 +23,9 @@ export function App() {
 }
 
 function Workspace({ d }: { d: DesktopApi }) {
-  const [s, setS] = useState<Docs>(() => initialDocs(''));
+  const [s, setS] = useState<Docs>(emptyDocs);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
+  const [, setLang] = useLang();
   const sRef = useRef(s);
   sRef.current = s;
   const viewActions = useRef(new Map<number, ViewActions>());
@@ -75,7 +78,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     if (isUnsaved(doc) && !(await d.confirmDiscard(docName(doc)))) return;
     viewActions.current.delete(id);
     closeAcp(id);
-    setS((prev) => closeDoc(prev, id, NEW_TEXT));
+    setS((prev) => closeDoc(prev, id));
   };
 
   const openExternal = async (path: string) => {
@@ -88,13 +91,17 @@ function Workspace({ d }: { d: DesktopApi }) {
     if (f) setS((prev) => openFile(prev, f));
   };
 
-  const view = (k: keyof ViewActions) => () => viewActions.current.get(sRef.current.activeId)?.[k]();
+  const activeId = () => sRef.current.activeId;
+  const view = (k: keyof ViewActions) => () => {
+    const id = activeId();
+    if (id !== null) viewActions.current.get(id)?.[k]();
+  };
   const actions: Record<string, () => void | Promise<unknown>> = {
     new: () => setS((prev) => addDoc(prev, NEW_TEXT)),
     open: openFromDialog,
-    save: () => saveDoc(sRef.current.activeId),
-    saveAs: () => saveDoc(sRef.current.activeId, true),
-    closeTab: () => closeTab(sRef.current.activeId),
+    save: () => { const id = activeId(); if (id !== null) return saveDoc(id); },
+    saveAs: () => { const id = activeId(); if (id !== null) return saveDoc(id, true); },
+    closeTab: () => { const id = activeId(); if (id !== null) return closeTab(id); },
     nextTab: () => setS((prev) => cycle(prev, 1)),
     prevTab: () => setS((prev) => cycle(prev, -1)),
     run: view('run'),
@@ -102,6 +109,8 @@ function Workspace({ d }: { d: DesktopApi }) {
     tick20: view('tick20'),
     reset: view('reset'),
     resetLayout: () => setLayout({ ...DEFAULT_LAYOUT }),
+    'lang:zh': () => setLang('zh'),
+    'lang:en': () => setLang('en'),
   };
   const latest = useRef({ actions, openExternal, saveDoc, saveChat });
   latest.current = { actions, openExternal, saveDoc, saveChat };
@@ -150,17 +159,23 @@ function Workspace({ d }: { d: DesktopApi }) {
     <div className="app">
       <TabBar
         docs={s.docs}
-        activeId={active.id}
+        activeId={active?.id ?? -1}
         onSelect={(id) => setS((prev) => activate(prev, id))}
         onClose={(id) => void closeTab(id)}
         onNew={() => void actions.new()}
         onMove={(id, to) => setS((prev) => moveDoc(prev, id, to))}
       />
+      {s.docs.length === 0 && (
+        <StartPage
+          files={files}
+          onStart={(typed) => setS((prev) => { const made = addDoc(prev, NEW_TEXT); return typed ? setText(made, made.activeId!, typed) : made; })}
+        />
+      )}
       {s.docs.map((doc) => (
         <DocView
           key={doc.id}
           doc={doc}
-          active={doc.id === active.id}
+          active={doc.id === active?.id}
           host={host}
           layout={layout}
           setLayout={setLayout}

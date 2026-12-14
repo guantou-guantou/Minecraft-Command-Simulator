@@ -2,9 +2,9 @@ import { arrowKeys } from '../arrowKeys.ts';
 import { Icon, type IconName } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
 
-export type Cat = 'script' | 'world' | 'tools' | 'deliver' | 'ai';
+export type Cat = 'script' | 'world' | 'tools' | 'deliver' | 'ai' | 'settings';
 
-const ITEMS: { cat: Exclude<Cat, 'ai'>; icon: IconName; key: 'cat.script' | 'cat.world' | 'cat.tools' | 'cat.deliver' }[] = [
+const ITEMS: { cat: Exclude<Cat, 'ai' | 'settings'>; icon: IconName; key: 'cat.script' | 'cat.world' | 'cat.tools' | 'cat.deliver' }[] = [
   { cat: 'script', icon: 'script', key: 'cat.script' },
   { cat: 'world', icon: 'world', key: 'cat.world' },
   { cat: 'tools', icon: 'tools', key: 'cat.tools' },
@@ -27,6 +27,10 @@ export function ActivityBar({ cat, open, onSelect }: Props) {
           <span>{t(it.key)}</span>
         </button>
       ))}
+      <button data-cat="settings" className={`bottomitem${open && cat === 'settings' ? ' on' : ''}`} title={t('cat.settings')} aria-label={t('cat.settings')} aria-pressed={open && cat === 'settings'} onClick={() => onSelect('settings')}>
+        <Icon name="gear" size={22} />
+        <span>{t('cat.settings')}</span>
+      </button>
     </nav>
   );
 }

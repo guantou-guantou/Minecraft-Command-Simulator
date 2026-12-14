@@ -1,9 +1,10 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { baseName, desktop } from '../desktop.ts';
-import type { FileActions } from '../DocView.tsx';
-import { Icon, type IconName } from '../Icon.tsx';
-import { useT } from '../I18n.tsx';
-import { Logo } from './Logo.tsx';
+import { baseName, desktop } from './desktop.ts';
+import type { FileActions } from './DocView.tsx';
+import { Icon, type IconName } from './Icon.tsx';
+import { useT } from './I18n.tsx';
+import { Logo } from './docview/Logo.tsx';
+import { LanguageSetting } from './Settings.tsx';
 
 interface Item {
   icon: IconName;
@@ -31,7 +32,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 /** What an empty, unsaved script shows instead of an empty editor: ways to start, recent files, and where projects will go. */
-export function StartPage({ files, onStart }: { files: FileActions; onStart: (typed?: string) => void }) {
+export function StartPage({ files, onStart }: { files: Pick<FileActions, 'open' | 'openPath'>; onStart: (typed?: string) => void }) {
   const t = useT();
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
@@ -83,6 +84,9 @@ export function StartPage({ files, onStart }: { files: FileActions; onStart: (ty
             </Section>
             <Section title={t('start.projects')}>
               <p className="muted startnote">{t('start.projectsText')}</p>
+            </Section>
+            <Section title={t('settings.language')}>
+              <LanguageSetting />
             </Section>
             <Section title={t('start.keys')}>
               <p className="muted startnote">{t('start.keysText')}</p>

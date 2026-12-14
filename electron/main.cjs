@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
-const { validatePack, packPath, diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
+const { RECENT_MAX, isTemporary, validatePack, packPath, diagnosticsText, addRecent, atomicWrite, bdxFile, decodeStructureFile, decodeText, encodeText, pickFileArg, windowOptions, windowTitle } = require('./lib.cjs');
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
 const importerCore = require('./importer-core.cjs');
@@ -16,7 +16,7 @@ const SMOKE = process.env.MC_SIM_SMOKE === '1';
 const FILTERS = [{ name: 'MC Command Simulator', extensions: ['mcsim', 'txt'] }, { name: 'All files', extensions: ['*'] }];
 
 let win = null;
-let lang = 'en';
+let lang = 'zh';
 const T = (key, vars) => tr(lang, key, vars);
 let state = { dirty: false, name: 'Untitled.mcsim' };
 let forceClose = false;
@@ -25,16 +25,31 @@ let launchFile = pickFileArg(process.argv, process.cwd());
 
 const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
 
+/** The temporary folders of this machine, as written and as the system resolves them (on macOS /var is /private/var). */
+function tempDirs() {
+  const dirs = [app.getPath('temp'), os.tmpdir()];
+  for (const d of [...dirs]) {
+    try {
+      dirs.push(fs.realpathSync(d));
+    } catch {
+      /* the folder is gone; the plain path still counts */
+    }
+  }
+  return dirs;
+}
+
 function loadRecent() {
   try {
     const list = JSON.parse(fs.readFileSync(recentFile(), 'utf8'));
-    return Array.isArray(list) ? list.filter((f) => typeof f === 'string') : [];
+    const dirs = tempDirs();
+    return Array.isArray(list) ? list.filter((f) => typeof f === 'string' && !isTemporary(f, dirs)).slice(0, RECENT_MAX) : [];
   } catch {
     return [];
   }
 }
 
 function remember(file) {
+  if (isTemporary(file, tempDirs())) return;
   recent = addRecent(recent, file);
   try {
     atomicWrite(fs, recentFile(), JSON.stringify(recent));
@@ -150,6 +165,10 @@ function buildMenu() {
         { role: 'zoomOut' },
         { type: 'separator' },
         { label: T('resetLayout'), click: action('resetLayout') },
+        { label: T('language'), submenu: [
+          { label: '中文', type: 'radio', checked: lang === 'zh', click: action('lang:zh') },
+          { label: 'English', type: 'radio', checked: lang === 'en', click: action('lang:en') },
+        ] },
         { role: 'togglefullscreen' },
       ],
     },
@@ -789,6 +808,9 @@ function runSmoke() {
       const ui = await win.webContents.executeJavaScript(`(async () => {
         try {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const startPage = !!document.querySelector('.startpage') && !document.querySelector('.docview') && document.querySelectorAll('.tab').length === 0;
+        document.querySelector('.tabnew').click();
+        await wait(300);
         const grid = () => getComputedStyle(document.querySelector('.docview[style*="flex"] .sidepanel')).width;
         const before = grid();
         const sp = document.querySelector('.docview[style*="flex"] .splitter.col');
@@ -918,13 +940,12 @@ function runSmoke() {
         await wait(300);
         const nbtDoc = cm.state.doc.toString();
         const nbt = nbtLabels.some((t) => t.startsWith('Command')) && nbtLabels.some((t) => t.startsWith('TickDelay')) && /nbt=\{[A-Za-z]+:/.test(nbtDoc);
-        const press = (k) => view().querySelector('.viewslider').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        const press = (k) => view().querySelector('.panetoggle').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
         const editorShown = () => getComputedStyle(view().querySelector('.editorarea')).display !== 'none';
         cm.dispatch({ selection: { anchor: 3 } });
         press('End');
         await wait(600);
         const sceneOnly = !!view().querySelector('.sceneslot') && !editorShown();
-        press('ArrowLeft');
         press('ArrowLeft');
         await wait(600);
         const debugBoth = !!view().querySelector('.sceneslot') && editorShown();
@@ -959,18 +980,18 @@ function runSmoke() {
           const pv = await window.desktop.importerPreview({ file: planFile, at: [0, 64, 0] });
           previewOk = pv.blocks === 12 && pv.from[1] === 64 && pv.commands > 0 && Array.isArray(pv.degraded);
         } catch (e) { previewOk = String(e); }
-        const langSel = document.querySelector('.langsel');
-        const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-        selSetter.call(langSel, 'zh');
-        langSel.dispatchEvent(new Event('change', { bubbles: true }));
-        await wait(300);
+        view().querySelector('.activitybar [data-cat="settings"]').click();
+        await wait(250);
+        const setLang = async (l) => {
+          view().querySelector('.sidepanel [data-lang="' + l + '"]').click();
+          await wait(300);
+        };
+        await setLang('zh');
         const zhText = view().querySelector('.toolbar')?.innerText ?? '';
         const zh = zhText.includes('运行一次') && zhText.includes('重置') && !zhText.includes('Run once');
-        selSetter.call(langSel, 'en');
-        langSel.dispatchEvent(new Event('change', { bubbles: true }));
-        await wait(300);
+        await setLang('en');
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, presets, testsKept, jumpBack, previewOk, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, startPage, presets, testsKept, jumpBack, previewOk, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -979,7 +1000,7 @@ function runSmoke() {
       console.log('SMOKE_RESULT ' + JSON.stringify({ ...result, ui, consoleProblems: problems }));
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
-        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.presets && ui.testsKept && ui.jumpBack && ui.previewOk === true && ui.layoutBefore && ui.layoutAfter &&
+        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.startPage && ui.presets && ui.testsKept && ui.jumpBack && ui.previewOk === true && ui.layoutBefore && ui.layoutAfter &&
         ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext && ui.states && ui.components && ui.nbt;
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -1006,7 +1027,6 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     recent = loadRecent();
-    lang = app.getLocale().toLowerCase().startsWith('zh') ? 'zh' : 'en';
     registerIpc();
     buildMenu();
     createWindow();

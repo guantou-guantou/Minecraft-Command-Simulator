@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useLang, useT } from './I18n.tsx';
-import type { Lang } from './i18n.ts';
+import { useT } from './I18n.tsx';
 import { docName, isUnsaved, type Doc } from './docs.ts';
 
 interface Props {
@@ -14,7 +13,6 @@ interface Props {
 
 export function TabBar({ docs, activeId, onSelect, onClose, onNew, onMove }: Props) {
   const t = useT();
-  const [lang, setLang] = useLang();
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   return (
@@ -69,10 +67,6 @@ export function TabBar({ docs, activeId, onSelect, onClose, onNew, onMove }: Pro
         </div>
       ))}
       <button className="tabnew" title={t('tab.new')} onClick={onNew}>+</button>
-      <select className="langsel" title={t('lang.title')} value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
-        <option value="en">English</option>
-        <option value="zh">中文</option>
-      </select>
     </div>
   );
 }

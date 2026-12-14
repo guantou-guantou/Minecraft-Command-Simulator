@@ -139,7 +139,8 @@ export const EN = {
   'start.recent': 'Recent', 'start.noRecent': 'No recent files yet.', 'start.learn': 'Learn', 'start.guide': 'Syntax guide', 'start.prompt': 'AI prompt reference',
   'start.projects': 'Projects and builds', 'start.projectsText': 'Several script files in one project, built into commands, structures and function files in one step. This is the next thing being built.',
   'start.keys': 'Keys', 'start.keysText': 'F5 run once, F6 next tick, Shift+F6 twenty ticks, Shift+F5 reset, Ctrl+N new, Ctrl+O open, Ctrl+Tab next tab.', 'start.typeHint': 'You can also just start typing.',
-  'slide.write': 'Write', 'slide.view': 'View', 'slide.tip': 'Drag to share the centre: far left is the editor alone, the middle both, far right the view alone. Double-click for both.',
+  'pane.write': 'Write', 'pane.view': 'View', 'pane.tip': 'Shaded means shown. Click to add or remove a pane, or drag across to move between Write, both and View.',
+  'cat.settings': 'Settings', 'settings.language': 'Language', 'settings.layout': 'Layout', 'settings.langNote': 'Only the interface changes; scripts and commands are always English.',
   'cat.script': 'Script', 'cat.world': 'World', 'cat.tools': 'Tools', 'cat.deliver': 'Deliver',
   'world.tabEntities': 'Entities', 'world.tabBlocks': 'Blocks', 'world.tabScores': 'Scoreboard',
   'deliver.export': 'Export files', 'deliver.import': 'Import to game',
@@ -639,7 +640,8 @@ export const ZH: Record<Key, string> = {
   'start.recent': '最近', 'start.noRecent': '还没有最近打开的文件。', 'start.learn': '学习', 'start.guide': '语法教学', 'start.prompt': 'AI 提示词',
   'start.projects': '项目与构建', 'start.projectsText': '多个脚本文件放进一个项目,一步构建出指令、结构和函数文件。这是接下来要做的。',
   'start.keys': '快捷键', 'start.keysText': 'F5 运行一次,F6 前进一刻,Shift+F6 前进二十刻,Shift+F5 重置,Ctrl+N 新建,Ctrl+O 打开,Ctrl+Tab 下一个标签。', 'start.typeHint': '也可以直接敲键盘开始写。',
-  'slide.write': '编写', 'slide.view': '视图', 'slide.tip': '拖动来分配中央区:最左只看编写,中间两个并排,最右只看视图。双击回到并排。',
+  'pane.write': '编写', 'pane.view': '视图', 'pane.tip': '有阴影表示正在显示。点击增减窗格,或按住左右拖动,在“只编写 / 并排 / 只视图”之间切换。',
+  'cat.settings': '设置', 'settings.language': '语言', 'settings.layout': '布局', 'settings.langNote': '只影响界面文字,脚本和指令永远是英文。',
   'cat.script': '脚本', 'cat.world': '世界', 'cat.tools': '工具', 'cat.deliver': '交付',
   'world.tabEntities': '实体', 'world.tabBlocks': '方块', 'world.tabScores': '计分板',
   'deliver.export': '导出文件', 'deliver.import': '导入到游戏',
@@ -1006,10 +1008,6 @@ export function translate(lang: Lang, key: Key, vars?: Record<string, string | n
   return format((lang === 'zh' ? ZH : EN)[key], vars);
 }
 
-export function detectLang(navigatorLanguage: string | undefined): Lang {
-  return navigatorLanguage?.toLowerCase().startsWith('zh') ? 'zh' : 'en';
-}
-
 const KEY = 'mcsim:lang';
 
 export function loadLang(): Lang {
@@ -1019,7 +1017,7 @@ export function loadLang(): Lang {
   } catch {
     /* no storage */
   }
-  return detectLang(typeof navigator === 'undefined' ? undefined : navigator.language);
+  return 'zh';
 }
 
 export function saveLang(l: Lang): void {

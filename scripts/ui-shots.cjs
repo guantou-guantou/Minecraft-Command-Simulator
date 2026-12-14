@@ -12,7 +12,7 @@ app.whenReady().then(async () => {
   const js = (s) => win.webContents.executeJavaScript(s);
   if (process.env.SHOT_ZOOM) win.webContents.setZoomFactor(Number(process.env.SHOT_ZOOM));
   if (process.env.SHOT_LANG) {
-    await js(`(() => { const sel = document.querySelector('.langsel'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, ${JSON.stringify(process.env.SHOT_LANG)}); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await js(`document.querySelector('[data-lang="${process.env.SHOT_LANG}"]')?.click()`);
     await sleep(500);
   }
   const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(`${out}/${prefix}-${name}.png`, img.toPNG()); console.log('SHOT', name); };
@@ -25,6 +25,9 @@ app.whenReady().then(async () => {
     core.setEnabled(ctx, true);
     core.saveSession(ctx, { uid: '1', token: 't', displayName: 'tester' });
   }
+  await snap('start');
+  await js(`document.querySelector('.tabnew').click()`);
+  await sleep(500);
   const demo = fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8');
   await js(`(() => { const cm = document.querySelector('.docview[style*="flex"] .cm-editor').cmView; cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: ${JSON.stringify(demo)} } }); })()`);
   await sleep(1200);
@@ -68,8 +71,8 @@ app.whenReady().then(async () => {
     await sleep(1500);
     await snap('import-confirm');
   }
-  for (const [name, key] of [['both', 'End,ArrowLeft,ArrowLeft'], ['view', 'End'], ['write', 'Home']]) {
-    for (const k of key.split(',')) await js(`document.querySelector('.docview[style*="flex"] .viewslider').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
+  for (const [name, key] of [['both', 'End,ArrowLeft'], ['view', 'End'], ['write', 'Home']]) {
+    for (const k of key.split(',')) await js(`document.querySelector('.docview[style*="flex"] .panetoggle').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
     await sleep(900);
     await snap(`split-${name}`);
   }

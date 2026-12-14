@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LAYOUT, MIN, clamp, maxBottom, maxInspector, maxSide, paneState, sanitize, snapSplit } from '../src/ui/layout.ts';
+import { DEFAULT_LAYOUT, MIN, clamp, maxBottom, maxInspector, maxSide, paneState, panesAt, sanitize, togglePane } from '../src/ui/layout.ts';
 
 test('clamp keeps values in range and survives max < min', () => {
   assert.equal(clamp(5, 10, 100), 10);
@@ -15,11 +15,10 @@ test('sanitize fills defaults and rejects junk', () => {
   assert.deepEqual(sanitize({ version: 2, side: 300, inspector: 'no', bottom: NaN, bottomOpen: 'yes' }), { ...DEFAULT_LAYOUT, side: 300 });
   assert.equal(sanitize({ version: 2, side: 5 }).side, MIN.side);
   assert.equal(sanitize({ version: 2, sideOpen: false }).sideOpen, false);
-  assert.equal(sanitize({ version: 2, split: 0.7 }).split, 0.7);
-  assert.equal(sanitize({ version: 2, split: 9 }).split, 1);
-  assert.equal(sanitize({ version: 2, split: 'x' }).split, 0);
-  assert.equal(sanitize({ version: 2, preset: 'debug' }).split, 0.5);
-  assert.equal(sanitize({ version: 2, preset: 'scene' }).split, 1);
+  assert.equal(sanitize({ version: 2, panes: 'ab' }).panes, 'ab');
+  assert.equal(sanitize({ version: 2, panes: 'x' }).panes, 'a');
+  assert.equal(sanitize({ version: 2, share: 5 }).share, 0.9);
+  assert.equal(sanitize({ version: 2, share: 'x' }).share, 0.5);
 });
 
 test('a layout saved by the old four-column version gives the defaults', () => {
@@ -35,24 +34,34 @@ test('limits leave room for the centre, the activity bar and the splitters', () 
 
 });
 
-test('the split slider settles on the editor alone, both, or the view alone', () => {
-  assert.equal(snapSplit(0.03), 0);
-  assert.equal(snapSplit(0.52), 0.5);
-  assert.equal(snapSplit(0.97), 1);
-  assert.equal(snapSplit(0.3), 0.3);
+test('layouts saved by the earlier slider and presets map to the nearest of the three states', () => {
+  assert.deepEqual([sanitize({ version: 2, split: 0 }).panes, sanitize({ version: 2, split: 0.4 }).panes, sanitize({ version: 2, split: 1 }).panes], ['a', 'ab', 'b']);
+  assert.equal(sanitize({ version: 2, split: 0.4 }).share, 0.4);
+  assert.deepEqual([sanitize({ version: 2, preset: 'write' }).panes, sanitize({ version: 2, preset: 'debug' }).panes, sanitize({ version: 2, preset: 'scene' }).panes], ['a', 'ab', 'b']);
 });
 
-test('a wide centre shows both panes for a middle split and keeps each at least MIN_PANE wide', () => {
-  assert.deepEqual(paneState(0, 1000), { editor: true, scene: false, share: 0 });
-  assert.deepEqual(paneState(1, 1000), { editor: false, scene: true, share: 1 });
-  const mid = paneState(0.5, 1000);
-  assert.equal(mid.editor && mid.scene, true);
-  const nearEnd = paneState(0.9, 1000);
-  assert.equal(nearEnd.editor, true);
-  assert.ok(nearEnd.share <= 1 - 300 / 994 + 1e-9);
+test('clicking a button adds or removes its pane but never hides the last one', () => {
+  assert.equal(togglePane('a', 'b'), 'ab');
+  assert.equal(togglePane('ab', 'b'), 'a');
+  assert.equal(togglePane('ab', 'a'), 'b');
+  assert.equal(togglePane('b', 'a'), 'ab');
+  assert.equal(togglePane('a', 'a'), 'a');
+  assert.equal(togglePane('b', 'b'), 'b');
 });
 
-test('a narrow centre shows only one pane, the one the slider is closer to', () => {
-  assert.deepEqual(paneState(0.4, 500), { editor: true, scene: false, share: 0 });
-  assert.deepEqual(paneState(0.6, 500), { editor: false, scene: true, share: 1 });
+test('dragging over the control picks the left, both or right state by thirds', () => {
+  assert.deepEqual([0, 0.2, 0.5, 0.8, 1].map(panesAt), ['a', 'a', 'ab', 'b', 'b']);
+});
+
+test('a wide centre shows what was chosen, keeping each pane at least MIN_PANE wide', () => {
+  assert.deepEqual(paneState('a', 0.5, 1000), { editor: true, scene: false, share: 0 });
+  assert.deepEqual(paneState('b', 0.5, 1000), { editor: false, scene: true, share: 1 });
+  const both = paneState('ab', 0.5, 1000);
+  assert.equal(both.editor && both.scene, true);
+  assert.ok(paneState('ab', 0.95, 1000).share <= 1 - 300 / 994 + 1e-9);
+});
+
+test('a centre too narrow for two panes shows the editor when both are chosen', () => {
+  assert.deepEqual(paneState('ab', 0.5, 500), { editor: true, scene: false, share: 0 });
+  assert.deepEqual(paneState('b', 0.5, 500), { editor: false, scene: true, share: 1 });
 });

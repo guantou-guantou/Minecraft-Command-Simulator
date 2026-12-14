@@ -17,13 +17,12 @@ import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSi
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
 import { BottomPanel } from './docview/BottomPanel.tsx';
-import { ViewSlider } from './docview/ViewSlider.tsx';
+import { PaneToggle } from './docview/PaneToggle.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
 import { InspectorPane } from './docview/InspectorPane.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
-import { StartPage } from './docview/StartPage.tsx';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
@@ -78,10 +77,8 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const centerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const [centerWidth, setCenterWidth] = useState(900);
-  const [dragging, setDragging] = useState(false);
   const [instant, setInstant] = useState(false);
   const instantTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [started, setStarted] = useState(false);
   const [selSeq, setSelSeq] = useState(0);
 
   useEffect(() => {
@@ -131,7 +128,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   /** Jumping to the source needs the editor in view: from the scene-only layout (or the scene tab) it is brought back first. */
   const jump = (line: number, span?: { from: number; to: number }) => {
     if (ps.editor) return jumpNow(line, span);
-    setLayout({ ...layout, split: centerWidth >= 2 * MIN_PANE + SPLITTER ? 0.5 : 0 });
+    setLayout({ ...layout, panes: centerWidth >= 2 * MIN_PANE + SPLITTER ? 'ab' : 'a' });
     setTimeout(() => jumpNow(line, span), 340);
   };
 
@@ -150,8 +147,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     if (instantTimer.current) clearTimeout(instantTimer.current);
     instantTimer.current = setTimeout(() => setInstant(false), 160);
   };
-  const welcome = text.trim() === '' && !doc.path && !started;
-  const ps = paneState(layout.split, centerWidth);
+  const ps = paneState(layout.panes, layout.share, centerWidth);
   const [sceneMounted, setSceneMounted] = useState(ps.scene);
   const [editorVisible, setEditorVisible] = useState(ps.editor);
   useEffect(() => {
@@ -245,6 +241,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           files={files}
           jump={jump}
           ai={<AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} />}
+          resetLayout={resetLayout}
           panelRef={sideRef}
         />
         {layout.sideOpen && (
@@ -261,14 +258,11 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
 
         <div className="centercol" ref={centerRef}>
           <div className="centerbar">
-            <ViewSlider value={layout.split} onChange={(v) => setLayout({ ...layout, split: v })} onDragging={setDragging} />
+            <PaneToggle value={layout.panes} onChange={(panes) => setLayout({ ...layout, panes })} />
           </div>
-          <div className={`stage${dragging || instant ? ' instant' : ''}`}>
+          <div className={`stage${instant ? ' instant' : ''}`}>
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
-              <div className="editorwrap" style={{ display: welcome ? 'none' : 'flex' }}>
-                <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
-              </div>
-              {welcome && <StartPage files={files} onStart={(ch) => { setStarted(true); setTimeout(() => { const v = editor.current?.view; if (!v) return; if (ch) v.dispatch({ changes: { from: 0, insert: ch }, selection: { anchor: ch.length } }); v.focus(); }, 30); }} />}
+              <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
             </div>
             {ps.editor && ps.scene && (
               <Splitter
@@ -278,8 +272,8 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
                 min={MIN_PANE}
                 measure={() => size(sceneRef.current, 'width')}
                 max={() => size(centerRef.current, 'width') - SPLITTER - MIN_PANE}
-                onChange={(px) => { nudge(); setLayout({ ...layout, split: px / Math.max(1, size(centerRef.current, 'width') - SPLITTER) }); }}
-                onReset={() => setLayout({ ...layout, split: 0.5 })}
+                onChange={(px) => { nudge(); setLayout({ ...layout, share: Math.min(0.9, Math.max(0.1, px / Math.max(1, size(centerRef.current, 'width') - SPLITTER))) }); }}
+                onReset={() => setLayout({ ...layout, share: 0.5 })}
               />
             )}
             {sceneMounted && (
