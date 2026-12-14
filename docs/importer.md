@@ -582,10 +582,21 @@ The offline transport targets any Bedrock server; running it against a dedicated
      and a 33-byte server packet at roughly one per input in both. There is no periodic message the
      client sends that the importer does not.
 
-   What is left is the state a client establishes while joining. Every way of reading that client's
-   plaintext has run out (see *Research tooling*), and the next step is instrumenting the send path
-   itself rather than scanning memory. Sign writing is documented as unsupported rather than
-   unfinished.
+   The join itself was then compared against the real client by capture, counting packets and their
+   sizes only (the contents are encrypted):
+
+   - the shape of the join matches — handshake, a fragmented login burst, then the same small
+     acknowledgement and status packets in the same order;
+   - the login is around 9.5 KB from the client and 2.7 KB from the importer, the difference being
+     how well the skin compresses (a solid-colour placeholder skin is almost free), and supplying a
+     real skin template closes that gap without changing the write;
+   - the importer sends more acknowledgements, which inflates totals but adds nothing the client
+     lacks.
+
+   So the join does not appear to be missing packets. What remains is either a field inside one of
+   them or server-side accounting tied to the client instance — and telling those apart needs the
+   send path instrumented rather than memory scanned. Sign writing is documented as unsupported
+   rather than unfinished.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
