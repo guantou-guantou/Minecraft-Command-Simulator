@@ -44,6 +44,21 @@ app.whenReady().then(async () => {
     if (tabId === 'tests') { await clickText('.bottombody button', '运行全部测试|Run all tests'); await sleep(400); }
     await snap(`bottom-${tabId}`);
   }
+  await js(`document.querySelector('.docview[style*="flex"] .activitybar [data-cat="world"]').click()`);
+  await sleep(300);
+  await clickText('.sidetabs button', '实体|Entities');
+  await sleep(400);
+  await click('.sidebody tbody tr');
+  await sleep(500);
+  await snap('inspect-entity');
+  await clickText('.sidetabs button', '方块|Blocks');
+  await sleep(400);
+  await clickText('.sidebody tbody tr', 'command_block');
+  await sleep(500);
+  await snap('inspect-cmdblock');
+  await clickText('.sidebody tbody tr', 'gold_block');
+  await sleep(500);
+  await snap('inspect-block');
   await clickText('.toolbar button', '^AI$');
   await sleep(600);
   await snap('ai');

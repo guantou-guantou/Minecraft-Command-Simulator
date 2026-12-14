@@ -97,7 +97,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const scene = useMemo(() => sceneFrom(text, program, [...library.current.keys(), ...sim.world.structures.keys()]), [text, program, sim, s.rev]);
   const errLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
 
-  const jump = (line: number, span?: { from: number; to: number }) => {
+  const jumpNow = (line: number, span?: { from: number; to: number }) => {
     const view = editor.current?.view;
     if (!view || line < 1) return;
     if (span && span.to <= view.state.doc.length) {
@@ -114,6 +114,14 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     view.dispatch({ selection: { anchor: start, head: end }, effects: EditorView.scrollIntoView(start, { y: 'start', yMargin: 60 }) });
     view.focus();
     setCurLine(line);
+  };
+  /** Jumping to the source needs the editor in view: from the scene-only layout (or the scene tab) it is brought back first. */
+  const jump = (line: number, span?: { from: number; to: number }) => {
+    const hidden = layout.preset === 'scene' || (layout.preset === 'debug' && centerWidth < MIN_SPLIT && narrowTab === 'scene');
+    if (!hidden) return jumpNow(line, span);
+    if (layout.preset === 'scene') setLayout({ ...layout, preset: 'debug' });
+    setNarrowTab('editor');
+    setTimeout(() => jumpNow(line, span), 60);
   };
 
   register(doc.id, {
@@ -271,7 +279,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onChange={(inspector) => setLayout({ ...layout, inspector })}
               onReset={() => setLayout({ ...layout, inspector: DEFAULT_LAYOUT.inspector })}
             />
-            <div ref={inspectorRef} className="inspectorwrap"><InspectorPane sim={sim} sel={sel} width={layout.inspector} /></div>
+            <div ref={inspectorRef} className="inspectorwrap"><InspectorPane sim={sim} sel={sel} width={layout.inspector} program={program} jump={jump} /></div>
           </>
         )}
       </div>

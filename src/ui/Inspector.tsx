@@ -4,6 +4,8 @@ import { useT } from './I18n.tsx';
 import { fmtValue } from '../engine/molang.ts';
 import { CONTAINER_SIZE, fmtItem, slotKey, type Inventory, type Item } from '../language/items.ts';
 import type { Simulation } from '../engine/simulation.ts';
+import type { Program } from '../language/types.ts';
+import { sourceOfBlock, sourceOfEntity } from './inspectorSource.ts';
 import { label } from '../engine/types.ts';
 
 export type Selection = { kind: 'entity'; id: number } | { kind: 'block'; key: string } | null;
@@ -49,18 +51,40 @@ function MolangSection({ e }: { e: import('../engine/types.ts').Entity }) {
   );
 }
 
-export function Inspector({ sim, sel }: { sim: Simulation; sel: Selection }) {
+function Props({ rows }: { rows: [string, React.ReactNode][] }) {
+  return (
+    <table className="proptable">
+      <tbody>{rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody>
+    </table>
+  );
+}
+
+const fmtPos = (p: number[]) => p.map((n) => +n.toFixed(2)).join(', ');
+
+export function Inspector({ sim, sel, program, jump }: { sim: Simulation; sel: Selection; program: Program; jump: (line: number) => void }) {
   const t = useT();
   if (!sel) return <div className="muted">{t('insp.hint')}</div>;
   if (sel.kind === 'entity') {
     const e = sim.world.entities.find((x) => x.id === sel.id);
     if (!e) return <div className="muted">{t('insp.noEntity')}</div>;
     const player = e.type === 'minecraft:player';
+    const decl = sourceOfEntity(program, e);
     return (
       <div>
-        <div className="insphead"><b>{label(e)}</b> {e.handle && <span className="muted">handle {e.handle}</span>}</div>
-        {e.maxHealth > 0 && <div className="muted">{t('insp.health', { hp: String(Math.round(e.health * 100) / 100), max: String(e.maxHealth) })}</div>}
-        {e.type === 'minecraft:player' && (
+        <div className="insphead"><b>{label(e)}</b> <span className="chip">{e.dim}</span></div>
+        <Props rows={[
+          [t('insp.type'), e.type.replace('minecraft:', '')],
+          ...(e.handle ? [[t('insp.handle'), e.handle] as [string, string]] : []),
+          ...(e.name ? [[t('insp.name'), e.name] as [string, string]] : []),
+          [t('insp.pos'), fmtPos(e.pos)],
+          [t('insp.rot'), fmtPos(e.rot)],
+          ...(e.tags.size ? [[t('insp.tags'), [...e.tags].map((x) => <span className="tag" key={x}>{x}</span>)] as [string, React.ReactNode]] : []),
+          ...(e.maxHealth > 0 ? [[t('insp.healthLabel'), `${Math.round(e.health * 100) / 100} / ${e.maxHealth}`] as [string, string]] : []),
+          ...(e.vehicle !== undefined && sim.world.entities.some((x) => x.id === e.vehicle) ? [[t('insp.vehicle'), `#${e.vehicle}`] as [string, string]] : []),
+          [t('insp.born'), String(e.born)],
+        ]} />
+        {decl && <button className="srcjump" onClick={() => jump(decl)}>{t('insp.toDecl', { n: decl })}</button>}
+        {player && (
           <div className="muted">
             {t('insp.player', { mode: e.gamemode, level: e.xpLevel, points: e.xpPoints, off: Object.entries(e.inputs).filter(([, v]) => v === 'disabled').map(([k]) => ` / ${k} off`).join('') })}
           </div>
@@ -96,19 +120,29 @@ export function Inspector({ sim, sel }: { sim: Simulation; sel: Selection }) {
   const b = sim.world.dimension(dm).blocks.get(cell);
   if (!b) return <div className="muted">{t('insp.noBlock')}</div>;
   const size = CONTAINER_SIZE[b.id];
+  const src = sourceOfBlock(program, b, dm, cell);
   return (
     <div>
-      <div className="insphead"><b>{b.id.replace('minecraft:', '')}</b> <span className="muted">({cell.split(',').join(', ')}{dm !== 'overworld' ? ` ${dm}` : ''})</span></div>
+      <div className="insphead"><b>{b.id.replace('minecraft:', '')}</b> <span className="chip">{dm}</span></div>
+      <Props rows={[
+        [t('insp.pos'), cell.split(',').join(', ')],
+        ...Object.entries(b.states).map(([k, v]) => [k, String(v)] as [string, string]),
+      ]} />
       {b.cb && (
         <div className="invsec">
           <div className="muted">{t('insp.commandBlock')}</div>
-          <div>/{b.cb.command || '(empty)'} <span className="muted">delay {b.cb.delay}, {b.cb.power}, line {b.cb.line}</span></div>
+          <Props rows={[
+            [t('insp.cmd'), <code key="c">/{b.cb.command || t('insp.empty')}</code>],
+            [t('insp.delay'), String(b.cb.delay)],
+            [t('insp.power'), b.cb.power],
+            ...(b.cb.name ? [[t('insp.name'), b.cb.name] as [string, string]] : []),
+          ]} />
         </div>
       )}
+      {src && <button className="srcjump" onClick={() => jump(src.line)}>{t(src.kind === 'chain' ? 'insp.toSource' : 'insp.toDecl', { n: src.line })}</button>}
       {size !== undefined ? (
         <Grid title={t('insp.container')} inv={b.items ?? {}} slot="slot.container" size={size} cols={size === 5 ? 5 : size === 9 ? 3 : 9} />
       ) : null}
-      {Object.keys(b.states).length > 0 && <div className="muted">{JSON.stringify(b.states)}</div>}
     </div>
   );
 }

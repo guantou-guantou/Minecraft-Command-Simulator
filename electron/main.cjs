@@ -921,6 +921,15 @@ function runSmoke() {
         view().querySelector('.bottomtabs [data-tab="tests"]').click();
         await wait(200);
         const testsKept = !!view().querySelector('.bottombody .test-row.bad') && failBadge;
+        presetBtn('scene').click();
+        await wait(200);
+        view().querySelector('.activitybar [data-cat="script"]').click();
+        await wait(200);
+        view().querySelector('.outlineitem')?.click();
+        await wait(400);
+        const jumpBack = editorShown() && cm.state.selection.main.from > 0;
+        presetBtn('write').click();
+        await wait(200);
         const langSel = document.querySelector('.langsel');
         const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
         selSetter.call(langSel, 'zh');
@@ -932,7 +941,7 @@ function runSmoke() {
         langSel.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(300);
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, presets, testsKept, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, presets, testsKept, jumpBack, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -941,7 +950,7 @@ function runSmoke() {
       console.log('SMOKE_RESULT ' + JSON.stringify({ ...result, ui, consoleProblems: problems }));
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
-        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.presets && ui.testsKept && ui.layoutBefore && ui.layoutAfter &&
+        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.presets && ui.testsKept && ui.jumpBack && ui.layoutBefore && ui.layoutAfter &&
         ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext && ui.states && ui.components && ui.nbt;
       app.exit(ok ? 0 : 1);
     } catch (e) {
