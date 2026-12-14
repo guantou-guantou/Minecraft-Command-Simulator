@@ -654,7 +654,8 @@ export class NeteaseTransport implements Transport {
       if (id === 148 || id === 156) {
         // ItemStackResponse：通道是否被服务端接受的直接证据。
         const hex = Array.from(packet.subarray(0, Math.min(24, packet.length))).map((b) => b.toString(16).padStart(2, '0')).join(' ');
-        process.stderr.write(`[stack] 收到 id=${id} len=${packet.length} ${hex}\n`);
+        const txt = Array.from(packet.subarray(0, Math.min(220, packet.length))).map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
+        process.stderr.write(`[stack] 收到 id=${id} len=${packet.length}\n  hex ${hex}\n  txt ${txt}\n`);
       }
       if (id === 0x32) {
         // S2CHeartBeat(0x32) → C2SHeartBeat(0x33)：照抄载荷、只改包 id。

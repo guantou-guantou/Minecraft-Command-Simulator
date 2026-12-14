@@ -119,13 +119,18 @@ export class StackRequest {
     const body = this.w.end();
     const out = new Writer();
     out.varint(Number(process.env.NC_STACK_ID ?? 147));   // ItemStackRequest（各版本 id 有位移，可扫）
-    out.varint(1);          // requests 数量
+    // requests 数量：NC_STACK_COUNT_ZIGZAG=1 用 zigzag（服务端若按有符号读，varint 的 1 会被当成 -1）
+    if (process.env.NC_STACK_COUNT_ZIGZAG === '1') out.zigzag(1);
+    else out.varint(1);
     out.zigzag(this.requestId);
     out.varint(this.actions);
     out.bytes(body);
     // 少了这两个字段，服务端会读到流末尾并报 "BinaryStream read ..." 错误（实测）。
     out.varint(0);          // custom_names：可选的自定义名称列表，通常为空
     out.u32le(this.cause >>> 0);  // cause：32 位整数（枚举），负值不出现
+    // 探测用：服务端报"读越界"说明它期望的字段比我们写的多，追加 N 个 0 字节试探。
+    const pad = Number(process.env.NC_STACK_PAD ?? 0);
+    for (let i = 0; i < pad; i += 1) out.u8(0);
     return out.end();
   }
 }
