@@ -464,6 +464,25 @@ the import site — that mistake cost an hour on 2026-12-13.
 Also: `setblock` needs the full block id. `standing_sign` is rejected by the server; the working form
 is `minecraft:standing_sign`.
 
+## Prior art: a packet that was identical and still rejected
+
+A login rejection (reason 246) once looked exactly like the sign problem does now: every layer that
+could be observed matched the working client — RakNet handshake datagrams, fragment count and sizes,
+the compressed stream, the chain signatures, the client data key by key — and the server still said
+no. The cause was one field with the wrong *alphabet*: the JWT header's `x5u` (the client public key)
+was written with base64url (`-` `_`) where the server decodes standard base64 (`+` `/`). The bytes
+looked like a key and decoded to nothing, so the chain was rejected as a whole.
+
+Two lessons carried over to the current work: comparing structure is not comparing meaning, and a
+rejection with no error text is usually a *semantic* mismatch rather than a missing packet.
+
+Two facts about joining this server came from the same investigation and are worth keeping:
+
+- it does not send the vanilla `StartGame`; the join is triggered by a different packet, and the
+  follow-up burst has to go out **immediately** after it, or the server answers with a kick hint;
+- joining is allowed to be retried — a handful of attempts, spaced by seconds — and the second
+  attempt is often the one that lands.
+
 ## Keeping the login alive
 
 The chain is `mpay login → uni_sauth → pe-authentication`, and only the last hop's token (`uid` +
