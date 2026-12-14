@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from './I18n.tsx';
 import { lintProgram } from '../engine/lint.ts';
+import { mergeDiagnostics } from '../language/diagnostics.ts';
 import { useCommandLint } from './useCommandLint.ts';
 import { AiPane, type AiHost, type ChatApi } from './AiPane.tsx';
 import { sceneFrom } from '../language/complete.ts';
@@ -89,7 +90,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const s = useSimulation(text, host, active);
   const { program, sim, library, refresh, checked, runChecked, act, reset } = s;
   const commandLint = useCommandLint(text);
-  const diagnostics = useMemo(() => [...program.diagnostics, ...lintProgram(program), ...commandLint].sort((a, b) => a.line - b.line), [program, commandLint]);
+  const diagnostics = useMemo(() => mergeDiagnostics(program.diagnostics, lintProgram(program), commandLint), [program, commandLint]);
   const spans = useMemo(() => diagnostics.flatMap((d) => (d.span ? [d.span] : [])), [diagnostics]);
   const scene = useMemo(() => sceneFrom(text, program, [...library.current.keys(), ...sim.world.structures.keys()]), [text, program, sim, s.rev]);
   const errLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);

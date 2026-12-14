@@ -1,5 +1,6 @@
 import { lintProgram } from '../engine/lint.ts';
 import { lintCommands } from '../language/cmdlint.ts';
+import { mergeDiagnostics } from '../language/diagnostics.ts';
 import { parse } from '../language/parser.ts';
 import type { Diagnostic } from '../language/types.ts';
 
@@ -75,7 +76,7 @@ export function diffLines(before: string, after: string): DiffLine[] {
 /** Every problem the editor would underline in a script. */
 export function analyse(text: string): Diagnostic[] {
   const program = parse(text);
-  return [...program.diagnostics, ...lintProgram(program), ...lintCommands(text)];
+  return mergeDiagnostics(program.diagnostics, lintProgram(program), lintCommands(text));
 }
 
 export interface ChangeCheck {
