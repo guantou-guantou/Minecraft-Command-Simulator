@@ -512,6 +512,8 @@ const main = async (): Promise<number> => {
         };
         if (!rawCache.uid || !rawCache.token) throw new Error(`${cachePath} 里缺 uid 或 token`);
         auth = { uid: rawCache.uid, token: rawCache.token, displayName: rawCache.displayName ?? rawCache.display_name };
+        // 复用成功时也要把已有的 mpay 会话写回去，否则会被这次重写覆盖掉（续期就没种子了）。
+        if (rawCache.sdkuid && rawCache.mpayToken) mpaySession = { sdkuid: rawCache.sdkuid, mpayToken: rawCache.mpayToken };
         process.stderr.write(`复用 ${cachePath} 里的 uid=${auth.uid}\n`);
         // A cached user-token goes stale silently; the display-name call is the cheapest probe.
         const probe = await realDisplayName(auth.uid, auth.token);
@@ -674,8 +676,12 @@ const main = async (): Promise<number> => {
         if (values.sign) {
           // 告示牌：先 setblock standing_sign（等 UpdateBlock）→ ClickBlock → BlockEntityData(56)
           const pos = (values.sign as string).split(/[ ,]+/).filter(Boolean).map(Number) as [number, number, number];
-          const placed = await transport.sendBatch([`setblock ${pos.join(' ')} minecraft:standing_sign`]);
-          process.stdout.write(`sign setblock: ${placed.map((r) => r.outcome).join(',')}\n`);
+          // 默认**不**放牌子：目标位置上本来就该有一块（玩家放的）。之前无条件 setblock
+          // 会把玩家的牌子替换成空白牌，让"写入失败"看起来像"牌子被清空"。
+          if (process.env.NC_SIGN_PLACE_CMD === '1') {
+            const placed = await transport.sendBatch([`setblock ${pos.join(' ')} minecraft:standing_sign`]);
+            process.stdout.write(`sign setblock: ${placed.map((r) => r.outcome).join(',')}\n`);
+          }
           const res = await transport.writeSign(pos, values['sign-text'] ?? '', values['sign-back'] ?? '', values.face === undefined ? undefined : Number(values.face));
           process.stdout.write(`sign: ${res.detail}\n`);
           // 写完之后在**同一个会话**里回读：新会话的 block runtime id 会变，跨会话验证没有意义。

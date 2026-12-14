@@ -449,7 +449,8 @@ export class NeteaseTransport implements Transport {
     // 表现就是命令能跑、但 auth input 的位置/朝向被完全忽略。
     // 实测：在租赁服上发 0x81 会让会话在 5 秒内被断开（包 id/形态与该服不一致），默认关闭。
     if (process.env.NC_CACHE_STATUS === '1') {
-      link.send(new Uint8Array([0x81, 0x00]));   // enabled=false：没有客户端缓存
+      // 包 id 129 是 varint，两个字节 `81 01`；写成 `81 00` 会被解析成 id=1(Login)+垃圾，直接掉线。
+      link.send(new Uint8Array([0x81, 0x01, 0x00]));   // enabled=false：没有客户端缓存
     }
     // RequestChunkRadius(32,16) —— 参数和位置都照 nc 的抓包：在 PlayerUiInit 之后、同一批里。
     link.send(new Uint8Array([0x45, 0x20, 0x10]));
@@ -974,7 +975,8 @@ export class NeteaseTransport implements Transport {
     // `inside`：站进告示牌自己那一格——另一份能写成功的实现就是把牌子放在玩家脚下这一格再点的。
     // 两者用同一个 `NC_SIGN_STAND` 切，别同时改。
     const standMode = process.env.NC_SIGN_STAND ?? 'front';
-    if (who) {
+    // NC_SIGN_NO_TP=1：不自己排站位（由调用方用 --command 的 tp 摆好），避免二次 tp 覆盖朝向。
+    if (who && process.env.NC_SIGN_NO_TP !== '1') {
       const stand: [number, number, number] = standMode === 'inside'
         ? [pos[0], pos[1], pos[2]]
         : standMode === 'ref'
@@ -1037,7 +1039,7 @@ export class NeteaseTransport implements Transport {
     } else {
       this.link.send(process.env.NC_SIGN_CAPTURE_CLICK === '1'
         ? buildSignClick(pos, rid, face)
-        : buildClickBlock(pos, rid, clickAt, face, Number(process.env.NC_SIGN_ITEM_ID ?? 0)));
+        : buildClickBlock(pos, rid, this.selfPos, face, Number(process.env.NC_SIGN_ITEM_ID ?? 0), clickAt));
     }
     if (process.env.NC_SIGN_DOUBLECLICK === '1') {
       // 真实客户端点开告示牌时发两个包：传统事务 + auth input 里的交互。两路一起发试试。
