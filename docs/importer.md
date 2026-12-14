@@ -557,11 +557,20 @@ The offline transport targets any Bedrock server; running it against a dedicated
    - the click is an `InventoryTransaction` `UseItem`/`click_block` carrying the held item, a click
      position inside the block, and the sign's block runtime id.
 
-   With all of that in place — hand-placed sign, correct position and facing, 20 Hz reporting, no
-   impostor `setblock` — the read path returns the real text and the write is still discarded. The
-   earlier "the server refuses our bytes" conclusion came from tests that were themselves broken
-   (see the fixes below), so treat this one as the measured result: the difference is in how a
-   client joins, not in what it sends afterwards.
+   With all of that in place — hand-placed sign, arrival confirmed to zero blocks, correct facing,
+   20 Hz reporting, no impostor `setblock` — the read path returns the real text and the write is
+   still discarded. Every observable was checked before that conclusion was accepted: packet
+   contents, distance, facing, session, item in hand, timings at both ends of the range.
+
+   One more fact matters as much as the packet shape: **the first `tp` issued after joining is
+   routinely ignored** — the command is acknowledged, the entity does not move, and every later
+   interaction is then refused as out of reach. Several earlier runs tested a sign from fifty
+   blocks away without noticing. Placement now teleports, waits for the server's own position echo,
+   compares it with the target, and retries until they agree.
+
+   What is left is the state a client establishes while joining. That is not visible in any packet
+   we can read, and the three ways of reading the client's plaintext all ran out (see *Research
+   tooling*). Sign writing is therefore documented as unsupported rather than unfinished.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
