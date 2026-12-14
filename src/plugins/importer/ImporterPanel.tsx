@@ -40,9 +40,15 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [stage, setStage] = useState('');
   const [perm, setPerm] = useState('');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [log, setLog] = useState<string[]>([]);
   const [result, setResult] = useState('');
-  const logRef = useRef<HTMLDivElement | null>(null);
+  const [termOn, setTermOn] = useState(false);
+  const [withTerm, setWithTerm] = useState(true);
+  const [term, setTerm] = useState<string[]>([]);
+  const [termInput, setTermInput] = useState('');
+  const history = useRef<{ list: string[]; at: number }>({ list: [], at: 0 });
+  const termRef = useRef<HTMLDivElement | null>(null);
+  const termLive = useRef(false);
+  termLive.current = termOn;
 
   const api = desktop;
   useEffect(() => {
@@ -60,14 +66,22 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
               : t('importer.permWaiting', { n: event.attempts, s: Math.round(event.waitedMs / 1000) }),
         );
       }
-      else if (event.type === 'log') setLog((l) => [...l.slice(-199), `${event.level === 'warn' ? '! ' : ''}${event.message}`]);
+      else if (event.type === 'log') {
+        const line = `${event.level === 'warn' ? '! ' : ''}${event.message}`;
+        setTerm((l) => [...l.slice(-499), line]);
+      } else if (event.type === 'terminal') {
+        const mark = event.outcome === 'ok' ? '✓' : '✗';
+        setTerm((l) => [...l.slice(-499), `${mark} ${event.command}${event.outcome === 'ok' ? '' : ` — ${event.outcome}${event.message ? `: ${event.message}` : ''}`} (${event.ms} ms)`]);
+      }
       else if (event.type === 'error') {
         if (event.kind === 'risk') void api.importerStatus().then(setStatus);
         setResult(`${t('importer.failed')}: ${event.message}`);
+        if (termLive.current) setTerm((l) => [...l, `! ${event.message}`]);
         setRunning(false);
       } else if (event.type === 'result') {
         const s = event.summary;
-        if (s.loginOnly) return;
+        if (s.loginOnly || s.terminal) return;
+        if (termLive.current) setRunning(false);
         const n = (key: string) => Number(s[key] ?? 0);
         const verifyOnly = s.signMode === 'verify';
         const parts = [t(event.ok ? (verifyOnly ? 'importer.signCheckDone' : 'importer.done') : 'importer.partial')];
@@ -80,7 +94,11 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         setResult(parts.join(' · '));
       } else if (event.type === 'session') {
         void api.importerStatus().then(setStatus);
-      } else if (event.type === 'exit') setRunning(false);
+      } else if (event.type === 'exit') {
+        setRunning(false);
+        if (termLive.current) setTerm((l) => [...l, '— disconnected']);
+        setTermOn(false);
+      }
     });
   }, [api, t]);
 
@@ -91,8 +109,8 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   }, [cooldown]);
 
   useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [log]);
+    termRef.current?.scrollTo({ top: termRef.current.scrollHeight });
+  }, [term]);
 
   if (!api) return <div className="muted">Desktop only</div>;
 
@@ -164,8 +182,57 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     if (path) setFile(path);
   };
 
+  const serverReq = () => ({
+    ...(scene === 'lobby'
+      ? { serverNumber, roomId: serverNumber, ...(serverPassword ? { roomPassword: serverPassword } : {}) }
+      : { serverNumber, ...(serverId ? { serverId } : {}), ...(serverPassword ? { serverPassword } : {}) }),
+  });
+
+  const termConnect = async () => {
+    setTerm([]);
+    setResult('');
+    setRunning(true);
+    setTermOn(true);
+    try {
+      await api.importerStart({ kind: useSession ? 'session' : tab, ...(!useSession && tab === 'sms' ? { code } : {}), ...serverReq(), terminal: true });
+    } catch (err) {
+      setTerm((l) => [...l, `! ${err instanceof Error ? err.message : String(err)}`]);
+      setRunning(false);
+      setTermOn(false);
+    }
+  };
+
+  const termSend = async () => {
+    const line = termInput.trim();
+    if (!line) return;
+    setTermInput('');
+    const h = history.current;
+    if (h.list[h.list.length - 1] !== line) h.list.push(line);
+    h.at = h.list.length;
+    setTerm((l) => [...l.slice(-499), `> ${line}`]);
+    try {
+      await api.importerTerminalSend(line);
+    } catch (err) {
+      setTerm((l) => [...l, `! ${err instanceof Error ? err.message : String(err)}`]);
+    }
+  };
+
+  const termKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const h = history.current;
+    if (e.key === 'Enter') void termSend();
+    else if (e.key === 'ArrowUp' && h.list.length) {
+      h.at = Math.max(0, h.at - 1);
+      setTermInput(h.list[h.at] ?? '');
+      e.preventDefault();
+    } else if (e.key === 'ArrowDown') {
+      h.at = Math.min(h.list.length, h.at + 1);
+      setTermInput(h.list[h.at] ?? '');
+      e.preventDefault();
+    }
+  };
+
   const start = async (over?: { file: string; at: [number, number, number] }) => {
-    setLog([]);
+    setTerm([]);
     setResult('');
     setProgress(null);
     setRunning(true);
@@ -173,13 +240,13 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       await api.importerStart({
         kind: useSession ? 'session' : tab,
         ...(!useSession && tab === 'sms' ? { code } : {}),
-        ...(scene === 'lobby'
-          ? { serverNumber, roomId: serverNumber, ...(serverPassword ? { roomPassword: serverPassword } : {}) }
-          : { serverNumber, ...(serverId ? { serverId } : {}), ...(serverPassword ? { serverPassword } : {}) }),
+        ...serverReq(),
         signMode,
         file: over?.file ?? file,
         at: over?.at ?? (at.map(Number) as [number, number, number]),
+        ...(withTerm ? { terminal: true } : {}),
       });
+      if (withTerm) setTermOn(true);
     } catch (err) {
       setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
       setRunning(false);
@@ -382,11 +449,28 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         </progress>
       )}
       {result && <p>{result}</p>}
-      <div className="log" ref={logRef} style={{ maxHeight: 180, overflow: 'auto', fontFamily: 'monospace', fontSize: 12 }}>
-        {log.map((line, i) => (
+      <h4>{t('importer.termTitle')}</h4>
+      <p className="muted">{t('importer.termTip')}</p>
+      <label className="nxrow"><input type="checkbox" checked={withTerm} disabled={running} onChange={(e) => setWithTerm(e.target.checked)} /> {t('importer.termWithImport')}</label>
+      <div className="row">
+        <button disabled={running || !serverNumber || !useSession} onClick={() => void termConnect()}>{t('importer.termConnect')}</button>
+        <button disabled={!termOn} onClick={() => void api.importerCancel()}>{t('importer.termDisconnect')}</button>
+        <button onClick={() => setTerm([])}>{t('importer.termClear')}</button>
+      </div>
+      <div className="log" ref={termRef} style={{ height: 220, overflow: 'auto', fontFamily: 'monospace', fontSize: 12 }}>
+        {term.map((line, i) => (
           <div key={i}>{line}</div>
         ))}
       </div>
+      <input
+        style={{ width: '100%', fontFamily: 'monospace' }}
+        disabled={!termOn}
+        value={termInput}
+        placeholder={t('importer.termHint')}
+        onChange={(e) => setTermInput(e.target.value)}
+        onKeyDown={termKey}
+      />
+
     </div>
   );
 }

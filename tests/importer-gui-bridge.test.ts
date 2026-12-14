@@ -301,3 +301,14 @@ test('告示牌模式在租赁服和大厅完整传递，非法值不会回落�
     assert.throws(() => validateConfig(config('wrong')), /告示牌模式/);
   }
 });
+
+test('终端模式：配置不需要结构文件，main 进程的配置带 terminal 标记', () => {
+  const login = { kind: 'session', uid: '1', token: 't' };
+  const cfg = validateConfig({ terminal: true, login, server: { kind: 'rental', number: '12345678' } });
+  assert.equal(cfg.terminal, true);
+  assert.equal(cfg.import, undefined);
+  assert.throws(() => validateConfig({ login, server: { kind: 'rental', number: '12345678' } }), /import\.file/);
+  const built = bridge.buildConfig({ login, serverNumber: '12345678', terminal: true });
+  assert.equal(built.terminal, true);
+  assert.equal('import' in built, false);
+});

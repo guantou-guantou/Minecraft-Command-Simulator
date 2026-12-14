@@ -33,8 +33,10 @@ export interface ImporterRequest {
   /** 租赁服密码，没设密码留空 */
   serverPassword?: string;
   signMode?: 'skip' | 'write' | 'verify';
-  file: string;
-  at: [number, number, number];
+  /** 终端模式：连接后保持，可以输入命令；不给 file / at 就只开终端，给了就导入的同时开终端，导入完不断开。 */
+  terminal?: boolean;
+  file?: string;
+  at?: [number, number, number];
   displayName?: string;
 }
 
@@ -55,8 +57,9 @@ export type ImporterEvent =
   | { type: 'log'; level: 'info' | 'warn'; message: string }
   | { type: 'result'; ok: boolean; summary: Record<string, unknown> }
   | { type: 'error'; kind: 'risk' | 'auth' | 'network' | 'plan' | 'permission' | 'internal'; message: string }
+  | { type: 'terminal'; command: string; outcome: string; ms: number; message?: string }
   | { type: 'permission'; state: 'waiting' | 'granted' | 'timeout'; attempts: number; waitedMs: number }
-  | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean }
+  | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean; sdkuid?: string; mpayToken?: string }
   | { type: 'exit'; code: number | null };
 
 export interface FileResult {
@@ -142,6 +145,7 @@ export interface DesktopApi {
   importerClearCredentials(): Promise<{ saved: boolean }>;
   importerStart(req: ImporterRequest): Promise<{ started: boolean }>;
   importerCancel(): Promise<void>;
+  importerTerminalSend(line: string): Promise<void>;
   /** 只登录、不导入：成功后会留下登录态，之后的导入直接复用。 */
   importerLogin(req: { kind: 'password' | 'sms'; code?: string; upstream?: string }): Promise<{ ok: boolean }>;
   /** 忘掉登录态，下次强制重新登录。 */
