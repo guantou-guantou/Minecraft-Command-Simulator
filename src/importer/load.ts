@@ -27,6 +27,8 @@ export function loadStructureFile(path: string): LoadedStructure {
     const { cells, warnings } = bdxToCells(parsed);
     return { name, format: 'bdx', cells, entities: [], warnings: [...parsed.warnings, ...warnings] };
   }
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('.mcworld（zip 存档）还没有实现，目前只支持 .bdx 和 .mcstructure');
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) throw new Error('.schematic / .schem（gzip 压缩的 NBT）还没有实现，目前只支持 .bdx 和 .mcstructure');
   const template = importMcstructure(bytes);
   return { name, format: 'mcstructure', cells: templateCells(template), entities: template.entities, warnings: [] };
 }

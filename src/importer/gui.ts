@@ -46,6 +46,8 @@ export interface GuiConfig {
     | { kind: 'lobby'; roomId: string; password?: string; roomNumber?: string };
   /** `loginOnly` 为 true 时只登录、不导入（界面上的「登录」按钮走这条）。 */
   loginOnly?: boolean;
+  /** 终端模式：进服后不导入，保持连接，stdin 里每一行都当命令发出去，直到 stdin 关闭。 */
+  terminal?: boolean;
   import?: { file: string; at: [number, number, number]; signMode?: SignMode };
   /** The session key (PKCS#8 PEM). The main process keeps it encrypted; a new one is made, and sent back as a `key` event, when it is missing. */
   key?: string;
@@ -59,6 +61,8 @@ export type GuiEvent =
   | { type: 'stage'; name: string; status: 'start' | 'done'; message?: string }
   | { type: 'progress'; phase: string; done: number; total: number }
   | { type: 'log'; level: 'info' | 'warn'; message: string }
+  /** 终端里发出的一条命令的回执（服务端只回成功与否，没有聊天式的输出文字）。 */
+  | { type: 'terminal'; command: string; outcome: string; ms: number; message?: string }
   | { type: 'result'; ok: boolean; summary: Record<string, unknown> }
   | { type: 'error'; kind: 'risk' | 'auth' | 'network' | 'plan' | 'permission' | 'internal'; message: string }
   /** 等管理员权限的过程；`waiting` 会反复出现。 */
@@ -75,6 +79,7 @@ export function validateConfig(raw: unknown): GuiConfig {
   if (!raw || typeof raw !== 'object') throw new Error('配置不是对象');
   const c = raw as Record<string, unknown>;
   const loginOnly = c.loginOnly === true;
+  const terminal = c.terminal === true;
   const server = c.server as Record<string, unknown> | undefined;
   // 只登录（界面上的「登录」按钮）用不到服号，别在这里拦人。
   if (!loginOnly || server) {
@@ -97,7 +102,7 @@ export function validateConfig(raw: unknown): GuiConfig {
     }
   }
   const imp = c.import as { file?: unknown; at?: unknown; signMode?: unknown } | undefined;
-  if (!loginOnly || imp) {
+  if ((!loginOnly && !terminal) || imp) {
     if (!imp?.file || typeof imp.file !== 'string') throw new Error('缺少 import.file');
     const at = imp.at;
     if (!Array.isArray(at) || at.length !== 3 || at.some((v) => typeof v !== 'number')) throw new Error('import.at 必须是三个数字');
@@ -129,6 +134,7 @@ export function validateConfig(raw: unknown): GuiConfig {
         }
       : {}),
     ...(loginOnly ? { loginOnly: true } : {}),
+    ...(terminal ? { terminal: true } : {}),
     ...(imp ? { import: { file: String(imp.file), at: imp.at as [number, number, number], signMode: signModeOf(imp.signMode) } } : {}),
     ...(typeof c.key === 'string' && c.key ? { key: c.key } : {}),
     ...(c.device && isDevice(c.device) ? { device: c.device } : {}),
@@ -149,7 +155,14 @@ export const errorKind = (err: unknown): GuiEvent & { type: 'error' } => {
 };
 
 /** 跑完一轮导入，事件通过 emit 送出去（主进程收到后转给渲染层）。 */
-export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Promise<boolean> {
+export interface CommandInput {
+  /** Called for every line the user types in the terminal (already trimmed, never empty). */
+  onLine(cb: (line: string) => void): void;
+  /** Resolves when no more lines will come (stdin closed). */
+  closed: Promise<void>;
+}
+
+export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, input?: CommandInput): Promise<boolean> {
   const stage = (name: string, status: 'start' | 'done', message?: string) => {
     emit({ type: 'stage', name, status, ...(message ? { message } : {}) });
     // 同时落一行日志：面板的日志区只显示 log/error，之前"日志停在 MCP"就是这个原因。
@@ -240,6 +253,27 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
     try {
       await transport.connect();
       stage('connect', 'done');
+      let queue = Promise.resolve();
+      if (config.terminal) {
+        stage('terminal', 'start', '已连接，输入命令（不带 /）');
+        input?.onLine((line) => {
+          queue = queue.then(async () => {
+            const [r] = await active.sendBatch([line.replace(/^\/+/, '')]);
+            emit({ type: 'terminal', command: line, outcome: r?.outcome ?? 'no result', ms: r?.ms ?? 0, ...(r?.message ? { message: r.message } : {}) });
+          }).catch((err) => emit({ type: 'terminal', command: line, outcome: 'error', ms: 0, message: err instanceof Error ? err.message : String(err) }));
+        });
+      }
+      const holdTerminal = async () => {
+        if (!config.terminal) return;
+        await (input?.closed ?? Promise.resolve());
+        await queue;
+        stage('terminal', 'done');
+      };
+      if (config.terminal && !config.import) {
+        await holdTerminal();
+        emit({ type: 'result', ok: true, summary: { terminal: true } });
+        return true;
+      }
       stage('plan', 'start');
       const target = config.import;
       if (!target) throw new Error('缺少导入目标（file / at）');
@@ -326,6 +360,7 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
       if (summary.rejected > 0) {
         emit({ type: 'log', level: 'warn', message: `${summary.rejected} 条命令被拒（多为"无变化"）` });
       }
+      await holdTerminal();
       return ok;
     } finally {
       await active.close().catch(() => undefined);
@@ -337,20 +372,69 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void): Pr
   }
 }
 
-/** CLI 入口：`node importer/cli.js gui` 读 stdin 的 JSON，逐行输出事件。 */
+/**
+ * CLI 入口：`node importer/cli.js gui`。第一行（或到 EOF 为止）是 JSON 配置，之后的每一行是终端命令。
+ * 普通导入里主进程发完配置就关 stdin；终端模式不关，直到用户断开。
+ */
 export async function guiMain(stream: NodeJS.ReadableStream = process.stdin): Promise<number> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  const text = Buffer.concat(chunks).toString('utf8').trim();
   const emit = (e: GuiEvent) => process.stdout.write(`${JSON.stringify(e)}\n`);
+  let buffer = '';
+  let handler: ((line: string) => void) | null = null;
+  let onClosed: () => void = () => undefined;
+  const closed = new Promise<void>((r) => (onClosed = r));
+  const pending: string[] = [];
+  const line = (text: string) => {
+    const t = text.trim();
+    if (!t) return;
+    if (handler) handler(t);
+    else pending.push(t);
+  };
+  const input: CommandInput = {
+    onLine(cb) {
+      handler = cb;
+      for (const t of pending.splice(0)) cb(t);
+    },
+    closed,
+  };
+  let configText = '';
+  let gotConfig = false;
+  let resolveConfig: () => void = () => undefined;
+  const configReady = new Promise<void>((r) => (resolveConfig = r));
+  stream.setEncoding?.('utf8');
+  stream.on('data', (chunk) => {
+    buffer += String(chunk);
+    if (!gotConfig) {
+      const at = buffer.indexOf('\n');
+      if (at < 0) return;
+      configText = buffer.slice(0, at);
+      buffer = buffer.slice(at + 1);
+      gotConfig = true;
+      resolveConfig();
+    }
+    let i;
+    while ((i = buffer.indexOf('\n')) >= 0) {
+      line(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+    }
+  });
+  stream.on('end', () => {
+    if (!gotConfig) {
+      configText = buffer;
+      gotConfig = true;
+      resolveConfig();
+    } else line(buffer);
+    buffer = '';
+    onClosed();
+  });
+  await configReady;
   let config: GuiConfig;
   try {
-    config = validateConfig(JSON.parse(text || '{}'));
+    config = validateConfig(JSON.parse(configText.trim() || '{}'));
   } catch (err) {
     emit({ type: 'error', kind: 'internal', message: err instanceof Error ? err.message : String(err) });
     return 2;
   }
-  const ok = await runGui(config, emit);
+  const ok = await runGui(config, emit, input);
   return ok ? 0 : 1;
 }
 

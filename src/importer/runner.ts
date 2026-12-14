@@ -179,7 +179,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   // 服务端只加载玩家附近约一两百格：大建筑如果只在开头 tp 一次，远处批次的 fill 会被判无效
   // （实测「另一个大文件没按区块分区」= 整片被拒）。所以按批中心挪人，阈值 NC_TP_RADIUS。
   const tpRadius = Number(process.env.NC_TP_RADIUS ?? 48);
-  const tpSettleMs = Number(process.env.NC_TP_BATCH_SETTLE_MS ?? 400);
+  const tpSettleMs = Number(process.env.NC_TP_BATCH_SETTLE_MS ?? 1000);
   let standing: [number, number, number] | null = o.teleport?.to ?? null;
   const near = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[2] - b[2]) <= tpRadius;
   const moveTo = async (to: [number, number, number]) => {

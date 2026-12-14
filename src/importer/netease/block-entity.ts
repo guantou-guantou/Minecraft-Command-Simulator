@@ -262,6 +262,44 @@ export function buildSignClick(pos: [number, number, number], runtimeId: number,
  * 只有两个面、每面四个字段的写法（`TextIgnoreDeletion` 是完整模板里没有的那一个）。
  * 这是另一份能写成功的实现用的形状：root 上没有 `id`、没有 `IsWaxed`。
  */
+
+/**
+ * 与 `buildSignNbt` 内容相同，但**字段顺序**按官方客户端抓到的明文包排：
+ * `BackText → FrontText → IsWaxed → LockedForEditingBy → id → isMovable → x → y → z`。
+ *
+ * NBT 语义上顺序无关，留着这个函数是为了做"逐字节等同"的对照实验。
+ */
+export function buildSignNbtClientOrder(
+  pos: [number, number, number], front: string, back = '', lock: bigint = -1n, owner = '',
+): Nbt {
+  const side = (text: string): Nbt => ({
+    t: 'compound',
+    v: {
+      FilteredText: { t: 'string', v: '' },
+      HideGlowOutline: { t: 'byte', v: 0 },
+      IgnoreLighting: { t: 'byte', v: 0 },
+      PersistFormatting: { t: 'byte', v: 1 },
+      SignTextColor: { t: 'int', v: -16777216 },
+      Text: { t: 'string', v: text },
+      TextOwner: { t: 'string', v: owner },
+    },
+  });
+  return {
+    t: 'compound',
+    v: {
+      BackText: side(back),
+      FrontText: side(front),
+      IsWaxed: { t: 'byte', v: 0 },
+      LockedForEditingBy: { t: 'long', v: lock },
+      id: { t: 'string', v: 'Sign' },
+      isMovable: { t: 'byte', v: 1 },
+      x: { t: 'int', v: pos[0] },
+      y: { t: 'int', v: pos[1] },
+      z: { t: 'int', v: pos[2] },
+    },
+  };
+}
+
 export function buildSignNbtMinimal(pos: [number, number, number], front: string, back = ''): Nbt {
   const side = (text: string): Nbt => ({
     t: 'compound',

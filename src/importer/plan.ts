@@ -123,11 +123,14 @@ export const DEFAULT_FILL_LIMIT = 32768;
 
 /**
  * Defaults measured on a real rental server by ncbuilder (`cmd/a/load1.go`, `cmdspeed.go`):
- * tiles are cut at 64 along x/z (y is never cut), blocks go out at 18000/s, and the flood
+ * tiles are cut along x/z (y is never cut; 16 now, one game chunk, NC_TILE changes it; 64 lost blocks), blocks go out at 18000/s, and the flood
  * detector counts COMMANDS, capping them at 2400/s - a `fill` of 10000 blocks is one command,
  * so a per-block budget alone does not protect the session.
  */
-export const DEFAULT_TILE = 64;
+export const DEFAULT_TILE = (() => {
+  const n = Number(process.env.NC_TILE);
+  return Number.isInteger(n) && n >= 1 ? n : 16;
+})();
 export const DEFAULT_BLOCK_RATE = 18000;
 export const DEFAULT_COMMAND_RATE = 2400;
 /** A gap between tiles: without it the server cuts the connection periodically (measured 400 ms). */
@@ -323,7 +326,6 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     } else if (hasContent(c.block)) withNbt.push(c);
     else plain.push(c);
   }
-  // 64, not 16: ncbuilder's tiles are 64 wide and a fill inside a tile may cross chunk borders.
   const boxes = o.fills === false ? [] : mergeBoxes(plain, fillLimit, o.fillChunk === undefined ? DEFAULT_TILE : o.fillChunk);
   const boxCells = new Set<string>();
   for (const b of boxes) {
@@ -429,7 +431,17 @@ function mergeBoxes(cells: BdxCell[], fillLimit: number, fillChunk: number | nul
   return out
     .flatMap((b) => splitAtChunks(b, fillChunk))
     .flatMap((b) => splitBox(b, fillLimit))
-    .sort((a, b) => a.from[1] - b.from[1] || a.from[2] - b.from[2] || a.from[0] - b.from[0]);
+    .sort((a, b) => tileOrder(a.from, b.from, fillChunk));
+}
+
+/** Tile by tile (z then x), then y, z, x: a batch of commands stays near one spot, so the bot's chunks are loaded for all of it. */
+function tileOrder(a: Vec3, b: Vec3, tile: number | null): number {
+  const t = tile && tile > 0 ? tile : 16;
+  return (
+    Math.floor(a[2] / t) - Math.floor(b[2] / t) ||
+    Math.floor(a[0] / t) - Math.floor(b[0] / t) ||
+    a[1] - b[1] || a[2] - b[2] || a[0] - b[0]
+  );
 }
 
 /** Cuts a box along x and z chunk borders; the server rejects fills that cross one. */

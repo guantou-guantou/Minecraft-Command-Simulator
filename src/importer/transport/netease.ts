@@ -22,7 +22,7 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
@@ -860,16 +860,13 @@ export class NeteaseTransport implements Transport {
   }
 
   /**
-   * 编辑锁的值：**必须是自己当前的 runtime entity id**。
-   * 抓官方客户端内存实测：它发出去时 `LockedForEditingBy` 是自己的实体 id（zigzag 解出来是个大负数），
-   * 服务端存下来之后才改写成 -1。我们过去一直发 -1，服务端就认为"没人在编辑"，整包静默丢弃。
+   * 编辑锁。抓到的真实客户端明文包里这个值是 **-1**（zigzag 编码 `01`），
+   * 不是玩家实体 id —— 早期从"编辑态内存"里读到的实体 id 是编辑器本地状态，不是线上包。
+   * `NC_SIGN_LOCK=entity` 可以切回旧行为做对照。
    */
   private signLock(): bigint {
-    try {
-      return BigInt(this.runtimeEntityId ?? -1);
-    } catch {
-      return -1n;
-    }
+    if (process.env.NC_SIGN_LOCK === 'entity') return BigInt(this.runtimeEntityId ?? -1);
+    return -1n;
   }
 
   /**
@@ -1045,7 +1042,9 @@ export class NeteaseTransport implements Transport {
     if (process.env.NC_SIGN_SAMEBATCH === '1') {
       const payload = process.env.NC_SIGN_NBT === 'minimal'
         ? buildSignNbtMinimal(pos, front, back)
-        : buildSignNbt(pos, front, back, this.signLock());
+        : process.env.NC_SIGN_ORDER === 'client'
+          ? buildSignNbtClientOrder(pos, front, back, this.signLock(), process.env.NC_SIGN_TEXTOWNER ?? '')
+          : buildSignNbt(pos, front, back, this.signLock());
       // 抓包显示真实客户端两面都带 8 位十六进制的 TextOwner；我们一直是空串。
       const owner = process.env.NC_SIGN_TEXTOWNER ?? '';
       if (owner && payload.t === 'compound') {
@@ -1058,6 +1057,24 @@ export class NeteaseTransport implements Transport {
       await this.link.flush();
       await new Promise((r) => setTimeout(r, 900));
       return { ok: true, detail: `samebatch rid=${rid} face=${face}` };
+    }
+    if (process.env.NC_SIGN_WITHAUTH === '1') {
+      // 把 56 和紧随其后的 auth input 放进同一个批次：服务端可能只在"有玩家输入的那一拍"里处理方块实体写入。
+      const payload = process.env.NC_SIGN_ORDER === 'client'
+        ? buildSignNbtClientOrder(pos, front, back, this.signLock(), process.env.NC_SIGN_TEXTOWNER ?? '')
+        : buildSignNbt(pos, front, back, this.signLock());
+      const data = buildBlockEntityData(pos, payload);
+      this.authTick += 1n;
+      const input = buildPlayerAuthInput({
+        pitch: this.selfPitch,
+        yaw: this.selfYaw,
+        position: this.selfPos,
+        tick: this.authTick,
+      });
+      this.link.send(data, input);
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: `withauth rid=${rid} face=${face}` };
     }
     for (let i = 0; i < Number(process.env.NC_SIGN_SEND ?? 2); i += 1) {
       let packet: Uint8Array;
@@ -1218,8 +1235,9 @@ export class NeteaseTransport implements Transport {
       );
     }
     const out = await Promise.all(waits);
-    // 留一点时间给服务端处理，否则连接立刻关掉命令可能没落地。
-    await new Promise((r) => setTimeout(r, Number(process.env.NC_LINGER_MS ?? 1200)));
+    // 只有后面没有别的东西的一次性调用（CLI）才需要停一下；批与批之间不等，这里默认 0（曾因为无条件等 1.2 秒，每批慢 1.2 秒）。
+    const linger = options.lingerMs ?? 0;
+    if (linger > 0) await new Promise((r) => setTimeout(r, linger));
     return out;
   }
 
