@@ -1,16 +1,17 @@
 /**
  * `ItemStackRequest(147)` —— 物品栈事务。
  *
- * 这是"带 NBT 的物品"唯一的正规通道：命令（`replaceitem`）只能给物品 id + 数量，
- * 写不了附魔、自定义名、`SkullOwner`、旗帜图案这些东西；它们都活在**物品栈的 NBT 段**里，
- * 只能由客户端事务提交。
+ * 要把带 NBT 的物品（附魔、自定义名、`SkullOwner`、旗帜图案）放进容器，命令（`replaceitem`）做不到，
+ * 候选通道是这个包。**网易租赁服上的实测只确认了两件事**：包 id 是 147，外层的请求数组结构对
+ * （空请求被接受）。单个请求，哪怕没有动作，服务器也回 `read() incomplete` 并断开，
+ * 说明下面的请求体布局不对，**至今没有网易客户端的抓包可以对照**。
  *
- * 结构（1.21.x 协议表）：
+ * 下面的字段顺序是按通用协议资料写的草稿，没有在网易服务器上验证过，不要当成已知事实：
  *   packet 147 | varint(requests) | 每个请求：
  *     zigzag request_id | varint(actions) | 每个动作：
  *       u8 type | 按类型分支（本次只实现 place / take / destroy）
  *
- * 槽位 `StackRequestSlotInfo`：
+ * 槽位 `StackRequestSlotInfo`（同样未验证）：
  *   FullContainerName{ u8 container_id, option<u32> dynamic_container_id } | u8 slot | zigzag stack_id
  */
 import { Writer } from '../net/bytes.ts';
