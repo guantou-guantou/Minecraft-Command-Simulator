@@ -62,18 +62,30 @@ test('plan: clearing the box uses the full footprint', () => {
   assert.deepEqual(plan.phases[0].batches[0][0], 'fill 2 0 3 2 0 3 air');
 });
 
-test('plan: fills are cut at the 64 tile edge, not at every chunk', () => {
+test('plan: fills are cut at 16-block tile edges by default', () => {
   const cells: BdxCell[] = [];
-  for (let x = 0; x < 80; x++) cells.push(cell([x, 0, 0], 'stone'));
+  for (let x = 0; x < 40; x++) cells.push(cell([x, 0, 0], 'stone'));
   const plan = planImport(cells, [], { at: [0, 0, 0] });
   const place = plan.phases.find((p) => p.kind === 'place')!;
-  assert.deepEqual(place.batches[0], ['fill 0 0 0 63 0 0 minecraft:stone', 'fill 64 0 0 79 0 0 minecraft:stone']);
-
-  // A smaller tile is still available for the paranoid case.
-  const narrow = planImport(cells.slice(0, 32), [], { at: [0, 0, 0], fillChunk: 16 });
-  assert.deepEqual(narrow.phases.find((p) => p.kind === 'place')!.batches[0], [
+  assert.deepEqual(place.batches[0], [
     'fill 0 0 0 15 0 0 minecraft:stone',
     'fill 16 0 0 31 0 0 minecraft:stone',
+    'fill 32 0 0 39 0 0 minecraft:stone',
+  ]);
+
+  const wide = planImport(cells, [], { at: [0, 0, 0], fillChunk: 48 });
+  assert.deepEqual(wide.phases.find((p) => p.kind === 'place')!.batches[0], ['fill 0 0 0 39 0 0 minecraft:stone']);
+});
+
+test('plan: commands are ordered tile by tile, so one batch stays in one place', () => {
+  const cells: BdxCell[] = [];
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 32; x++) cells.push(cell([x, y, 0], y ? 'dirt' : 'stone'));
+  const cmds = planImport(cells, [], { at: [0, 0, 0] }).phases.find((p) => p.kind === 'place')!.batches.flat();
+  assert.deepEqual(cmds, [
+    'fill 0 0 0 15 0 0 minecraft:stone',
+    'fill 0 1 0 15 1 0 minecraft:dirt',
+    'fill 16 0 0 31 0 0 minecraft:stone',
+    'fill 16 1 0 31 1 0 minecraft:dirt',
   ]);
 });
 
@@ -81,4 +93,16 @@ test('plan: entities are summoned with their yaw', () => {
   const plan = planImport([cell([0, 0, 0], 'stone')], [{ type: 'minecraft:pig', name: null, pos: [0.5, 1, 0.5], rot: [90, 0], tags: [], items: {} as never }], { at: [10, 5, 10] });
   const place = plan.phases.find((p) => p.kind === 'place')!;
   assert.ok(place.batches.flat().includes('summon minecraft:pig 10.5 6 10.5 90'));
+});
+
+test('load: mcworld (zip) and schematic (gzip) are refused with a clear message instead of a NBT parse error', async () => {
+  const { writeFileSync, mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { loadStructureFile } = await import('../src/importer/load.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'mcsim-load-'));
+  writeFileSync(join(dir, 'a.mcworld'), Buffer.from([0x50, 0x4b, 3, 4, 0, 0]));
+  writeFileSync(join(dir, 'a.schematic'), Buffer.from([0x1f, 0x8b, 8, 0, 0, 0]));
+  assert.throws(() => loadStructureFile(join(dir, 'a.mcworld')), /mcworld.*没有实现/);
+  assert.throws(() => loadStructureFile(join(dir, 'a.schematic')), /schematic.*没有实现/);
 });

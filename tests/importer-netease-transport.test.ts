@@ -184,3 +184,17 @@ const waitFor = async (predicate: () => boolean, timeoutMs: number) => {
     await new Promise((r) => setTimeout(r, 5));
   }
 };
+
+test('netease transport: sendBatch does not wait after a batch unless asked to (it used to cost 1.2 s per batch)', async () => {
+  const auth = new LocalChainAuth({ uid: '1', displayName: 'robot' });
+  const server = new FakeRental(auth.key);
+  const transport = new NeteaseTransport({ address: '127.0.0.1:1', auth, connectRaw: async () => server.clientChannel });
+  await transport.connect();
+  const t0 = Date.now();
+  for (let i = 0; i < 3; i++) await transport.sendBatch(['say hi']);
+  assert.ok(Date.now() - t0 < 600, `3 batches took ${Date.now() - t0} ms`);
+  const t1 = Date.now();
+  await transport.sendBatch(['say hi'], { lingerMs: 300 });
+  assert.ok(Date.now() - t1 >= 280);
+  await transport.close();
+});
