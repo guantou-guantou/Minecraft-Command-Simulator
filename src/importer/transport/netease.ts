@@ -407,6 +407,39 @@ export class NeteaseTransport implements Transport {
     await link.flush();
   }
 
+  /**
+   * 传送到目标点，并**确认真的到了**。
+   *
+   * 实测：刚进服后的第一次 `tp` 常常不生效（服务端回执照发，实体却还在原地），
+   * 于是后续所有交互都因为"离得太远"被拒——之前很多次测试就是死在这里。
+   * 这里每次发完都等服务端回 `MovePlayer`，距离对不上就重试。
+   */
+  private async moveTo(target: [number, number, number], yaw?: number, pitch = 0): Promise<boolean> {
+    if (!this.link) return false;
+    const who = this.identity?.displayName;
+    if (!who) return false;
+    const tries = Number(process.env.NC_TP_TRIES ?? 3);
+    for (let i = 0; i < tries; i += 1) {
+      const rotation = yaw === undefined ? '' : ` ${yaw} ${pitch}`;
+      await this.sendBatch([`tp @a[name="${who}"] ${target[0]} ${target[1]} ${target[2]}${rotation}`]).catch(() => undefined);
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 120));
+        const d = Math.hypot(
+          this.selfPos[0] - (target[0] + 0.5),
+          this.selfPos[1] - (target[1] + 1.62),
+          this.selfPos[2] - (target[2] + 0.5),
+        );
+        if (d < 6) {
+          if (process.env.NC_DEBUG) process.stderr.write(`[tp] 第 ${i + 1} 次成功，距目标 ${d.toFixed(1)} 格\n`);
+          return true;
+        }
+      }
+      if (process.env.NC_DEBUG) process.stderr.write(`[tp] 第 ${i + 1} 次没生效（当前位置 ${this.selfPos.map((n) => n.toFixed(1)).join(',')}），重试\n`);
+    }
+    return false;
+  }
+
   /** The burst the rental server requires right after StartGame. */
   private async join() {
     const link = this.link!;
@@ -975,8 +1008,22 @@ export class NeteaseTransport implements Transport {
     // `inside`：站进告示牌自己那一格——另一份能写成功的实现就是把牌子放在玩家脚下这一格再点的。
     // 两者用同一个 `NC_SIGN_STAND` 切，别同时改。
     const standMode = process.env.NC_SIGN_STAND ?? 'front';
-    // NC_SIGN_NO_TP=1：不自己排站位（由调用方用 --command 的 tp 摆好），避免二次 tp 覆盖朝向。
-    if (who && process.env.NC_SIGN_NO_TP !== '1') {
+    // 无论哪种模式，都先确认"真的站在牌子旁边"——刚进服的第一次 tp 经常不生效。
+    if (who) {
+      const want: [number, number, number] = process.env.NC_SIGN_STAND === 'inside'
+        ? [pos[0], pos[1], pos[2]]
+        : [pos[0], pos[1] - 1, pos[2] + 1];
+      const yawToSign = 180;   // 站在 +z 一侧，面向 -z
+      const arrived = await this.moveTo(want, process.env.NC_SIGN_NO_TP === '1' ? yawToSign : undefined);
+      if (!arrived) process.stderr.write('[sign] 警告：没能站到牌子旁边，写入大概会被拒\n');
+      this.selfPos = [want[0] + 0.5, want[1] + 1.62, want[2] + 0.5];
+      const dx = pos[0] + 0.5 - this.selfPos[0];
+      const dy = pos[1] + 0.5 - this.selfPos[1];
+      const dz = pos[2] + 0.5 - this.selfPos[2];
+      this.selfYaw = (Math.atan2(-dx, dz) * 180) / Math.PI;
+      this.selfPitch = (-Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
+    }
+    if (false) {
       const stand: [number, number, number] = standMode === 'inside'
         ? [pos[0], pos[1], pos[2]]
         : standMode === 'ref'
