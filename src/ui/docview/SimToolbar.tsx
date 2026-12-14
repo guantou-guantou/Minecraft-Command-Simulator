@@ -12,11 +12,13 @@ interface Props {
   inspectorOpen: boolean;
   toggleInspector: () => void;
   bottomOpen: boolean;
+  /** Something needs a look in the bottom panel: script problems or failed tests. */
+  alert: boolean;
   toggleBottom: () => void;
   resetLayout: () => void;
 }
 
-export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleInspector, bottomOpen, toggleBottom, resetLayout }: Props) {
+export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleInspector, bottomOpen, alert, toggleBottom, resetLayout }: Props) {
   const t = useT();
   const { sim, program, checked, runChecked, act, playing, setPlaying, reset, tps, setTps } = s;
   return (
@@ -48,7 +50,7 @@ export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleIns
       )}
       <span className="grow" />
       <button className={aiOpen ? 'on' : ''} onClick={toggleAi}><Icon name="ai" /> {t('ai.title')}</button>
-      <button className={`iconbtn${bottomOpen ? ' on' : ''}`} title={t('tb.bottomTip')} aria-label={t('tb.bottomTip')} aria-pressed={bottomOpen} onClick={toggleBottom}><Icon name="console" /></button>
+      <button className={`iconbtn${bottomOpen ? ' on' : ''}`} title={t('tb.bottomTip')} aria-label={t('tb.bottomTip')} aria-pressed={bottomOpen} onClick={toggleBottom}><Icon name="console" />{alert ? <span className="alertdot" aria-label="!" /> : null}</button>
       <button className={`iconbtn${inspectorOpen ? ' on' : ''}`} title={t('tb.inspectorTip')} aria-label={t('tb.inspectorTip')} aria-pressed={inspectorOpen} onClick={toggleInspector}><Icon name="inspector" /></button>
       <button className="iconbtn" title={t('tb.resetLayout')} aria-label={t('tb.resetLayout')} onClick={resetLayout}><Icon name="layout" /></button>
     </div>

@@ -229,3 +229,11 @@ tr { vertical-align: top; }
 .outlineitem:hover { background: #2a2d2e; }
 .exportbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .sidebody .worldstatus { margin: -8px -8px 8px; }
+
+.statusmark { margin-right: 6px; opacity: .95; white-space: nowrap; }
+.row.failed .statusmark, .row.syntax_error .statusmark { color: #f77; }
+.bottomnote { padding: 3px 8px; color: var(--fg-dim); font-size: 11px; border-bottom: 1px solid #262626; }
+.badge.okbadge { background: #2d7d46; display: inline-flex; align-items: center; padding: 0 4px; }
+.badge.okbadge.stale { background: #7a6a2a; }
+.toolbar button { position: relative; }
+.alertdot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 4px; background: #f14c4c; }

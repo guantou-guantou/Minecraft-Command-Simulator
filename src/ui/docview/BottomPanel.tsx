@@ -3,6 +3,7 @@ import type { Diagnostic } from '../../language/types.ts';
 import type { PluginContext, PluginHost } from '../../plugins/host.ts';
 import { Icon, type IconName } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
+import { countFailures } from './runFailures.ts';
 import { ConsolePane } from './ConsolePane.tsx';
 import { LogPane } from './LogPane.tsx';
 import type { SimState } from './useSimulation.ts';
@@ -20,36 +21,48 @@ interface Props {
   host: PluginHost;
   ctx: PluginContext;
   diagnostics: Diagnostic[];
+  testsFailed: number;
+  testsRan: number;
+  testsStale: boolean;
   jump: (line: number, span?: { from: number; to: number }) => void;
   hidden: boolean;
   height: number;
   panelRef: RefObject<HTMLDivElement | null>;
 }
 
-export function BottomPanel({ s, host, ctx, diagnostics, jump, hidden, height, panelRef }: Props) {
+export function BottomPanel({ s, host, ctx, diagnostics, testsFailed, testsRan, testsStale, jump, hidden, height, panelRef }: Props) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('console');
   const tests = host.panels.find((p) => p.id === 'tests:panel');
+  const runFailed = countFailures(s.sim.events, s.logFrom);
+  const badge = (id: Tab) => {
+    if (id === 'problems' && diagnostics.length > 0) return <span className="badge">{diagnostics.length}</span>;
+    if (id === 'log' && runFailed > 0) return <span className="badge">{runFailed}</span>;
+    if (id === 'tests' && testsFailed > 0) return <span className="badge">{testsFailed}</span>;
+    if (id === 'tests' && testsRan > 0) return <span className={`badge okbadge${testsStale ? ' stale' : ''}`}><Icon name="ok" size={12} /></span>;
+    return null;
+  };
   const body = (id: Tab, node: ReactNode) => <div className="bottomtab" style={{ display: tab === id ? 'flex' : 'none' }}>{node}</div>;
   return (
     <div className="bottompanel" ref={panelRef} style={{ height, display: hidden ? 'none' : 'flex' }}>
       <div className="bottomtabs" role="tablist">
         {TABS.map((x) => (
           <button key={x.id} role="tab" data-tab={x.id} aria-selected={tab === x.id} className={tab === x.id ? 'on' : ''} onClick={() => setTab(x.id)}>
-            <Icon name={x.icon} size={15} /> {t(x.key)}{x.id === 'problems' && diagnostics.length > 0 ? <span className="badge">{diagnostics.length}</span> : null}
+            <Icon name={x.icon} size={15} /> {t(x.key)}{badge(x.id)}
           </button>
         ))}
       </div>
       <div className="bottombody">
         {body('problems', (
           <div className="scroll">
+            <div className="bottomnote">{t('problems.note')}</div>
             {diagnostics.length === 0 && <div className="muted">{t('problems.empty')}</div>}
             {diagnostics.map((d, i) => <div key={i} className="diagrow" onClick={() => jump(d.line, d.span)}><Icon name="error" size={14} /> line {d.line}: {d.message}</div>)}
           </div>
         ))}
         {body('log', <LogPane s={s} diagnostics={diagnostics} jump={jump} />)}
         {tab === 'tests' && body('tests', <div className="scroll testsbody">{tests?.render(ctx)}</div>)}
-        {body('console', <ConsolePane s={s} jump={jump} />)}
+        {body('console', <ConsolePane s={s} jump={jump} visible={tab === 'console'} />)}
       </div>
     </div>
   );

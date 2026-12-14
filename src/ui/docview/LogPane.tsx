@@ -1,10 +1,20 @@
 import { useState } from 'react';
 import type { SimEvent } from '../../engine/types.ts';
 import type { Diagnostic } from '../../language/types.ts';
+import { Icon, type IconName } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
+import { FAILED } from './runFailures.ts';
 import type { SimState } from './useSimulation.ts';
 
 const MAX_ROWS = 500;
+
+const STATUS: Record<string, { icon: IconName; key: 'status.failed' | 'status.syntax_error' | 'status.unimplemented' | 'status.no_targets' | 'status.condition_false' }> = {
+  failed: { icon: 'error', key: 'status.failed' },
+  syntax_error: { icon: 'error', key: 'status.syntax_error' },
+  unimplemented: { icon: 'warning', key: 'status.unimplemented' },
+  no_targets: { icon: 'info', key: 'status.no_targets' },
+  condition_false: { icon: 'info', key: 'status.condition_false' },
+};
 
 interface Props {
   s: SimState;
@@ -16,10 +26,12 @@ export function LogPane({ s, diagnostics, jump }: Props) {
   const t = useT();
   const { sim, logFrom, setLogFrom } = s;
   const [logShow, setLogShow] = useState({ trace: true, change: true, effect: true });
+  const [failedOnly, setFailedOnly] = useState(false);
   const rows = sim.events
     .slice(Math.min(logFrom, sim.events.length))
     .filter((e): e is Exclude<SimEvent, { type: 'chat' | 'screen' }> => e.type !== 'chat' && e.type !== 'screen')
     .filter((e) => logShow[e.type === 'trace' ? 'trace' : e.type === 'change' ? 'change' : 'effect'])
+    .filter((e) => !failedOnly || (e.type === 'trace' && e.status !== null && FAILED.has(e.status)))
     .slice(-MAX_ROWS)
     .reverse();
   return (
@@ -30,8 +42,9 @@ export function LogPane({ s, diagnostics, jump }: Props) {
             <input type="checkbox" checked={logShow[k]} onChange={(e) => setLogShow({ ...logShow, [k]: e.target.checked })} /> {t(`log.${k}`)}
           </label>
         ))}
+        <label><input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} /> {t('log.failedOnly')}</label>
         <button onClick={() => setLogFrom(sim.events.length)}>{t('log.clear')}</button>
-        <span className="muted">{t('log.title')}</span>
+        <span className="muted" title={t('log.title')}>{t('log.runNote')}</span>
       </div>
       <div className="scroll">
         {rows.length === 0 && <div className="muted">{t('log.empty')}</div>}
@@ -39,6 +52,7 @@ export function LogPane({ s, diagnostics, jump }: Props) {
           <div key={i} className={`row ${e.type === 'trace' ? (e.status ?? '') : e.type === 'change' ? 'change' : 'effect'}`} onClick={() => jump(e.line, e.type === 'trace' && e.status === 'syntax_error' ? diagnostics.find((d) => d.line === e.line && d.span)?.span : undefined)}>
             <span className="t">t{e.tick}</span>
             <span className="l">L{e.line}</span>
+            {e.type === 'trace' && e.status && STATUS[e.status] && <span className="statusmark"><Icon name={STATUS[e.status].icon} size={13} /> {t(STATUS[e.status].key)}</span>}
             {e.type === 'trace'
               ? `${e.branch ? `[${e.branch}] ` : ''}${e.message}`
               : e.type === 'change'

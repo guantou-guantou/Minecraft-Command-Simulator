@@ -4,6 +4,7 @@ import type { SimEvent } from '../../engine/types.ts';
 import { gameText } from '../gameText.ts';
 import { useLang, useT } from '../I18n.tsx';
 import { parseMcText } from '../mctext.ts';
+import { useStickyScroll } from './useStickyScroll.ts';
 import { emptyHistory, loadHistory, newer, older, remember, saveHistory } from '../termHistory.ts';
 
 const MAX_ROWS = 500;
@@ -21,9 +22,10 @@ function McText({ text }: { text: string }) {
 interface Props {
   s: SimState;
   jump: (line: number) => void;
+  visible: boolean;
 }
 
-export function ConsolePane({ s, jump }: Props) {
+export function ConsolePane({ s, jump, visible }: Props) {
   const t = useT();
   const [lang] = useLang();
   const { sim, refresh } = s;
@@ -33,6 +35,7 @@ export function ConsolePane({ s, jump }: Props) {
   const chats = sim.events
     .filter((e): e is Extract<SimEvent, { type: 'chat' | 'screen' }> => e.type === 'chat' || e.type === 'screen')
     .slice(-MAX_ROWS);
+  const sticky = useStickyScroll<HTMLDivElement>(chats.length, visible);
   const executor = sim.world.entities.find((e) => String(e.id) === execId) ?? null;
 
   const submitTerm = () => {
@@ -49,7 +52,7 @@ export function ConsolePane({ s, jump }: Props) {
 
   return (
     <>
-      <div className="scroll" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>
+      <div className="scroll" ref={sticky.ref} onScroll={sticky.onScroll}>
         {chats.map((c, i) =>
           c.type === 'screen' ? (
             <div key={i} className="chat system" onClick={() => jump(c.line)}>

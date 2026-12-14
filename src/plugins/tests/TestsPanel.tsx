@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { runTests, type TestResult } from '../../engine/testrun.ts';
+import { runTests } from '../../engine/testrun.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 
@@ -14,14 +13,15 @@ const EXAMPLE = `test counts:
 
 export function TestsPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
-  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const results = ctx.testRun.results;
+  const stale = Object.keys(results).length > 0 && ctx.testRun.text !== ctx.scriptText;
   const names = ctx.program.tests.map((x) => x.name);
   const { unchecked, set } = ctx.testSelection;
   const checked = names.filter((n) => !unchecked.has(n));
 
   const run = (only: ReadonlySet<string>) => {
     const list = runTests(ctx.program, () => ctx.newSim(), only);
-    setResults((prev) => ({ ...prev, ...Object.fromEntries(list.map((r) => [r.name, r])) }));
+    ctx.testRun.set({ ...results, ...Object.fromEntries(list.map((r) => [r.name, r])) }, ctx.scriptText);
   };
   const toggle = (name: string) => {
     const next = new Set(unchecked);
@@ -40,6 +40,7 @@ export function TestsPanel({ ctx }: { ctx: PluginContext }) {
         <button disabled={!names.length} onClick={() => set(new Set())}>{t('tests.all')}</button>
         <button disabled={!names.length} onClick={() => set(new Set(names.filter((n) => !unchecked.has(n))))}>{t('tests.invert')}</button>
       </div>
+      {stale && <div className="nxstatus warn">{t('tests.stale')}</div>}
       {shown.length > 0 && <div className="nxrow"><b className={passed === shown.length ? 'tests-ok' : 'tests-bad'}>{t('tests.summary', { passed, total: shown.length })}</b></div>}
       {!names.length && (
         <>

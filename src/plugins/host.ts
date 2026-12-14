@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CommandSpec } from '../engine/registry.ts';
 import type { Simulation } from '../engine/simulation.ts';
+import type { TestResult } from '../engine/testrun.ts';
 import type { Program } from '../language/types.ts';
 
 export interface PluginContext {
@@ -11,6 +12,8 @@ export interface PluginContext {
   sim: Simulation;
   /** The parsed script, including its test blocks. */
   program: Program;
+  /** The script text the program was parsed from. */
+  scriptText: string;
   /** A fresh simulation of the script with every plugin command installed. */
   newSim(): Simulation;
   /** Selects the logical script line in the editor. */
@@ -21,6 +24,8 @@ export interface PluginContext {
   openAsNewDocument(text: string): void;
   /** Which tests are switched off in the tests panel (per document); every other test counts as checked. */
   testSelection: { unchecked: Set<string>; set(next: Set<string>): void };
+  /** The last test results of this document, kept here so they survive switching panels; `text` is the script they ran on. */
+  testRun: { results: Record<string, TestResult>; text: string; set(results: Record<string, TestResult>, text: string): void };
 }
 
 /** Where a panel lives: a task area of the side panel, or the bottom panel. */

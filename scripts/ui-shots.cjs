@@ -41,6 +41,7 @@ app.whenReady().then(async () => {
   for (const tabId of ['problems', 'tests', 'console']) {
     await click(`.bottomtabs [data-tab="${tabId}"]`);
     await sleep(500);
+    if (tabId === 'tests') { await clickText('.bottombody button', '运行全部测试|Run all tests'); await sleep(400); }
     await snap(`bottom-${tabId}`);
   }
   await clickText('.toolbar button', '^AI$');

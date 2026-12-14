@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from './I18n.tsx';
 import { lintProgram } from '../engine/lint.ts';
+import type { TestResult } from '../engine/testrun.ts';
 import { mergeDiagnostics } from '../language/diagnostics.ts';
 import { useCommandLint } from './useCommandLint.ts';
 import { AiPane, type AiHost, type ChatApi } from './AiPane.tsx';
@@ -59,6 +60,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const t = useT();
   const text = doc.text;
   const [uncheckedTests, setUncheckedTests] = useState<Set<string>>(new Set());
+  const [testRun, setTestRun] = useState<{ results: Record<string, TestResult>; text: string }>({ results: {}, text: '' });
   const [curLine, setCurLine] = useState(0);
   const [sel, setSel] = useState<Selection>(null);
   const [cat, setCat] = useState<Cat>('script');
@@ -130,6 +132,8 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   const showScene = preset === 'scene' || (preset === 'debug' && (split || narrowTab === 'scene'));
   const setPreset = (p: Preset) => setLayout({ ...layout, preset: p });
   const viewPanel = host.panels.find((p) => p.category === 'center');
+  const testsFailed = program.tests.filter((x) => testRun.results[x.name] && !testRun.results[x.name].passed).length;
+  const testsRan = program.tests.filter((x) => testRun.results[x.name]).length;
   const narrow = benchWidth < 900;
   const inspectorShown = layout.inspectorOpen && !narrow;
   const pick = (c: Cat) => {
@@ -169,7 +173,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     },
   };
 
-  const ctx: PluginContext = { sim, refresh, program, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
+  const ctx: PluginContext = { sim, refresh, program, scriptText: text, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
 
   return (
     <div className="docview" ref={docRef} style={{ display: active ? 'flex' : 'none' }}>
@@ -181,6 +185,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
         inspectorOpen={layout.inspectorOpen}
         toggleInspector={() => setLayout({ ...layout, inspectorOpen: !layout.inspectorOpen })}
         bottomOpen={layout.bottomOpen}
+        alert={diagnostics.length > 0 || testsFailed > 0}
         toggleBottom={() => setLayout({ ...layout, bottomOpen: !layout.bottomOpen })}
         resetLayout={resetLayout}
       />
@@ -251,7 +256,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
             />
           )}
-          <BottomPanel s={s} host={host} ctx={ctx} diagnostics={diagnostics} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
+          <BottomPanel s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== text} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
         </div>
 
         {inspectorShown && (
