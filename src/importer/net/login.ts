@@ -160,7 +160,7 @@ export class LoginClient {
                 // 网易在**登录阶段**就开始发心跳（StartGame 之前），不回就以 reason=110 被踢：
                 // 消息是 `netease.report.kick.hint`，而我们的心跳逻辑原来只在 StartGame 之后跑。
                 this.o.onPacket?.('out', 0x32, packet);
-                this.o.link.send(packet.slice());
+                if (process.env.NC_ECHO_HB_LOGIN === '1') this.o.link.send(packet.slice());   // 抓包里真客户端不回 0x32，默认不回
                 break;
               }
               case PacketId.PlayStatus: {
@@ -170,7 +170,7 @@ export class LoginClient {
                 // 发早了（Login 之后立刻发）会被判非法包并断开。
                 if (!this.cacheStatusSent) {
                   this.cacheStatusSent = true;
-                  this.o.link.send(new Uint8Array([0x81, 0x01, 0x00]));   // id=129 是两字节 varint
+                  this.o.link.send(new Uint8Array([0x81, 0x01, process.env.NC_LOGIN_CACHE_OFF === '1' ? 0x00 : 0x01]));   // 抓包: 81 01 01 enabled=true
                 }
                 break;
               }
@@ -206,7 +206,7 @@ export class LoginClient {
               case PacketId.ResourcePackStack: {
                 this.replyPackStatus(4);
                 // 有些网易服在状态 4 之后要客户端先申请区块才推 StartGame。
-                this.o.link.send(new Uint8Array([0x45, 0x08, 0x40]));
+                this.o.link.send(new Uint8Array([0x45, 0x14, 0x1c]));   // 抓包: 45 14 1c (radius 20, max 28)
                 break;
               }
               case PacketId.StartGame: {

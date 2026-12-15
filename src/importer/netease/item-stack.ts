@@ -37,6 +37,34 @@ export interface SlotRef {
   dynamicId?: number;
 }
 
+/** `ItemStackResponse(148)` 里返回的一个槽位快照。 */
+export interface StackResponseItem {
+  container: number;
+  slot: number;
+  count: number;
+  stackId: number;
+  customName: string;
+}
+
+/**
+ * 从 148 响应里取出改名后的背包物品。
+ *
+ * 请求里写背包用 container 12，而服务端响应实际回来的是 29（主背包），所以两者都认。
+ * 先按槽位找，再按 `custom_name` 找：铁砧测过把结果放回源槽时请求才被接受，
+ * 但响应可能只列出真正发生变化的容器。
+ */
+export function pickRenamedInventoryStack(
+  items: StackResponseItem[],
+  slot: number,
+  name?: string,
+): StackResponseItem | null {
+  const inventory = items.filter((item) => (item.container === 12 || item.container === 29) && item.count > 0);
+  return inventory.find((item) => item.slot === slot && (name === undefined || item.customName === name))
+    ?? inventory.find((item) => item.slot === slot)
+    ?? (name === undefined ? undefined : inventory.find((item) => item.customName === name))
+    ?? null;
+}
+
 export const ActionType = {
   take: 0,
   place: 1,
@@ -46,6 +74,7 @@ export const ActionType = {
   consume: 5,
   create: 6,
   placeInContainer: 7,
+  optional: 15,
 } as const;
 
 function writeSlot(w: Writer, s: SlotRef): void {
@@ -63,6 +92,7 @@ function writeSlot(w: Writer, s: SlotRef): void {
 export class StackRequest {
   private readonly w = new Writer();
   private actions = 0;
+  private readonly customNames: string[] = [];
 
   private readonly requestId: number;
 
@@ -90,6 +120,24 @@ export class StackRequest {
     return this;
   }
 
+  /** 铁砧/制图台之类的可选配方动作（`CraftRecipeOptional`）。`filteredStringIndex` 指向 `custom_names`。 */
+  optional(recipeNetworkId: number, filteredStringIndex: number): this {
+    this.w.u8(ActionType.optional);
+    this.w.varint(recipeNetworkId);
+    this.w.u32le(filteredStringIndex >>> 0);
+    this.actions += 1;
+    return this;
+  }
+
+  /** 消耗槽位里的 `count` 个（合成/铁砧输入）。 */
+  consume(count: number, source: SlotRef): this {
+    this.w.u8(ActionType.consume);
+    this.w.u8(count);
+    writeSlot(this.w, source);
+    this.actions += 1;
+    return this;
+  }
+
   /** 销毁槽位里的 `count` 个（清空用）。 */
   destroy(count: number, source: SlotRef): this {
     this.w.u8(ActionType.destroy);
@@ -101,6 +149,12 @@ export class StackRequest {
 
   /** `cause` 取值：0 聊天 / 2 告示牌文字 / 6 方块实体文字 …… */
   private cause = 0;
+
+  /** 自定义名称列表（`custom_names`）；铁砧改名用 `string[0]` + `filteredStringIndex=0`。 */
+  name(value: string): this {
+    this.customNames.push(value);
+    return this;
+  }
 
   /** 设置 `cause`。写方块实体文字时客户端用的是 `sign_text`(2) / `block_actor_data_text`(6)。 */
   withCause(cause: number): this {
@@ -119,10 +173,17 @@ export class StackRequest {
   /** 单条 `ItemStackRequest` 本体：`request_id | actions | custom_names | cause`（不含 147 包头、不含数组计数）。 */
   buildObject(): Uint8Array {
     const w = new Writer();
-    w.zigzag(this.requestId);
+    // 实测服务端要求 request_id 的 varint 低两位为 01（客户端抓到的请求全是 4k+1：
+    // 433, 437, ...）。zigzag(1)=0x02 会被判 BinaryStream incomplete。
+    w.varint(this.requestId * 4 + 1);
     w.varint(this.actions);
     w.bytes(this.w.end());
-    w.varint(0);
+    w.varint(this.customNames.length);
+    for (const n of this.customNames) {
+      const b = new TextEncoder().encode(n);
+      w.varint(b.length);
+      w.bytes(b);
+    }
     w.u32le(this.cause >>> 0);
     return w.end();
   }
@@ -134,12 +195,17 @@ export class StackRequest {
     // requests 数量：NC_STACK_COUNT_ZIGZAG=1 用 zigzag（服务端若按有符号读，varint 的 1 会被当成 -1）
     if (process.env.NC_STACK_COUNT_ZIGZAG === '1') out.zigzag(1);
     else out.varint(1);
-    out.zigzag(this.requestId);
+    out.varint(this.requestId * 4 + 1);
     out.varint(this.actions);
     out.bytes(body);
     // 少了这两个字段，服务端会读到流末尾并报 "BinaryStream read ..." 错误（实测）。
-    out.varint(0);          // custom_names：可选的自定义名称列表，通常为空
-    out.u32le(this.cause >>> 0);  // cause：32 位整数（枚举），负值不出现
+    out.varint(this.customNames.length);
+    for (const n of this.customNames) {
+      const b = new TextEncoder().encode(n);
+      out.varint(b.length);
+      out.bytes(b);
+    }
+    out.u32le(this.cause >>> 0);  // cause：32 位整数（枚举）
     // 探测用：服务端报"读越界"说明它期望的字段比我们写的多，追加 N 个 0 字节试探。
     const pad = Number(process.env.NC_STACK_PAD ?? 0);
     for (let i = 0; i < pad; i += 1) out.u8(0);

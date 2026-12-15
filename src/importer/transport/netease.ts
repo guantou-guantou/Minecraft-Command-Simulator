@@ -22,16 +22,17 @@ import { linkLogin } from '../naccount/link.ts';
 import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
-import { StackRequest, SlotType } from '../netease/item-stack.ts';
-import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { StackRequest, SlotType, pickRenamedInventoryStack, type StackResponseItem } from '../netease/item-stack.ts';
+import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
 import { joinSequence } from '../netease/join.ts';
+import { buildConsoleCommands, cleanupConsoleCommands, cloneCommand, makeConsoleLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { buildPlayerAuthInput, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
+import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { SendOutcome, SendResult, Transport, TransportStats } from '../transport.ts';
 import { CommandPacer } from '../runner.ts';
@@ -448,6 +449,347 @@ export class NeteaseTransport implements Transport {
    */
   async probeStackRequest(): Promise<{ ok: boolean; detail: string }> {
     if (!this.link) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_READ_CHEST_AT) {
+      const pos = process.env.NC_READ_CHEST_AT.split(',').map(Number);
+      if (pos.length !== 3 || !pos.every(Number.isFinite)) return { ok: false, detail: 'NC_READ_CHEST_AT 需要 x,y,z' };
+      return this.readChestAt(pos as [number, number, number], process.env.NC_EXPECT_CHEST_NAME);
+    }
+    if (process.env.NC_CONSOLE_DEMO === '1') {
+      const t = (process.env.NC_CONSOLE_TARGET ?? '6,105,52').split(',').map(Number) as [number, number, number];
+      return this.consoleImportDemo(process.env.NC_ANVIL_NAME ?? 'CONSOLENAME', t);
+    }
+    if (process.env.NC_CHEST_TEST === '1') {
+      return this.chestTest();
+    }
+    if (process.env.NC_ANVIL_WRAP === '1') {
+      const wopts: { pos?: [number, number, number]; slot?: number } = {};
+      if (process.env.NC_ANVIL_POS) wopts.pos = process.env.NC_ANVIL_POS.split(',').map(Number) as [number, number, number];
+      if (process.env.NC_ANVIL_SLOT) wopts.slot = Number(process.env.NC_ANVIL_SLOT);
+      return this.anvilRename(process.env.NC_ANVIL_NAME ?? 'ABCDEFG', wopts);
+    }
+    if (process.env.NC_SUBCHUNK === '1') {
+      const reqs = (process.env.NC_SUBCHUNK_REQS ?? '0,6,3').split(';').map((t) => t.split(',').map(Number));
+      const w = new Writer();
+      w.varint(175); w.zigzag(0);
+      w.zigzag(0); w.zigzag(0); w.zigzag(0);
+      w.u32le(reqs.length);
+      for (const r of reqs) { w.u8(r[0] & 0xff); w.u8(r[1] & 0xff); w.u8(r[2] & 0xff); }
+      this.link.send(w.end()); await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      process.stderr.write('[subchunk] sent ' + JSON.stringify(reqs) + '\n');
+    }
+    if (process.env.NC_STACK_DSTSCAN === '1' && this.autoSlot) {
+      const cands = (process.env.NC_DST_CANDS ?? '55,56,57,58,59,60,61,62,63,64').split(',').map(Number);
+      for (let i = 0; i < cands.length; i += 1) {
+        const req = new StackRequest(i + 1);
+        req.take(1, { container: 29, slot: 1, stackId: this.autoSlot.stackId },
+                    { container: cands[i], slot: 0, stackId: 0 });
+        req.withCause(-1);
+        this.link.send(req.build());
+      }
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 2500));
+      return { ok: true, detail: 'dstscan ' + cands.join(',') + ' stack ' + this.autoSlot.stackId };
+    }
+    if (process.env.NC_OPEN_INV === '1') {
+      const ow = new Writer();
+      ow.u8(0x21); ow.u8(6); ow.varint64(BigInt(this.runtimeEntityId ?? '0')); ow.bool(false);
+      this.link.send(ow.end());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 1200));
+      if (process.env.NC_OPEN_INV_TAKE === '1' && this.invSlots.length) {
+        const src = this.invSlots[0];
+        const tr = new StackRequest(1);
+        tr.take(src.count, { container: 29, slot: src.slot, stackId: src.stackId }, { container: 60, slot: 0, stackId: 0 });
+        tr.withCause(-1);
+        this.link.send(tr.build());
+        await this.link.flush();
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      return { ok: true, detail: 'Interact open_inventory containerOpen=' + JSON.stringify(this.containerOpen) };
+    }
+    if (process.env.NC_CLICK_TEST === '1') {
+      if (process.env.NC_CLICK_OPENCLOSE === '1') {
+        const iw = new Writer();
+        iw.u8(0x21); iw.u8(6); iw.varint64(BigInt(this.runtimeEntityId ?? '0')); iw.bool(false);
+        this.containerOpen = null;
+        this.link.send(iw.end()); await this.link.flush();
+        await new Promise((r) => setTimeout(r, 700));
+        process.stderr.write('[clicktest] after openinv ' + JSON.stringify(this.containerOpen) + '\n');
+        const cw = new Writer();
+        cw.u8(0x2f); cw.u8((this.containerOpen as { win: number; type: number } | null)?.win ?? 2); cw.u8(0xf7); cw.bool(false);
+        this.link.send(cw.end()); await this.link.flush();
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const q = (process.env.NC_ANVIL_POS ?? '6,105,52').split(',').map(Number);
+      const [ax, ay, az] = [q[0], q[1], q[2]];
+      const key = [ax, ay, az].join(',');
+      this.blockRids.delete(key);
+      await this.sendBatch([`setblock ${ax} ${ay} ${az} air`], { lingerMs: 200 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 200));
+      const sbRes = await this.sendBatch([`setblock ${ax} ${ay} ${az} ${process.env.NC_CLICK_BLOCK ?? 'stone_button'}`], { lingerMs: 300 }).catch(() => undefined);
+      process.stderr.write('[clicktest] setblock -> ' + JSON.stringify(sbRes) + '\n');
+      await new Promise((r) => setTimeout(r, 300));
+      let before = 0;
+      process.stderr.write('[clicktest] wait start ' + Date.now() + '\n');
+      for (let t = 0; t < 8000; t += 100) {
+        const v = this.blockRids.get(key);
+        if (v !== undefined) { before = v; break; }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      process.stderr.write('[clicktest] wait end ' + Date.now() + ' before=' + before + '\n');
+      const eye: [number, number, number] = [this.selfPos[0], this.selfPos[1], this.selfPos[2]];
+      let blockFace = 1;
+      if (eye[0] < ax) blockFace = 4; else if (eye[0] > ax + 1) blockFace = 5;
+      else if (eye[2] < az) blockFace = 2; else if (eye[2] > az + 1) blockFace = 3;
+      else if (eye[1] > ay + 1) blockFace = 1; else if (eye[1] < ay) blockFace = 0;
+      const fo: [number, number, number] = blockFace === 4 ? [0, 0.5, 0.5] : blockFace === 5 ? [1, 0.5, 0.5]
+        : blockFace === 2 ? [0.5, 0.5, 0] : blockFace === 3 ? [0.5, 0.5, 1]
+        : blockFace === 1 ? [0.5, 1, 0.5] : [0.5, 0, 0.5];
+      const adx = ax + fo[0] - eye[0], ady = ay + fo[1] - eye[1], adz = az + fo[2] - eye[2];
+      this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
+      this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
+      await new Promise((r) => setTimeout(r, 200));
+      const ridBig = BigInt(this.runtimeEntityId ?? '0');
+      const sendAction = async (action: number, pos: number[], result: number[], face: number) => {
+        const aw = new Writer();
+        aw.varint(0x24); aw.varint64(ridBig); aw.zigzag(action);
+        aw.zigzag(pos[0]); aw.varint(pos[1]); aw.zigzag(pos[2]);
+        aw.zigzag(result[0]); aw.varint(result[1]); aw.zigzag(result[2]);
+        aw.zigzag(face);
+        this.link!.send(aw.end()); await this.link!.flush();
+      };
+      await sendAction(28, [ax, ay, az], [ax, ay, az], blockFace);
+      await new Promise((r) => setTimeout(r, 40));
+      {
+        const aw = new Writer();
+        aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
+        const ss = new TextEncoder().encode('interact');
+        aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
+        this.link.send(aw.end()); await this.link.flush();
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      const src = this.invSlots[0];
+      this.link.send(buildClickBlock([ax, ay, az], before ?? 0, eye, blockFace, src?.netId ?? 0, fo, 0, src?.count ?? 1, src?.blockRt ?? 0));
+      await this.link.flush();
+      await this.sendUseItemAuthInput(buildClickTransactionPayload([ax, ay, az], before ?? 0, eye, blockFace, src?.netId ?? 0, fo, 0, src?.count ?? 1, src?.blockRt ?? 0));
+      await new Promise((r) => setTimeout(r, 40));
+      await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
+      await new Promise((r) => setTimeout(r, 1000));
+      return { ok: true, detail: `click test at ${ax},${ay},${az} before=${before} after=${this.blockRids.get(key)} face=${blockFace}` };
+    }
+    if (process.env.NC_ANVIL_FLOW === '1') {
+      if (process.env.NC_POS) {
+        const q = process.env.NC_POS.split(',').map(Number);
+        if (q.length === 3 && q.every(Number.isFinite)) this.selfPos = [q[0], q[1], q[2]];
+      }
+      if (process.env.NC_YAW !== undefined) this.selfYaw = Number(process.env.NC_YAW);
+      if (process.env.NC_PITCH !== undefined) this.selfPitch = Number(process.env.NC_PITCH);
+      if (process.env.NC_ANVIL_NOTP !== '1') {
+        await this.sendBatch(['tp @s ~ ~ ~'], { lingerMs: 200 }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      const px = Math.floor(this.selfPos[0]) + 2;
+      const py = Math.floor(this.selfPos[1]);
+      const pz = Math.floor(this.selfPos[2]);
+      if (!this.invSlots.length) return { ok: false, detail: 'anvil flow: 背包空' };
+      const wantSlot = process.env.NC_SRC_SLOT;
+      const src = (wantSlot !== undefined ? this.invSlots.find((x) => String(x.slot) === wantSlot) : undefined) ?? this.invSlots[0];
+      const cnt = src.count;
+      if (process.env.NC_DEBUG) process.stderr.write('[anvil] src=' + JSON.stringify(src) + '\n');
+      const hotbar = src.slot < 9 ? src.slot : 0;
+      let ax = px, ay = py, az = pz;
+      let rid = Number(process.env.NC_ANVIL_RID ?? 0);
+      if (process.env.NC_ANVIL_POS) {
+        const q = process.env.NC_ANVIL_POS.split(',').map(Number);
+        if (q.length === 3 && q.every(Number.isFinite)) { ax = q[0]; ay = q[1]; az = q[2]; }
+      } else {
+        await this.sendBatch([`setblock ${px} ${py - 1} ${pz} stone`], { lingerMs: 200 }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 400));
+        await this.sendBatch([`setblock ${px} ${py} ${pz} ${process.env.NC_ANVIL_BLOCK ?? 'anvil'}`], { lingerMs: 300 }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 800));
+        rid = this.blockRids.get([px, py, pz].join(',')) ?? (await this.waitBlockRid([px, py, pz], 2000)) ?? 0;
+      }
+      // 选面/看向面中心：照 acacia-bot 的 facing_face + face_point（MIT，见 THIRD-PARTY-NOTICES）。
+      const eye: [number, number, number] = [this.selfPos[0], this.selfPos[1], this.selfPos[2]];
+      const toC: [number, number, number] = [ax + 0.5 - eye[0], ay + 0.5 - eye[1], az + 0.5 - eye[2]];
+      let blockFace = 1;
+      if (eye[0] < ax) blockFace = 4; else if (eye[0] > ax + 1) blockFace = 5;
+      else if (eye[2] < az) blockFace = 2; else if (eye[2] > az + 1) blockFace = 3;
+      else if (eye[1] > ay + 1) blockFace = 1; else if (eye[1] < ay) blockFace = 0;
+      const faceOff: [number, number, number] = blockFace === 4 ? [0, 0.5, 0.5] : blockFace === 5 ? [1, 0.5, 0.5]
+        : blockFace === 2 ? [0.5, 0.5, 0] : blockFace === 3 ? [0.5, 0.5, 1]
+        : blockFace === 1 ? [0.5, 1, 0.5] : [0.5, 0, 0.5];
+      const fp: [number, number, number] = [ax + faceOff[0], ay + faceOff[1], az + faceOff[2]];
+      const adx = fp[0] - eye[0], ady = fp[1] - eye[1], adz = fp[2] - eye[2];
+      this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
+      this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
+      await new Promise((r) => setTimeout(r, 150));
+      if (process.env.NC_ANVIL_OPENINV === '1') {
+        const iw = new Writer();
+        iw.u8(0x21); iw.u8(6); iw.varint64(BigInt(this.runtimeEntityId ?? '0')); iw.bool(false);
+        this.containerOpen = null;
+        this.link.send(iw.end()); await this.link.flush();
+        await new Promise((r) => setTimeout(r, 700));
+        process.stderr.write('[container after openinv] ' + JSON.stringify(this.containerOpen) + '\n');
+      }
+      const ridBig = BigInt(this.runtimeEntityId ?? '0');
+      const sendAction = async (action: number, pos: number[], result: number[], face: number) => {
+        const aw = new Writer();
+        aw.varint(0x24); aw.varint64(ridBig); aw.zigzag(action);
+        aw.zigzag(pos[0]); aw.varint(pos[1]); aw.zigzag(pos[2]);
+        aw.zigzag(result[0]); aw.varint(result[1]); aw.zigzag(result[2]);
+        aw.zigzag(face);
+        this.link!.send(aw.end()); await this.link!.flush();
+      };
+      // StartItemUseOn 的 result_position：方块类物品 -> 要放置的相邻格，普通物品 -> 点击的方块
+      const faceOffDelta: [number, number, number] = blockFace === 4 ? [-1, 0, 0] : blockFace === 5 ? [1, 0, 0]
+        : blockFace === 2 ? [0, 0, -1] : blockFace === 3 ? [0, 0, 1] : blockFace === 1 ? [0, 1, 0] : [0, -1, 0];
+      const resPos: [number, number, number] = src.blockRt !== 0
+        ? [ax + faceOffDelta[0], ay + faceOffDelta[1], az + faceOffDelta[2]] : [ax, ay, az];
+      // 选槽：MobEquipment(0x1f) 带真实物品，selected_slot = 源槽
+      {
+        const mw = new Writer();
+        mw.varint(0x1f); mw.varint64(ridBig);
+        mw.zigzag(src.netId); mw.u16le(src.count); mw.varint(0); mw.u8(0); mw.zigzag(src.blockRt);
+        mw.varint(src.extra.length); mw.bytes(src.extra);
+        mw.u8(src.slot); mw.u8(src.slot); mw.u8(0);
+        this.link.send(mw.end()); await this.link.flush();
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      await sendAction(28, [ax, ay, az], resPos, blockFace);
+      await new Promise((r) => setTimeout(r, 40));
+      {
+        const aw = new Writer();
+        aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
+        const ss = new TextEncoder().encode('interact');
+        aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
+        this.link.send(aw.end()); await this.link.flush();
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace,
+        src.netId, faceOff, hotbar, cnt, src.blockRt, src.extra));
+      await this.link.flush();
+      if (process.env.NC_NO_AUTHTX !== '1') {
+        await this.sendUseItemAuthInput(buildClickTransactionPayload([ax, ay, az], rid, eye, blockFace,
+          src.netId, faceOff, hotbar, cnt, src.blockRt));
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
+      await new Promise((r) => setTimeout(r, 1200));
+      const r1 = new StackRequest(1);
+      r1.take(cnt, { container: 29, slot: src.slot, stackId: src.stackId }, { container: 60, slot: 0, stackId: 0 });
+      r1.withCause(-1);
+      this.link.send(r1.build());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 300));
+      const r2 = new StackRequest(2);
+      r2.place(cnt, { container: 60, slot: 0, stackId: src.stackId }, { container: 0, slot: 1, stackId: 0 });
+      r2.withCause(-1);
+      this.link.send(r2.build());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 300));
+      // req3: optional + consume + place + custom_names + cause=3
+      const w = new Writer();
+      w.varint(147); w.varint(1); w.varint(13); w.varint(3);
+      w.u8(15); w.varint(0); w.u32le(0);                       // optional recipe 0, filtered index 0
+      w.u8(5); w.u8(cnt);                                     // consume
+      w.u8(0); w.u8(0); w.u8(1); w.zigzag(src.stackId);       // src anvil_input(0) slot1 stack
+      w.u8(1); w.u8(cnt);                                     // place
+      w.u8(61); w.u8(0); w.u8(50); w.zigzag(-7);              // src created output
+      w.u8(12); w.u8(0); w.u8(src.slot); w.zigzag(0);               // dst hotbar_and_inventory（放回 take 的那个槽）
+      w.varint(1); w.varint(7);
+      w.bytes(new TextEncoder().encode('ABCDEFG'));
+      w.u32le(3);                                              // cause = 3 (anvil_text)
+      this.link.send(w.end());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: `anvil flow src=${src.slot} stack=${src.stackId} count=${cnt}` };
+    }
+    if (process.env.NC_ANVIL_OPEN === '1') {
+      const px = Math.floor(this.selfPos[0]) + 2;
+      const py = Math.floor(this.selfPos[1]);
+      const pz = Math.floor(this.selfPos[2]);
+      // 铁砧是重力方块：先在下面垫石头，再放铁砧，否则会掉下去。
+      await this.sendBatch([`setblock ${px} ${py - 1} ${pz} stone`], { lingerMs: 200 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 400));
+      await this.sendBatch([`setblock ${px} ${py} ${pz} ${process.env.NC_ANVIL_BLOCK ?? 'anvil'}`], { lingerMs: 300 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 800));
+      const rid = this.blockRids.get([px, py, pz].join(',')) ?? (await this.waitBlockRid([px, py, pz], 2000)) ?? 0;
+      this.containerOpen = null;
+      this.link.send(buildClickBlock([px, py, pz], rid, [this.selfPos[0], this.selfPos[1] + 1, this.selfPos[2]], 1));
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 1200));
+      if (process.env.NC_ANVIL_MOVE === '1' && this.invSlots.length) {
+        const src = this.invSlots[0];
+        const req = new StackRequest(1);
+        req.take(1, { container: 29, slot: src.slot, stackId: src.stackId },
+                    { container: 0, slot: 0, stackId: 0 });
+        req.withCause(-1);
+        this.link.send(req.build());
+        await this.link.flush();
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      return { ok: true, detail: `anvil ${px},${py},${pz} rid=${rid} containerOpen=${JSON.stringify(this.containerOpen)}` };
+    }
+    if (process.env.NC_CRAFTSCAN === '1') {
+      // craft_creative 扫 item_id：只有 craft_creative 一个动作
+      for (let i = 0; i < 64; i += 1) {
+        const w = new Writer();
+        w.varint(147); w.varint(1); w.varint(4 * (i + 1) + 1); w.varint(1);
+        w.u8(14); w.varint(i); w.u8(1); w.varint(0); w.u32le(0xffffffff);
+        this.link.send(w.end());
+      }
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 2500));
+      return { ok: true, detail: 'craftscan item_id 0..63' };
+    }
+    if (process.env.NC_STACK_MOVE === '1' && this.invSlots.length) {
+      const wantSlot = process.env.NC_MOVE_SRC;
+      const src = (wantSlot !== undefined ? this.invSlots.find((x) => String(x.slot) === wantSlot) : undefined) ?? this.invSlots[0];
+      const occupied = new Set(this.invSlots.map((x) => x.slot));
+      let dst = Number(process.env.NC_MOVE_DST ?? -1);
+      if (!(dst >= 0)) { dst = 0; while (occupied.has(dst)) dst += 1; }
+      const count = Number(process.env.NC_MOVE_COUNT ?? 1);
+      const req = new StackRequest(1);
+      req.take(count, { container: 29, slot: src.slot, stackId: src.stackId },
+                      { container: 29, slot: dst, stackId: 0 });
+      req.withCause(-1);
+      this.link.send(req.build());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: `move ${count} slot${src.slot}(stack ${src.stackId}) -> slot${dst}` };
+    }
+    if (process.env.NC_STACK_SCAN === '1' && this.autoSlot) {
+      for (let i = 0; i < 36; i += 1) {
+        const req = new StackRequest(i + 1);
+        req.take(1, { container: 29, slot: i, stackId: this.autoSlot.stackId },
+                    { container: 60, slot: 0, stackId: 0 });
+        req.withCause(-1);
+        this.link.send(req.build());
+      }
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 2500));
+      return { ok: true, detail: 'scan slots 0..35 with stack ' + this.autoSlot.stackId };
+    }
+    if (process.env.NC_STACK_AUTO === '1' && this.autoSlot) {
+      const req = new StackRequest(1);
+      req.take(1, { container: 29, slot: 1, stackId: this.autoSlot.stackId },
+                  { container: Number(process.env.NC_DST_CONTAINER ?? 59), slot: 0, stackId: 0 });
+      req.withCause(-1);
+      this.link.send(req.build());
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: 'auto take slot0 stack ' + this.autoSlot.stackId };
+    }
+    if (process.env.NC_STACK_RAW) {
+      // 把捕获到的客户端 147 包原样发出去（验证服务端是否接受这个真实的字节序列）
+      const raw = Uint8Array.from(Buffer.from(process.env.NC_STACK_RAW, 'hex'));
+      this.link.send(raw);
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: 'sent raw ItemStackRequest (' + raw.length + ' bytes)' };
+    }
     if (process.env.NC_STACK_EMPTY === '1') {
       this.link.send(StackRequest.empty());
       await this.link.flush();
@@ -526,10 +868,8 @@ export class NeteaseTransport implements Transport {
     // 实测：在租赁服上发 0x81 会让会话在 5 秒内被断开（包 id/形态与该服不一致），默认关闭。
     if (process.env.NC_CACHE_STATUS === '1') {
       // 包 id 129 是 varint，两个字节 `81 01`；写成 `81 00` 会被解析成 id=1(Login)+垃圾，直接掉线。
-      link.send(new Uint8Array([0x81, 0x01, 0x00]));   // enabled=false：没有客户端缓存
+      link.send(new Uint8Array([0x81, 0x01, process.env.NC_CACHE_STATUS_ENABLED === '1' ? 0x01 : 0x00]));
     }
-    // RequestChunkRadius(32,16) —— 参数和位置都照 nc 的抓包：在 PlayerUiInit 之后、同一批里。
-    link.send(new Uint8Array([0x45, 0x20, 0x10]));
     await link.flush();
     // 这里**不能**启动 PlayerAuthInput：join 序列刚发完、服务端还没 ready，此时发完整
     // auth input 会被判违规（Disconnect(180)）。等下面 ready 之后再启动。
@@ -544,6 +884,35 @@ export class NeteaseTransport implements Transport {
     // 进服后立刻声明手持状态，避免服务端用默认值渲染"手里拿着东西"。
     if (this.runtimeEntityId && this.link) {
       this.link.send(buildMobEquipment(this.runtimeEntityId, 0));
+      // Interact(mouse_over_entity, target 0, has_position=false) —— 抓包客户端进服发过一个
+      {
+        const iw = new Writer();
+        iw.u8(0x21); iw.u8(4); iw.varint64(0n); iw.bool(false);
+        this.link.send(iw.end());
+      }
+      // 一轮 SubChunkRequest：请求玩家所在子区块（抓包客户端进服后也在发）
+      if (process.env.NC_JOIN_SUBCHUNK !== '0') {
+        const cx = Math.floor(this.selfPos[0] / 16) & 0xff;
+        const cy = Math.floor(this.selfPos[1] / 16) & 0xff;
+        const cz = Math.floor(this.selfPos[2] / 16) & 0xff;
+        const sw = new Writer();
+        sw.varint(175); sw.zigzag(0);
+        sw.zigzag(0); sw.zigzag(0); sw.zigzag(0);
+        sw.u32le(1);
+        sw.u8(cx); sw.u8(cy); sw.u8(cz);
+        this.link.send(sw.end());
+      }
+      // 网易自定义 id 312/321（标准表里没有；抓包里各出现 2 次）——先照抓包原样发一遍看反应
+      if (process.env.NC_JOIN_NETEASE_EXTRA !== '0') {
+        this.link.send(new Uint8Array([0xb8, 0x02, 0x02, 0x00]));      // 312: 02 00
+        this.link.send(new Uint8Array([0xc1, 0x02, 0x00, 0x01, 0x00])); // 321: 00 01 00
+        this.link.send(new Uint8Array([0xb8, 0x02, 0x04, 0x00]));      // 312: 04 00
+      }
+      // 236 的 UID 来自本次登录。无有效 UID 时跳过，不使用采集样本的账号。
+      if (process.env.NC_JOIN_236 !== '0') {
+        const info = clientInfo236(this.o.uid ?? uidFromChain(this.identity!));
+        if (info) this.link.send(info);
+      }
       await this.link.flush();
     }
   }
@@ -607,11 +976,14 @@ export class NeteaseTransport implements Transport {
       if (!this.link) return;
       this.authTick += 1n;
       try {
+        let bits = DEFAULT_INPUT_DATA;
+        if (this.pendingHandledTeleport) { bits |= 1n << 37n; this.pendingHandledTeleport = false; }
         this.link.send(buildPlayerAuthInput({
           pitch: this.selfPitch,
           yaw: this.selfYaw,
           position: this.selfPos,
           tick: this.authTick,
+          inputData: bits,
           // 抓包实测：客户端 input_data 是 LEB128 变长位图（80 80 80 80 80 80 80 02 = bit50），
           // 不是"个数+id 列表"。用列表编码会让服务端把后面的字段全部读错位。
           bitsetStyle: process.env.NC_AUTH_BITSET_STYLE === 'list' ? 'list' as const : 'varint' as const,
@@ -629,6 +1001,10 @@ export class NeteaseTransport implements Transport {
   /** 命令 uuid → 回执回调；服务端的 PyRpc 回包里带 {uuid, executeResult}。 */
   private readonly pendingCommands = new Map<string, (ok: boolean, detail?: string) => void>();
   private runtimeEntityId: string | null = null;
+  /** 最近一次铁砧改名第 3 条响应的 containers（含新 item_stack_id）。 */
+  private lastAnvilContainers: StackResponseItem[] = [];
+  /** 收到 MovePlayer(19) 后，下一帧 PlayerAuthInput 要置 handled_teleport 位（bit37）。 */
+  private pendingHandledTeleport = false;
   /** MCP 挑战是否已应答。 */
   private mcpPassed = false;
   /** StartGame 之后的同一批包（含权限表），进 join 时先喂给 onPackets。 */
@@ -641,6 +1017,541 @@ export class NeteaseTransport implements Transport {
   private authTick = 0n;
   /** `NC_SIGN_ECHO` 判别实验用：最近一次收到的编辑态 56 原文。 */
   private lastEditorPacket: Uint8Array | null = null;
+  /** NC_STACK_AUTO 用：从 window 0 的 InventoryContent 里取的第一个非空槽位（stack_id）。 */
+  private autoSlot: { slot: number; stackId: number } | null = null;
+  /** window 0 的槽位快照（slot → 非空物品的 stack_id / count）。 */
+  private invSlots: Array<{ slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array }> = [];
+  /** 最近一次 ContainerOpen（0x2e）的窗口信息。 */
+  private containerOpen: { win: number; type: number } | null = null;
+  /** 已打开容器窗口的内容槽位（来自 InventoryContent 的非 0 窗口）。 */
+  private containerSlots: Array<{ slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array }> = [];
+
+  /**
+   * 点击一个方块并等待 ContainerOpen。
+   *
+   * `held` 用于背包快照已经过期（例如铁砧界面打开时服务端清过 window0、关闭后又不补发）的情况：
+   * 手持物品的 id/元数据不变，只有服务端分配的 stackId 变了，而 ClickBlock 不需要 stackId。
+   */
+  private async openAt(p: [number, number, number], held?: { slot: number; count: number; netId: number; blockRt: number; extra: Uint8Array }, opts?: { keepHeld?: boolean; allowRidZero?: boolean; ridOverride?: number }): Promise<{ win: number; type: number } | null> {
+    if (!this.link) return null;
+    const t0 = Date.now();
+    let src = held ?? this.invSlots[0];
+    if (!src) { if (process.env.NC_DEBUG) process.stderr.write('[openAt] no inv src\n'); return null; }
+    const [ax, ay, az] = p;
+    const rid = opts?.ridOverride ?? this.blockRids.get(p.join(',')) ?? (await this.waitBlockRid(p, opts?.allowRidZero ? 600 : 2000)) ?? 0;
+    if (!rid && !opts?.allowRidZero) { if (process.env.NC_DEBUG) process.stderr.write('[openAt] no rid for ' + p.join(',') + '\n'); return null; }
+    const eye: [number, number, number] = [this.selfPos[0], this.selfPos[1], this.selfPos[2]];
+    let face = 1;
+    if (eye[0] < ax) face = 4; else if (eye[0] > ax + 1) face = 5;
+    else if (eye[2] < az) face = 2; else if (eye[2] > az + 1) face = 3;
+    else if (eye[1] > ay + 1) face = 1; else if (eye[1] < ay) face = 0;
+    const off: [number, number, number] = face === 4 ? [0, 0.5, 0.5] : face === 5 ? [1, 0.5, 0.5]
+      : face === 2 ? [0.5, 0.5, 0] : face === 3 ? [0.5, 0.5, 1]
+      : face === 1 ? [0.5, 1, 0.5] : [0.5, 0, 0.5];
+    const fp = [ax + off[0], ay + off[1], az + off[2]] as [number, number, number];
+    const adx = fp[0] - eye[0]; const ady = fp[1] - eye[1]; const adz = fp[2] - eye[2];
+    if (process.env.NC_DEBUG) process.stderr.write(`[openAt] pos=${p.join(',')} rid=${rid} eye=${eye.join(',')} face=${face}\n`);
+    this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
+    this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
+    await new Promise((r) => setTimeout(r, 150));
+    const ridBig = BigInt(this.runtimeEntityId ?? '0');
+    const sendAction = async (action: number, pos: number[], result: number[], fc: number) => {
+      const aw = new Writer();
+      aw.varint(0x24); aw.varint64(ridBig); aw.zigzag(action);
+      aw.zigzag(pos[0]); aw.varint(pos[1]); aw.zigzag(pos[2]);
+      aw.zigzag(result[0]); aw.varint(result[1]); aw.zigzag(result[2]);
+      aw.zigzag(fc);
+      this.link!.send(aw.end()); await this.link!.flush();
+    };
+    const sendEquipment = async (stack: typeof src) => {
+      const slot = stack.slot < 9 ? stack.slot : 0;
+      if (process.env.NC_DEBUG) process.stderr.write(`[openAt] equipment +${Date.now() - t0}ms slot=${slot} net=${stack.netId} extra=${stack.extra.length}\n`);
+      const mw = new Writer();
+      mw.varint(0x1f); mw.varint64(ridBig);
+      if (stack.netId === 0) {
+        mw.zigzag(0);             // 空手：ItemInstance 只有 NetworkID=0
+      } else {
+        mw.zigzag(stack.netId); mw.u16le(stack.count); mw.varint(0); mw.u8(0); mw.zigzag(stack.blockRt);
+        mw.varint(stack.extra.length); mw.bytes(stack.extra);
+      }
+      mw.u8(slot); mw.u8(slot); mw.u8(0);
+      this.link!.send(mw.end()); await this.link!.flush();
+      await new Promise((r) => setTimeout(r, 60));
+    };
+    // 背包快照可能在关界面/传送之后才补发。先用旧快照选一下槽，服务端会回新的 window0；
+    // 等到新快照后再选一次，点击里带的才是改名物品的当前 NBT。
+    const refreshHeld = () => {
+      const live = this.invSlots.find((x) => x.slot === src.slot) ?? this.invSlots[0];
+      if (live) src = live;
+    };
+    if (!opts?.keepHeld) {
+      refreshHeld();
+      if (!this.invSlots.length) {
+        await sendEquipment(src);
+        const deadline = Date.now() + Number(process.env.NC_INV_WAIT_MS ?? 800);
+        while (Date.now() < deadline && !this.invSlots.length) await new Promise((r) => setTimeout(r, 25));
+        refreshHeld();
+      }
+    }
+    await sendEquipment(src);
+    const hotbar = src.slot < 9 ? src.slot : 0;
+    if (process.env.NC_DEBUG) process.stderr.write(`[openAt] click +${Date.now() - t0}ms held slot=${src.slot} net=${src.netId} extra=${src.extra.length} inv=${this.invSlots.length}\n`);
+    await sendAction(28, [ax, ay, az], [ax, ay, az], face);
+    await new Promise((r) => setTimeout(r, 30));
+    {
+      const aw = new Writer();
+      aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
+      const ss = new TextEncoder().encode('interact');
+      aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
+      this.link.send(aw.end()); await this.link.flush();
+    }
+    await new Promise((r) => setTimeout(r, 30));
+    this.containerOpen = null;
+    this.link.send(buildClickBlock([ax, ay, az], rid, eye, face, src.netId, off, hotbar, src.count, src.blockRt, src.extra));
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 30));
+    await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
+    for (let t = 0; t < 2500; t += 50) {
+      if (this.containerOpen) return this.containerOpen;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return null;
+  }
+
+  /** 控制台整合：容器→背包→铁砧改名→放回容器→clone 到目标→清理。 */
+  async consoleImportDemo(name: string, target: [number, number, number], itemId = 'minecraft:diamond'): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await new Promise((r) => setTimeout(r, 100));
+    // 留下进服时的完整背包快照。后面铁砧/局部刷新只带部分槽位，不能拿它判断哪些槽是空的。
+    const initialInv = this.invSlots.slice();
+    const layout = makeConsoleLayout(target, target);
+    const [cx, cy, cz] = layout.container;
+    await this.sendBatch(buildConsoleCommands(layout), { lingerMs: 150 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 300));
+    // 强制一次方块变更以触发 UpdateBlock（同方块 setblock 会被拒、没有更新）
+    this.blockRids.delete([cx, cy, cz].join(','));
+    await this.sendBatch([`setblock ${cx} ${cy} ${cz} air`], { lingerMs: 100 }).catch(() => undefined);
+    await this.sendBatch([`setblock ${cx} ${cy} ${cz} chest`], { lingerMs: 100 }).catch(() => undefined);
+    // 铁砧同样强制一次变更拿 rid
+    const [ax2, ay2, az2] = layout.anvil;
+    this.blockRids.delete([ax2, ay2, az2].join(','));
+    await this.sendBatch([`setblock ${ax2} ${ay2} ${az2} air`], { lingerMs: 100 }).catch(() => undefined);
+    await this.sendBatch([`setblock ${ax2} ${ay2} ${az2} anvil`], { lingerMs: 100 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 300));
+    // 传到工作台中央（站在平台地板上）：远端区块不会加载，铁砧/箱子也点不到。
+    const landed = await this.moveTo([layout.anvil[0] + 2, cy, layout.anvil[2]]);
+    if (!landed) return { ok: false, detail: 'console: 没能传送到工作台' };
+    await this.sendBatch([`replaceitem block ${cx} ${cy} ${cz} slot.container 0 ${itemId} 1 0`], { lingerMs: 120 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 250));
+    // 固定用热键栏最后一个槽（清空后放物品）——点击事务需要手持物品与选中槽一致
+    const hs = 8;
+    await this.sendBatch([`replaceitem entity @s slot.hotbar ${hs} air 1 0`], { lingerMs: 100 }).catch(() => undefined);
+    await this.sendBatch([`replaceitem entity @s slot.hotbar ${hs} ${itemId} 1 0`], { lingerMs: 120 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 500));
+    for (let t = 0; t < 2000; t += 100) {
+      if (this.invSlots.some((x) => x.slot === hs)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (process.env.NC_DEBUG) process.stderr.write('[console] before rename hs=' + hs + ' slots=' + JSON.stringify(this.invSlots.map((x) => ({ s: x.slot, net: x.netId, n: x.count, sid: x.stackId }))) + '\n');
+    const heldBeforeRename = this.invSlots.find((x) => x.slot === hs) ?? this.invSlots[0];
+    if (!heldBeforeRename) return { ok: false, detail: 'console: replaceitem 后没看到热键栏物品' };
+    // 改名会改掉 hs 槽物品的 NBT，旧快照不能再拿去发点击。准备另一个没被改过的热键栏槽：
+    // 优先用初始快照里真实存在的物品，没有再找一个初始空槽切空手。
+    const fallbackHeld = initialInv.find((x) => x.slot < 9 && x.slot !== hs && x.netId !== 0)
+      ?? (() => {
+        const empty = Array.from({ length: 9 }, (_, s) => s).find((s) => s !== hs && !initialInv.some((x) => x.slot === s));
+        return empty === undefined ? undefined : { slot: empty, count: 0, netId: 0, blockRt: 0, extra: new Uint8Array() };
+      })();
+    const ren = await this.anvilRename(name, { slot: hs, pos: layout.anvil });
+    if (!ren.ok) return { ok: false, detail: 'console: ' + ren.detail };
+    // 关闭铁砧界面：界面开着时服务端会把 window0 内容置空
+    {
+      const cw = new Writer();
+      cw.u8(0x2f); cw.u8((this.containerOpen as { win: number } | null)?.win ?? 2); cw.u8(0xf7); cw.bool(false);
+      this.link.send(cw.end()); await this.link.flush();
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    // 关界面后服务端可能补一份 window0 背包快照（含新 NBT 与新 stackId）；等一小会儿。
+    // 不要用 replaceitem 去“触发”：实测空槽命令会让服务端回一份空的 window0，把快照清掉。
+    for (let t = 0; t < 300 && !this.invSlots.some((x) => x.slot === hs); t += 50) await new Promise((r) => setTimeout(r, 50));
+    if (process.env.NC_DEBUG) process.stderr.write('[console] after rename+close slots=' + JSON.stringify(this.invSlots.map((x) => ({ s: x.slot, net: x.netId, n: x.count, sid: x.stackId, x: x.extra.length }))) + '\n');
+    const di = this.invSlots.find((x) => x.slot === hs) ?? this.invSlots[0];
+    // 服务端可能不再补发 window0，但第 3 条 148 一定带回改名物品的新 stackId / 槽位。
+    const fromResp = pickRenamedInventoryStack(this.lastAnvilContainers, hs, name);
+    if (!di && !fromResp) return { ok: false, detail: 'console: 背包里没找到改完名的物品' };
+    const itemInfo = fromResp
+      ? { slot: fromResp.slot, count: fromResp.count, stackId: fromResp.stackId }
+      : { slot: di!.slot, count: di!.count, stackId: di!.stackId };
+    if (process.env.NC_DEBUG) process.stderr.write('[console] rename result=' + JSON.stringify(itemInfo) + ' resp=' + JSON.stringify(this.lastAnvilContainers) + '\n');
+    // 改名物品的 NBT 已变；旧快照拿去点击会被服务端当成不一致（实测只回一份 window0，不开箱）。
+    // 只有拿到与 148 同 stackId 的新快照才用它开箱，否则改拿一个没改过的热键栏物品点箱子。
+    let opened2;
+    if (di && fromResp && di.stackId === fromResp.stackId) {
+      opened2 = await this.openAt(layout.container, di);
+    } else if (fallbackHeld) {
+      if (process.env.NC_DEBUG) process.stderr.write('[console] 用未改动的热键栏槽 ' + fallbackHeld.slot + ' 开箱\n');
+      opened2 = await this.openAt(layout.container, fallbackHeld, { keepHeld: true });
+    } else {
+      opened2 = await this.openAt(layout.container, di ?? heldBeforeRename);
+    }
+    if (!opened2) return { ok: false, detail: 'console: 没打开容器' };
+    await new Promise((r) => setTimeout(r, 400));
+    const p1 = new StackRequest(3).take(itemInfo.count, { container: 29, slot: itemInfo.slot, stackId: itemInfo.stackId }, { container: 60, slot: 0, stackId: 0 }).withCause(-1);
+    this.link.send(p1.build()); await this.link.flush();
+    const p1r = await this.awaitStackResponse(2500);
+    if (!p1r || p1r.status !== 0) return { ok: false, detail: 'console: put-take status=' + (p1r ? p1r.status : 'timeout') };
+    // 箱子 slot 0 开头用 replaceitem 放了一颗普通钻石做对照；丢进非空槽会回 status=50。
+    const p2 = new StackRequest(4).place(itemInfo.count, { container: 60, slot: 0, stackId: itemInfo.stackId }, { container: 7, slot: 1, stackId: 0 }).withCause(-1);
+    this.link.send(p2.build()); await this.link.flush();
+    const p2r = await this.awaitStackResponse(2500);
+    if (!p2r || p2r.status !== 0) return { ok: false, detail: 'console: put-place status=' + (p2r ? p2r.status : 'timeout') };
+    await this.sendBatch([cloneCommand(layout.container, target)], { lingerMs: 150 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 400));
+    await this.sendBatch(cleanupConsoleCommands(layout), { lingerMs: 150 }).catch(() => undefined);
+    return { ok: true, detail: `consoleImport ok name=${name} target=${target.join(',')} hotbar=${hs}` };
+  }
+
+  /**
+   * 回读一个箱子，可选按 NBT 名匹配。
+   *
+   * 专项验证用：在箱子旁临时垫一格石头、把机器人传过去、用背包里一件未改动的物品开箱，
+   * 读完关窗并清掉垫块。目标箱子本身的方块不动。`expectName` 会按 UTF-8 在槽位 extra
+   * （物品 NBT 缓冲区）里查找，找不到就判失败。
+   */
+  async readChestAt(pos: [number, number, number], expectName?: string): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await new Promise((r) => setTimeout(r, 100));
+    const held = this.invSlots.find((x) => x.slot < 9 && x.netId !== 0) ?? this.invSlots[0];
+    if (!held) return { ok: false, detail: 'readChest: 背包里没有可用来开箱的物品' };
+    const [x, y, z] = pos;
+    const standX = x + 1;
+    const standZ = z;
+    let opened = false;
+    let tempChest: [number, number, number] | null = null;
+    try {
+      // 先传到箱子斜上方把区块带起来，再垫支撑块站上去。
+      await this.moveTo([standX, y + 1, standZ]);
+      await this.sendBatch([`setblock ${standX} ${y - 1} ${standZ} stone`], { lingerMs: 150 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 300));
+      const arrived = await this.moveTo([standX, y, standZ]);
+      if (!arrived) return { ok: false, detail: 'readChest: 没传送到箱子旁' };
+      // 目标箱是持久化方块，重连后服务端不会给它补 UpdateBlock，runtime id 拿不到。
+      // 在旁边放一个同状态的临时箱子拿 chest 的 runtime id，再用这个 id 点目标箱。
+      let rid = this.blockRids.get(pos.join(','));
+      if (!rid) {
+        tempChest = [x + 2, y, z];
+        const key = tempChest.join(',');
+        this.blockRids.delete(key);
+        await this.sendBatch([`setblock ${tempChest.join(' ')} chest`], { lingerMs: 150 }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 300));
+        rid = (await this.waitBlockRid(tempChest, 2000)) ?? undefined;
+        if (rid && process.env.NC_DEBUG) process.stderr.write('[readChest] 临时箱子 rid=' + rid + '\n');
+      }
+      this.containerSlots = [];
+      const win = await this.openAt(pos, held, { keepHeld: true, allowRidZero: !rid, ridOverride: rid });
+      if (!win) return { ok: false, detail: 'readChest: 没打开箱子' };
+      opened = true;
+      for (let t = 0; t < 2000 && !this.containerSlots.length; t += 50) await new Promise((r) => setTimeout(r, 50));
+      const slots = this.containerSlots.map((s) => ({
+        slot: s.slot,
+        count: s.count,
+        stackId: s.stackId,
+        netId: s.netId,
+        extraLength: s.extra.length,
+        extra: s.extra,
+      }));
+      const summary = slots.map((s) => `${s.slot}:net=${s.netId},n=${s.count},sid=${s.stackId},x=${s.extraLength}`).join(' ');
+      if (expectName) {
+        const needle = Buffer.from(expectName, 'utf8');
+        const match = slots.find((s) => Buffer.from(s.extra).includes(needle));
+        if (!match) return { ok: false, detail: `readChest: 没找到 NBT 名 ${expectName}; slots=[${summary}]` };
+        return { ok: true, detail: `readChest ok slot=${match.slot} count=${match.count} stack=${match.stackId} name=${expectName} extra=${match.extraLength}; slots=[${summary}]` };
+      }
+      return { ok: slots.length > 0, detail: `readChest slots=[${summary}]` };
+    } finally {
+      if (opened && this.link) {
+        const cw = new Writer();
+        cw.u8(0x2f); cw.u8((this.containerOpen as { win: number } | null)?.win ?? 3); cw.u8(0xf7); cw.bool(false);
+        this.link.send(cw.end()); await this.link.flush();
+      }
+      await this.sendBatch([`setblock ${standX} ${y - 1} ${standZ} air`], { lingerMs: 100 }).catch(() => undefined);
+      if (tempChest) await this.sendBatch([`setblock ${tempChest.join(' ')} air`], { lingerMs: 100 }).catch(() => undefined);
+    }
+  }
+
+  /** 实验：放箱子→点击→等 ContainerOpen(type=0)→take→cursor→place→container slot 0。 */
+  async chestTest(): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_POS) {
+      const q = process.env.NC_POS.split(',').map(Number);
+      if (q.length === 3 && q.every(Number.isFinite)) this.selfPos = [q[0], q[1], q[2]];
+    }
+    for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await new Promise((r) => setTimeout(r, 100));
+    const src = this.invSlots[0];
+    if (!src) return { ok: false, detail: 'chestTest: 没有物品' };
+    const cnt = src.count;
+    let ax = Math.floor(this.selfPos[0]) + 2;
+    let ay = Math.floor(this.selfPos[1]);
+    let az = Math.floor(this.selfPos[2]);
+    if (process.env.NC_CHEST_POS) {
+      const cq = process.env.NC_CHEST_POS.split(',').map(Number);
+      if (cq.length === 3) [ax, ay, az] = [cq[0], cq[1], cq[2]];
+    }
+    let rid = 0;
+    if (process.env.NC_CHEST_NOSET === '1') {
+      rid = this.blockRids.get([ax, ay, az].join(',')) ?? (await this.waitBlockRid([ax, ay, az], 1500)) ?? 0;
+      if (!rid) {
+        // 没收到过该位置的 UpdateBlock：先 setblock 成别的再设回来以触发更新
+        this.blockRids.delete([ax, ay, az].join(','));
+        await this.sendBatch([`setblock ${ax} ${ay} ${az} air`], { lingerMs: 120 }).catch(() => undefined);
+        await this.sendBatch([`setblock ${ax} ${ay} ${az} chest`], { lingerMs: 120 }).catch(() => undefined);
+        rid = (await this.waitBlockRid([ax, ay, az], 2500)) ?? 0;
+      }
+    } else {
+      this.blockRids.delete([ax, ay, az].join(','));
+      await this.sendBatch([`setblock ${ax} ${ay - 1} ${az} stone`], { lingerMs: 120 }).catch(() => undefined);
+      await this.sendBatch([`setblock ${ax} ${ay} ${az} air`], { lingerMs: 120 }).catch(() => undefined);
+      await this.sendBatch([`setblock ${ax} ${ay} ${az} chest`], { lingerMs: 120 }).catch(() => undefined);
+      rid = (await this.waitBlockRid([ax, ay, az], 3000)) ?? 0;
+    }
+    if (!rid) return { ok: false, detail: 'chestTest: 拿不到 rid' };
+    if (process.env.NC_DEBUG) process.stderr.write('[chestTest] pos=' + [ax, ay, az].join(',') + ' rid=' + rid + ' selfPos=' + this.selfPos.join(',') + '\n');
+    if (process.env.NC_CHEST_FILL) {
+      const [name, countS, dataS] = process.env.NC_CHEST_FILL.split(',');
+      await this.sendBatch([`replaceitem block ${ax} ${ay} ${az} slot.container 0 ${name} ${countS} ${dataS ?? 0}`], { lingerMs: 100 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const eye: [number, number, number] = [this.selfPos[0], this.selfPos[1], this.selfPos[2]];
+    let blockFace = 1;
+    if (eye[0] < ax) blockFace = 4; else if (eye[0] > ax + 1) blockFace = 5;
+    else if (eye[2] < az) blockFace = 2; else if (eye[2] > az + 1) blockFace = 3;
+    else if (eye[1] > ay + 1) blockFace = 1; else if (eye[1] < ay) blockFace = 0;
+    const faceOff: [number, number, number] = blockFace === 4 ? [0, 0.5, 0.5] : blockFace === 5 ? [1, 0.5, 0.5]
+      : blockFace === 2 ? [0.5, 0.5, 0] : blockFace === 3 ? [0.5, 0.5, 1]
+      : blockFace === 1 ? [0.5, 1, 0.5] : [0.5, 0, 0.5];
+    const fp: [number, number, number] = [ax + faceOff[0], ay + faceOff[1], az + faceOff[2]];
+    const adx = fp[0] - eye[0]; const ady = fp[1] - eye[1]; const adz = fp[2] - eye[2];
+    this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
+    this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
+    await new Promise((r) => setTimeout(r, 150));
+    const ridBig = BigInt(this.runtimeEntityId ?? '0');
+    const sendAction = async (action: number, pos: number[], result: number[], face: number) => {
+      const aw = new Writer();
+      aw.varint(0x24); aw.varint64(ridBig); aw.zigzag(action);
+      aw.zigzag(pos[0]); aw.varint(pos[1]); aw.zigzag(pos[2]);
+      aw.zigzag(result[0]); aw.varint(result[1]); aw.zigzag(result[2]);
+      aw.zigzag(face);
+      this.link!.send(aw.end()); await this.link!.flush();
+    };
+    const hotbar = src.slot < 9 ? src.slot : 0;
+    {
+      const mw = new Writer();
+      mw.varint(0x1f); mw.varint64(ridBig);
+      mw.zigzag(src.netId); mw.u16le(src.count); mw.varint(0); mw.u8(0); mw.zigzag(src.blockRt);
+      mw.varint(src.extra.length); mw.bytes(src.extra);
+      mw.u8(hotbar); mw.u8(hotbar); mw.u8(0);
+      this.link.send(mw.end()); await this.link.flush();
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    await sendAction(28, [ax, ay, az], [ax, ay, az], blockFace);
+    await new Promise((r) => setTimeout(r, 40));
+    {
+      const aw = new Writer();
+      aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
+      const ss = new TextEncoder().encode('interact');
+      aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
+      this.link.send(aw.end()); await this.link.flush();
+    }
+    await new Promise((r) => setTimeout(r, 40));
+    this.containerOpen = null;
+    this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace, src.netId, faceOff, hotbar, cnt, src.blockRt, src.extra));
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 40));
+    await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
+    let opened: { win: number; type: number } | null = null;
+    for (let t = 0; t < 2500; t += 50) {
+      if (this.containerOpen) { opened = this.containerOpen; break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!opened) return { ok: false, detail: 'chestTest: 没收到 ContainerOpen' };
+
+    if (process.env.NC_CHEST_TAKE === '1') {
+      for (let t = 0; t < 2000 && !this.containerSlots.length; t += 50) await new Promise((r) => setTimeout(r, 50));
+      const cs = this.containerSlots.find((x) => x.slot === 0) ?? this.containerSlots[0];
+      if (!cs) return { ok: false, detail: 'chestTake: 容器槽为空 (containerSlots=' + this.containerSlots.length + ')' };
+      const t1 = new StackRequest(1).take(cs.count, { container: 7, slot: cs.slot, stackId: cs.stackId }, { container: 60, slot: 0, stackId: 0 }).withCause(-1);
+      this.link.send(t1.build()); await this.link.flush();
+      const ts1 = await this.awaitStackResponse(2500);
+      if (!ts1 || ts1.status !== 0) return { ok: false, detail: 'chestTake: take status=' + (ts1 ? ts1.status : 'timeout') };
+      const t2 = new StackRequest(2).place(cs.count, { container: 60, slot: 0, stackId: cs.stackId }, { container: 12, slot: 0, stackId: 0 }).withCause(-1);
+      this.link.send(t2.build()); await this.link.flush();
+      const ts2 = await this.awaitStackResponse(2500);
+      return { ok: !!(ts2 && ts2.status === 0), detail: 'chestTake: slot=' + cs.slot + ' stack=' + cs.stackId + ' count=' + cs.count + ' take=' + ts1.status + ' place=' + (ts2 ? ts2.status : 'timeout') };
+    }
+
+    const r1 = new StackRequest(1).take(cnt, { container: 29, slot: src.slot, stackId: src.stackId }, { container: 60, slot: 0, stackId: 0 }).withCause(-1);
+    this.link.send(r1.build()); await this.link.flush();
+    const s1 = await this.awaitStackResponse(2500);
+    if (!s1 || s1.status !== 0) return { ok: false, detail: 'chestTest: req1 status=' + (s1 ? s1.status : 'timeout') + ' containerOpen=' + JSON.stringify(opened) };
+
+    const r2 = new StackRequest(2).place(cnt, { container: 60, slot: 0, stackId: src.stackId }, { container: 7, slot: 0, stackId: 0 }).withCause(-1);
+    this.link.send(r2.build()); await this.link.flush();
+    const s2 = await this.awaitStackResponse(2500);
+    return { ok: !!(s2 && s2.status === 0), detail: 'chestTest: open=' + JSON.stringify(opened) + ' req1=' + s1.status + ' req2=' + (s2 ? s2.status : 'timeout') };
+  }
+
+  /** 等待 ItemStackResponse(148) 的队列。 */
+  private readonly stackWaiters: Array<(r: { status: number; rid: number; containers?: Array<{ container: number; slot: number; count: number; stackId: number; customName: string }> }) => void> = [];
+
+  /** 等一条 148 响应（超时返回 null）。 */
+  private awaitStackResponse(timeoutMs = 3000): Promise<{ status: number; rid: number; containers?: Array<{ container: number; slot: number; count: number; stackId: number; customName: string }> } | null> {
+    return new Promise((resolve) => {
+      let done = false;
+      const fn = (r: { status: number; rid: number; containers?: Array<{ container: number; slot: number; count: number; stackId: number; customName: string }> }) => { if (!done) { done = true; resolve(r); } };
+      this.stackWaiters.push(fn);
+      setTimeout(() => { if (!done) { done = true; resolve(null); } }, timeoutMs);
+    });
+  }
+
+  /**
+   * 铁砧改名（封装自实测通过的流程）：
+   * 放铁砧 → 点击打开（ContainerOpen type=5）→ take→cursor → place→anvil_input →
+   * optional+consume+place（custom_names=[name], cause=3 anvil_text）→ 结果放回原槽。
+   */
+  async anvilRename(name: string, opts?: { slot?: number; pos?: [number, number, number] }): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_POS) {
+      const q = process.env.NC_POS.split(',').map(Number);
+      if (q.length === 3 && q.every(Number.isFinite)) this.selfPos = [q[0], q[1], q[2]];
+    }
+    if (process.env.NC_YAW !== undefined) this.selfYaw = Number(process.env.NC_YAW);
+    if (process.env.NC_PITCH !== undefined) this.selfPitch = Number(process.env.NC_PITCH);
+    const src = opts?.slot !== undefined ? this.invSlots.find((x) => x.slot === opts.slot) : this.invSlots[0];
+    if (!src) return { ok: false, detail: 'anvilRename: 没有可用的物品槽' };
+    if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] src=' + JSON.stringify(src) + ' selfPos=' + this.selfPos.join(',') + '\n');
+    const cnt = src.count;
+
+    let ax: number; let ay: number; let az: number;
+    let rid = 0;
+    if (opts?.pos) {
+      [ax, ay, az] = opts.pos;
+      rid = Number(process.env.NC_ANVIL_RID ?? 0)
+        || (this.blockRids.get([ax, ay, az].join(',')) ?? (await this.waitBlockRid([ax, ay, az], 2000)) ?? 0);
+    } else {
+      ax = Math.floor(this.selfPos[0]) + 2;
+      ay = Math.floor(this.selfPos[1]);
+      az = Math.floor(this.selfPos[2]);
+      this.blockRids.delete([ax, ay, az].join(','));
+      await this.sendBatch([`setblock ${ax} ${ay - 1} ${az} stone`], { lingerMs: 120 }).catch(() => undefined);
+      // 先清空再放，保证一定有 UpdateBlock 回来（同方块 setblock 会被拒、无更新）
+      await this.sendBatch([`setblock ${ax} ${ay} ${az} air`], { lingerMs: 120 }).catch(() => undefined);
+      await this.sendBatch([`setblock ${ax} ${ay} ${az} anvil`], { lingerMs: 120 }).catch(() => undefined);
+      rid = (await this.waitBlockRid([ax, ay, az], 3000)) ?? 0;
+    }
+    if (!rid) return { ok: false, detail: 'anvilRename: 拿不到铁砧 runtime id' };
+
+    // 看向/选面（照 acacia-bot）
+    const eye: [number, number, number] = [this.selfPos[0], this.selfPos[1], this.selfPos[2]];
+    let blockFace = 1;
+    if (eye[0] < ax) blockFace = 4; else if (eye[0] > ax + 1) blockFace = 5;
+    else if (eye[2] < az) blockFace = 2; else if (eye[2] > az + 1) blockFace = 3;
+    else if (eye[1] > ay + 1) blockFace = 1; else if (eye[1] < ay) blockFace = 0;
+    const faceOff: [number, number, number] = blockFace === 4 ? [0, 0.5, 0.5] : blockFace === 5 ? [1, 0.5, 0.5]
+      : blockFace === 2 ? [0.5, 0.5, 0] : blockFace === 3 ? [0.5, 0.5, 1]
+      : blockFace === 1 ? [0.5, 1, 0.5] : [0.5, 0, 0.5];
+    const fp: [number, number, number] = [ax + faceOff[0], ay + faceOff[1], az + faceOff[2]];
+    const adx = fp[0] - eye[0]; const ady = fp[1] - eye[1]; const adz = fp[2] - eye[2];
+    this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
+    this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
+    await new Promise((r) => setTimeout(r, 150));
+    const ridBig = BigInt(this.runtimeEntityId ?? '0');
+    const sendAction = async (action: number, pos: number[], result: number[], face: number) => {
+      const aw = new Writer();
+      aw.varint(0x24); aw.varint64(ridBig); aw.zigzag(action);
+      aw.zigzag(pos[0]); aw.varint(pos[1]); aw.zigzag(pos[2]);
+      aw.zigzag(result[0]); aw.varint(result[1]); aw.zigzag(result[2]);
+      aw.zigzag(face);
+      this.link!.send(aw.end()); await this.link!.flush();
+    };
+    const faceOffDelta: [number, number, number] = blockFace === 4 ? [-1, 0, 0] : blockFace === 5 ? [1, 0, 0]
+      : blockFace === 2 ? [0, 0, -1] : blockFace === 3 ? [0, 0, 1] : blockFace === 1 ? [0, 1, 0] : [0, -1, 0];
+    const resPos: [number, number, number] = src.blockRt !== 0
+      ? [ax + faceOffDelta[0], ay + faceOffDelta[1], az + faceOffDelta[2]] : [ax, ay, az];
+    const hotbar = src.slot < 9 ? src.slot : 0;
+    {
+      const mw = new Writer();
+      mw.varint(0x1f); mw.varint64(ridBig);
+      mw.zigzag(src.netId); mw.u16le(src.count); mw.varint(0); mw.u8(0); mw.zigzag(src.blockRt);
+      mw.varint(src.extra.length); mw.bytes(src.extra);
+      mw.u8(hotbar); mw.u8(hotbar); mw.u8(0);
+      this.link.send(mw.end()); await this.link.flush();
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    await sendAction(28, [ax, ay, az], resPos, blockFace);
+    await new Promise((r) => setTimeout(r, 40));
+    {
+      const aw = new Writer();
+      aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
+      const ss = new TextEncoder().encode('interact');
+      aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
+      this.link.send(aw.end()); await this.link.flush();
+    }
+    await new Promise((r) => setTimeout(r, 40));
+    this.containerOpen = null;
+    this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace, src.netId, faceOff, hotbar, cnt, src.blockRt, src.extra));
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 40));
+    await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
+
+    let opened = false;
+    for (let t = 0; t < 2500; t += 50) {
+      if (this.containerOpen && (this.containerOpen as { type: number }).type === 5) { opened = true; break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] after click containerOpen=' + JSON.stringify(this.containerOpen) + ' rid=' + rid + ' pos=' + [ax, ay, az].join(',') + '\n');
+    if (!opened) return { ok: false, detail: 'anvilRename: 没收到 anvil 的 ContainerOpen' };
+
+    const r1 = new StackRequest(1).take(cnt, { container: 29, slot: src.slot, stackId: src.stackId }, { container: 60, slot: 0, stackId: 0 }).withCause(-1);
+    this.link.send(r1.build()); await this.link.flush();
+    const s1 = await this.awaitStackResponse(2500);
+    if (!s1 || s1.status !== 0) return { ok: false, detail: 'anvilRename: req1 status=' + (s1 ? s1.status : 'timeout') };
+
+    const r2 = new StackRequest(2).place(cnt, { container: 60, slot: 0, stackId: src.stackId }, { container: 0, slot: 1, stackId: 0 }).withCause(-1);
+    this.link.send(r2.build()); await this.link.flush();
+    const s2 = await this.awaitStackResponse(2500);
+    if (!s2 || s2.status !== 0) return { ok: false, detail: 'anvilRename: req2 status=' + (s2 ? s2.status : 'timeout') };
+
+    // 结果放回源槽。实测放回“第一个空槽”会回 status=50（FailedToValidateDstSlot），
+    // 放回 src.slot 才是 status=0；新 stackId 由第 3 条 148 响应的 containers 带回。
+    const r3 = new StackRequest(3)
+      .optional(0, 0)
+      .consume(cnt, { container: 0, slot: 1, stackId: src.stackId })
+      .place(cnt, { container: 61, slot: 50, stackId: -7 }, { container: 12, slot: src.slot, stackId: 0 })
+      .name(name)
+      .withCause(3);
+    this.link.send(r3.build()); await this.link.flush();
+    const s3 = await this.awaitStackResponse(2500);
+    if (!s3 || s3.status !== 0) return { ok: false, detail: 'anvilRename: req3 status=' + (s3 ? s3.status : 'timeout') };
+    this.lastAnvilContainers = s3.containers ?? [];
+    if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] containers=' + JSON.stringify(this.lastAnvilContainers) + '\n');
+    return { ok: true, detail: `anvilRename ok name=${name} slot=${src.slot} count=${cnt}` };
+  }
+
+  /** 发一条带 item_interact(bit34) 事务的 PlayerAuthInput（新版点方块交互走这里）。 */
+  private async sendUseItemAuthInput(payload: Uint8Array): Promise<void> {
+    if (!this.link) return;
+    this.authTick += 1n;
+    this.link.send(buildPlayerAuthInput({
+      pitch: this.selfPitch,
+      yaw: this.selfYaw,
+      position: this.selfPos,
+      tick: this.authTick,
+      inputData: DEFAULT_INPUT_DATA | (1n << 34n),
+      transaction: payload,
+      bitsetStyle: process.env.NC_AUTH_BITSET_STYLE === 'list' ? 'list' as const : 'varint' as const,
+    }));
+    await this.link.flush();
+  }
   private editorEcho = false;
 
   /** 服务端第一次主动下发 PyRpc（权限表/事件）后，命令通道才算就绪。 */
@@ -683,10 +1594,157 @@ export class NeteaseTransport implements Transport {
         let pid = 0, shift = 0;
         for (let i = 0; i < 5; i += 1) { const b = packet[i] ?? 0; pid |= (b & 0x7f) << shift; if (!(b & 0x80)) break; shift += 7; }
         process.stderr.write(`[in] id=${pid} len=${packet.length}\n`);
+        if (pid === 314) process.stderr.write(`[in314] ${Buffer.from(packet).toString('hex')}\n`);
+      }
+      if (id === 0x2e) {
+        try {
+          const r = new Reader(packet);
+          r.varint();                 // packet id
+          const win = (r.u8() << 24) >> 24;   // WindowID: i8
+          const type = (r.u8() << 24) >> 24;  // WindowType: i8
+          this.containerOpen = { win, type };
+          process.stderr.write(`[container] open win=${win} type=${type}\n`);
+        } catch { /* ignore */ }
+      }
+      if (id === 0x2f) {
+        let win = -1;
+        let type = -1;
+        let server = false;
+        try {
+          const r = new Reader(packet);
+          r.varint();                 // packet id
+          win = (r.u8() << 24) >> 24;
+          type = (r.u8() << 24) >> 24;
+          server = r.bool();
+        } catch { /* 旧服务端载荷可能更短 */ }
+        this.containerOpen = null;
+        if (process.env.NC_DEBUG) process.stderr.write(`[container] close win=${win} type=${type} server=${server}\n`);
+      }
+      if (id === 0x31) {
+        // InventoryContent：window 0 的 ItemStacks = 每个槽位先看 1 字节——
+        // 0x01 表示空槽（只有 1 字节），否则直接是 Item（network_id varint / count lu16 /
+        // metadata varint / has_stack_id u8 → stack_id zigzag / block_runtime_id zigzag /
+        // extra: varint 长度 + 字节）。
+        try {
+          const r = new Reader(packet);
+          r.u8();
+          const win = r.varint();
+          if (win === 0) {
+            const n = r.varint();
+            const slots: Array<{ slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array }> = [];
+            for (let i = 0; i < n; i += 1) {
+              if (r.remaining <= 0) break;
+              if (r.buf[r.off] === 1 || r.buf[r.off] === 0) { r.u8(); continue; }
+              const netRaw = r.varint();             // network_id（zigzag32）
+              const netId = (netRaw >>> 1) ^ -(netRaw & 1);
+              const count = r.u16le();
+              r.varint();              // metadata
+              const hs = r.u8();
+              let sid = 0;
+              if (hs) sid = r.zigzag();
+              const blockRt = r.zigzag(); // block_runtime_id
+              const el = r.varint();
+              const extra = r.bytes(el);
+              if (netId === 0 || count < 1 || count > 64) {
+                if (process.env.NC_DEBUG) {
+                  process.stderr.write(`[inv] sanity fail slot ${i}: net=${netId} count=${count}\n`);
+                  process.stderr.write(`[invbad] ${Buffer.from(packet).toString('hex')}\n`);
+                }
+                throw new Error(`inv slot ${i} sanity: net=${netId} count=${count}`);
+              }
+              slots.push({ slot: i, count, stackId: sid, netId, blockRt, extra });
+            }
+            this.invSlots = slots;
+            if (process.env.NC_DEBUG) process.stderr.write(`[inv] window0 ${slots.length} 个非空槽 @${Date.now()}: ${slots.map((x) => `${x.slot}(id=${x.netId},n=${x.count},sid=${x.stackId},b=${x.blockRt},x=${x.extra.length})`).join(',')}\n`);
+            if (slots.length && !this.autoSlot) this.autoSlot = { slot: slots[0].slot, stackId: slots[0].stackId };
+          } else {
+            const n = r.varint();
+            const slots: Array<{ slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array }> = [];
+            for (let i = 0; i < n; i += 1) {
+              if (r.remaining <= 0) break;
+              if (r.buf[r.off] === 1 || r.buf[r.off] === 0) { r.u8(); continue; }
+              const netRaw = r.varint();
+              const netId = (netRaw >>> 1) ^ -(netRaw & 1);
+              const count = r.u16le();
+              r.varint();
+              const hs = r.u8();
+              let sid = 0;
+              if (hs) sid = r.zigzag();
+              const blockRt = r.zigzag();
+              const el = r.varint();
+              const extra = r.bytes(el);
+              slots.push({ slot: i, count, stackId: sid, netId, blockRt, extra });
+            }
+            this.containerSlots = slots;
+            if (process.env.NC_DEBUG) process.stderr.write(`[inv] window${win} ${slots.length} 个非空槽: ${slots.map((x) => `${x.slot}(${x.stackId})`).join(',')}\n`);
+          }
+        } catch { /* ignore */ }
+      }
+      if (process.env.NC_INV_DUMP === '1' && id === 0x31) {
+        process.stderr.write(`[invraw] ${Buffer.from(packet).toString('hex')}\n`);
+        try {
+          const r = new Reader(packet);
+          r.u8();
+          const windowId = r.varint();
+          const n = r.varint();
+          const out: string[] = [];
+          for (let i = 0; i < n; i += 1) {
+            const netId = r.zigzag();
+            if (netId === 0) { out.push(`${i}: empty`); continue; }
+            const count = r.u16le();
+            const meta = r.varint();
+            const hasStack = r.u8();
+            let stackId = 0;
+            if (hasStack !== 0) stackId = r.zigzag();
+            const blockRt = r.zigzag();
+            const extraLen = r.varint();
+            r.bytes(extraLen);
+            out.push(`${i}: net=${netId} count=${count} meta=${meta} stack=${stackId} block=${blockRt} extra=${extraLen}`);
+          }
+          process.stderr.write(`[inv] window=${windowId} items=${n}\n`);
+          for (const line of out) process.stderr.write(`   ${line}\n`);
+        } catch (e) {
+          process.stderr.write(`[inv] parse error ${String(e)}\n`);
+          process.stderr.write(`[invhex] ${Buffer.from(packet).toString('hex')}\n`);
+        }
+      }
+      if (process.env.NC_CREATIVE_DUMP === '1' && id === 145) {
+        process.stderr.write(`[creative] ${Buffer.from(packet).toString('hex')}\n`);
+      }
+      if (id === 148) {
+        try {
+          const r = new Reader(packet);
+          r.varint();                 // packet id
+          const cnt = r.varint();
+          const parts: string[] = [];
+          for (let i = 0; i < cnt; i += 1) {
+            const st = r.u8();
+            const rid = r.zigzag();
+            parts.push(`status=${st} rid=${rid}`);
+            let containers: Array<{ container: number; slot: number; count: number; stackId: number; customName: string }> = [];
+            if (st === 0) {
+              const nc = r.varint();
+              for (let c = 0; c < nc; c += 1) {
+                const cid = r.u8();
+                const dyn = r.u8(); if (dyn) r.u32le();
+                const ns = r.varint();
+                for (let si = 0; si < ns; si += 1) {
+                  const sl = r.u8(); const hb = r.u8(); const cnt2 = r.u8(); const sid = r.zigzag();
+                  const cn = r.str(); const fcn = r.str(); r.zigzag();
+                  void hb; void fcn;
+                  containers.push({ container: cid, slot: sl, count: cnt2, stackId: sid, customName: cn });
+                }
+              }
+            }
+            const w = this.stackWaiters.shift();
+            if (w) w({ status: st, rid, containers });
+          }
+          process.stderr.write(`[stack] 148 ${parts.join(' | ')}\n`);
+        } catch { /* ignore */ }
       }
       if (id === 148 || id === 156) {
         // ItemStackResponse：通道是否被服务端接受的直接证据。
-        const hex = Array.from(packet.subarray(0, Math.min(24, packet.length))).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+        const hex = Array.from(packet.subarray(0, Math.min(240, packet.length))).map((b) => b.toString(16).padStart(2, '0')).join(' ');
         const txt = Array.from(packet.subarray(0, Math.min(220, packet.length))).map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
         process.stderr.write(`[stack] 收到 id=${id} len=${packet.length}\n  hex ${hex}\n  txt ${txt}\n`);
       }
@@ -694,17 +1752,42 @@ export class NeteaseTransport implements Transport {
         // S2CHeartBeat(0x32) → C2SHeartBeat(0x33)：照抄载荷、只改包 id。
         // 进服后不回这个就是 Disconnect(reason=180)（登录阶段是在 login.ts 里处理的，
         // 进服之后过去没人管）。
-        const echo = new Uint8Array(packet);
-        echo[0] = 0x33;
-        try {
-          this.link?.send(echo);
-          if (process.env.NC_DEBUG) process.stderr.write(`[netease] 回心跳 ${Buffer.from(packet).toString('hex')}\n`);
-        } catch {
-          /* 连接已关 */
+        if (process.env.NC_ECHO_HB === '1') {
+          const echo = new Uint8Array(packet);
+          echo[0] = 0x33;
+          try {
+            this.link?.send(echo);
+            if (process.env.NC_DEBUG) process.stderr.write(`[netease] 回心跳 ${Buffer.from(packet).toString('hex')}\n`);
+          } catch {
+            /* 连接已关 */
+          }
         }
         continue;
       }
       if (process.env.NC_DUMP_IDS) process.stderr.write(`[in] id=${id} len=${packet.length}\n`);
+      if (id === 58 && process.env.NC_JOIN_BLOBS !== '0') {
+        // LevelChunk 的 blob 缓存：有 hashes 就回 ClientCacheBlobStatus(135)，haves=全部
+        // （抓包里的客户端绝大多数是 misses=0 + haves=全部）。
+        try {
+          const lr = new Reader(packet);
+          lr.varint();                      // id
+          lr.zigzag(); lr.zigzag(); lr.zigzag(); // x, z, dimension
+          const sc = lr.varint() | 0;
+          if (sc === -2) lr.u16le();
+          const cacheEnabled = lr.u8();
+          if (cacheEnabled) {
+            const n = lr.varint();
+            if (n > 0) {
+              const hashes: Uint8Array[] = [];
+              for (let i = 0; i < n; i += 1) hashes.push(lr.bytes(8));
+              const bw = new Writer();
+              bw.varint(135); bw.varint(0); bw.varint(n);
+              for (const h of hashes) bw.bytes(h);
+              this.link?.send(bw.end());
+            }
+          }
+        } catch { /* ignore malformed */ }
+      }
       if (id === 56) {
         // 记下编辑态原文（含位置头），供 NC_SIGN_ECHO 原样回发。
         this.lastEditorPacket = new Uint8Array(packet);
@@ -744,6 +1827,7 @@ export class NeteaseTransport implements Transport {
           this.selfPos = mv.position;
           this.selfPitch = mv.pitch;
           this.selfYaw = mv.yaw;
+          this.pendingHandledTeleport = true;
         }
       }
       if (id === 21) {
@@ -751,7 +1835,7 @@ export class NeteaseTransport implements Transport {
         if (u) {
           this.blockRids.set(u.position.join(','), u.runtimeId);
           if (process.env.NC_DEBUG && process.env.NC_SHOW_UPDATE) {
-            process.stderr.write(`[update] ${u.position.join(',')} rid=${u.runtimeId}\n`);
+            process.stderr.write(`[update ${Date.now()}] ${u.position.join(',')} rid=${u.runtimeId}\n`);
           }
         }
         continue;
@@ -1499,4 +2583,14 @@ export function readPermissionState(value: unknown): PermissionState | null {
   const raw = walk(value, 0);
   if (!raw) return null;
   return { build: truthy(raw.build), teleport: truthy(raw.teleport), raw };
+}
+
+/** Numeric UID with a one-byte length, between the fixed client info fields. */
+export function clientInfo236(uid: string): Uint8Array | undefined {
+  if (!/^[0-9]{1,20}$/.test(uid)) return;
+  return Buffer.concat([
+    Buffer.from('ec0101010040000000000000f897474b0000008000', 'hex'),
+    Buffer.from([uid.length]), Buffer.from(uid, 'ascii'),
+    Buffer.from('00022d3100000000000000000000000000000000000000000000000000056e756c6c0a05302e302e30000000047769646502233000000000000000000000000000', 'hex'),
+  ]);
 }

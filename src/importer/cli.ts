@@ -673,6 +673,12 @@ const main = async (): Promise<number> => {
         }
         const commands = values.command ?? [];
         if (values['stack-probe']) {
+          if (process.env.NC_PRE_COMMAND) {
+            const pre = process.env.NC_PRE_COMMAND.split(';').map((x) => x.trim()).filter(Boolean);
+            const rs = await transport.sendBatch(pre, { lingerMs: 600 });
+            for (const r of rs) process.stderr.write(`[pre-cmd] ${r.outcome}\t${r.command}\t${r.message ?? ''}\n`);
+            await new Promise((res) => setTimeout(res, 800));
+          }
           const probe = (transport as unknown as { probeStackRequest?: () => Promise<{ ok: boolean; detail: string }> }).probeStackRequest;
           if (probe) {
             const r = await probe.call(transport);

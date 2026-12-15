@@ -366,13 +366,19 @@ Tiles: `NC_TILE`, `NC_TP_RADIUS`, `NC_TP_BATCH_SETTLE_MS`, `NC_CMDBLOCK_REACH`, 
 
 Timing: `NC_TP_SETTLE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`, `NC_CMD_GAP_MS`,
 `NC_CMD_TIMEOUT_MS`, `NC_LINGER_MS`, `NC_JOIN_GAP_MS`, `NC_MOD_SETTLE_MS`, `NC_READY_TIMEOUT_MS`,
-`NC_CONNECT_TRIES`, `NC_CONNECT_GAP_MS`, `NC_GAP_MS`, `NC_SIGN_CLICK_MS`, `NC_SIGN_LINGER_MS`, `NC_SIGN_SEND`.
+`NC_CONNECT_TRIES`, `NC_CONNECT_GAP_MS`, `NC_GAP_MS`, `NC_SIGN_CLICK_MS`, `NC_SIGN_LINGER_MS`, `NC_SIGN_SEND`,
+`NC_INV_WAIT_MS` (wait for a window-0 inventory refresh before clicking a block; default 800).
 
 Transport/protocol switches: `NC_CHECKSUM`, `NC_AUTH_TICK_MS`, `NC_AUTH_TOKEN_ALG`, `NC_AUTH_FORM`,
 `NC_AUTH_TOKEN_ENC`, `NC_JOIN_MCP`, `NC_LINK_*`, `NC_HANDSHAKE_UNCOMPRESSED`, `NC_MAX_DROPS`.
 
 Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LINK_DEBUG`,
-`NC_AUTH_DEBUG`, `NC_OUT_DEBUG`, `NC_BATCH_DUMP`, `NC_INFLATE_DUMP`.
+`NC_AUTH_DEBUG`, `NC_OUT_DEBUG`, `NC_BATCH_DUMP`, `NC_INFLATE_DUMP`, `NC_INV_DUMP`.
+
+Item-stack probes: `NC_CONSOLE_DEMO=1` with `NC_CONSOLE_TARGET=x,y,z` and `NC_ANVIL_NAME=<name>`
+renames one item and clones the chest to the target; `NC_READ_CHEST_AT=x,y,z` with
+`NC_EXPECT_CHEST_NAME=<name>` opens an existing chest, reads its slots, and checks that the item
+NBT buffer contains the expected name. Both still use `--stack-probe` as their entry point.
 
 ## Troubleshooting
 
@@ -525,6 +531,39 @@ The offline transport targets any Bedrock server; running it against a dedicated
   (`network_id`, `count`, `metadata`, `has_stack_id`, `block_runtime_id`, then a length-prefixed
   extra block).
 
+## Item stacks and anvil rename (measured 2026-12-15)
+
+The `ItemStackRequest` channel is no longer just a guess. Against the live rental server:
+
+- The packet id is 147 and the request body is now verified: request ids use the raw `4n+1` values
+  the real client sends (`5, 9, 13`), actions use the standard take/place/consume/optional layout,
+  and `custom_names` + `cause` follow them. Every response is an `ItemStackResponse(148)` with
+  `status=0`.
+- The anvil flow works: take the item into the cursor, place it in anvil input, then one
+  `CraftRecipeOptional` + `consume` + `place` request renames it. The third action must place the
+  result back into the **source slot**; placing into the first empty slot answers `status=50`.
+  The third 148 lists the new stack id and `custom_name` (container 12, same slot).
+- Opening a chest after the anvil works, but **not while holding a stale snapshot of the renamed
+  item**: its NBT and stack id changed, and the server answers with a window-0 inventory refresh
+  instead of `ContainerOpen`. Use an unchanged hotbar item (or a genuinely empty hotbar slot) to
+  open the chest, then take/place the renamed item by its new stack id. `place` into an occupied
+  chest slot also answers `status=50`; use an empty slot.
+- `ContainerOpen` is packet 46 and `ContainerClose` is packet 47. Closing the anvil does not make
+  the server resend window 0; `replaceitem` as a trigger sends an empty window-0 snapshot.
+- The console workbench flow (`setblock` a platform, anvil rename, open chest, stack move, clone)
+  now completes on the live server and logs `consoleImport ok`. A new session then read the target
+  chest back: slot 1 held the renamed item with its 87-byte NBT buffer containing the expected
+  custom name. The flow is still a probe and is not wired into `plan/run` yet; the in-game client
+  has not been checked visually.
+- Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
+  `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
+  next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
+  The probe then removes the temporary block and the temporary floor used to stand on.
+
+The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.ts` and
+`NeteaseTransport.anvilRename` / `consoleImportDemo`. The 148-response selection helper has
+offline tests in `tests/importer-item-stack.test.ts`.
+
 ## Still open
 
 1. **Block-entity NBT (signs).** Reading works; **writing has never been observed to work**, and
@@ -587,15 +626,11 @@ The offline transport targets any Bedrock server; running it against a dedicated
    packet id is a two-byte varint (`81 01`), which the server parses as a `Login` with a garbage
    body and answers by dropping the session.
 
-2. **Item stacks (`ItemStackRequest`, packet 147).** Needed for anything that carries NBT inside an
-   item (enchantments, names, heads, banners, items inside containers); commands cannot write it.
-   Measured on the rental server: the channel exists and the id is 147 (an empty request is accepted and
-   the server's error names the packet). A request with even zero actions is answered with
-   `BinaryStream read() incomplete` and a disconnect; padding the tail with up to 32 zero bytes changes
-   neither the message nor the position. So the mismatch is in the first few bytes of a request, and
-   the layout in `src/importer/netease/item-stack.ts` is **unverified** (it was written from a general
-   protocol description, not from a NetEase capture). Next step is to read a real request from the
-   official client, the same way the sign packet was read (see the private notes).
+2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename and chest-transfer pieces now
+   work on the live rental server (see the section above), and the cloned chest was read back after
+   a reconnect. They are still probes: not part of `plan/run`, only `display.Name` through an anvil
+   is covered. Enchantments, heads, banners and nested containers still need their own working
+   flows; commands cannot write those NBT fields.
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.

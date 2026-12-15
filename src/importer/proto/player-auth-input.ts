@@ -58,7 +58,7 @@ export const INTERACTION_MODEL_CROSSHAIR = 0;
  * 位置被反复拉回，方块实体编辑也被判「玩家不在旁边」。
  */
 export const INPUT_FLAG_START_FLYING = 42n;
-export const DEFAULT_INPUT_DATA = 1n << INPUT_FLAG_START_FLYING;
+export const DEFAULT_INPUT_DATA = 1n << 50n;
 
 export interface AuthInputState {
   pitch: number;
