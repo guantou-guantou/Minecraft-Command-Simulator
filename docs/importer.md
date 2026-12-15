@@ -571,23 +571,56 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   now completes on the live server and logs `consoleImport ok`. A new session then read the target
   chest back: slot 1 held the renamed item with its 87-byte NBT buffer containing the expected
   custom name.
-- The importer now uses this workbench for chest items whose only NBT is `tag.display.Name` (the
+- The importer uses this workbench for chest items whose only NBT is `tag.display.Name` (the
   GUI/CLI live paths pass `nbtItems: true` to the planner). The whole chest is rebuilt on the
-  workbench — ordinary stacks via `replaceitem`, named stacks via the anvil — then cloned to the
+  workbench — ordinary stacks via `replaceitem`, named stacks via the anvil — then copied to the
   target with the source chest's block states. Planning gives those items a `consoleContainers`
   task and the runner counts their slots in `containerSlots`/`itemSlots`. Scope is deliberately
   narrow: only `minecraft:chest`, and only `display.Name`; other tags, components, other container
-  types and double-chest pairing still degrade. When the hotbar is full, one hotbar item is parked
-  in the workbench chest and put back before cloning.
+  types and double-chest pairing still degrade.
 - Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
   `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
   next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
-  The probe then removes the temporary block and the temporary floor used to stand on.
+  The old probe then removes the temporary block and the temporary floor used to stand on. The
+  fixed-console path avoids touching the target at all: it reuses the runtime id learned from the
+  source chest and stands on an existing adjacent block (`x-1`, `x+1`, `z±1`, or the chest top).
+
+### Fixed console batches (measured 2026-12-16)
+
+- One import opens one **fixed console** at the centre of the structure, `min(planTop + 16, 300)`
+  above the target, and keeps it loaded with a named ticking area (`mcsimconsole`, circle radius 1)
+  for the console/sign phases. The robot processes up to four source chests (or four source signs)
+  there, then visits the target for each one.
+- The **initial placement** phase uses a temporary rectangular ticking area `mcsimtarget` covering
+  the target chunks (skipped when it would exceed the 100-chunk limit) plus reliable, server-position
+  verified teleports per command batch. The runner only relies on tickingarea without `preload` as
+  a keep-alive; it still teleports per batch. `tickingarea add … true` is rejected by this rental
+  server, so the code does not send it.
+- Workbench operations must **not** trust the last window-0 snapshot for choosing empty slots or
+  the opening item: after an anvil closes the server sends partial window-0 contents. The console
+  session captures one full 36-slot snapshot at join, reserves a fixed `workSlot` and a separate
+  untouched opener from it, and never reuses slots from later partial snapshots. If the hotbar has
+  no empty slot, the original item in `workSlot` is parked in a dedicated staging chest
+  (`layout.staging`) and restored when the session ends. The staging chest is never cloned.
+- A chest is first cloned with `clone … masked` (keeps the source), read back from the target and
+  compared slot-for-slot (id, count, NBT bytes, ignoring stack ids) with the source chest. Only then
+  does `clone … masked move` remove the source. Signs follow the same copy → verify → move path and
+  are verified before and after restoring the target block type/orientation.
+- If any source or target check fails, the session is **tainted**: the platform and unconfirmed
+  source chests/signs are left in place (never filled with air while they still hold data), the
+  original parked hotbar item is restored if possible, and the runner stops instead of clearing the
+  workbench. On success the platform is filled with air and the ticking area is removed.
+- Live verification on 2026-12-16 with the 96x96 test structure at `200 -60 600`: 7395 commands,
+  0 rejected, 0 timeouts, 144/144 container slots confirmed, 36/36 signs matched, exit 0; the
+  console-ticking area was removed and the platform was cleaned.
+- The old single `consoleContainer`/`writeSignPlaced` methods remain as fallbacks for transports
+  without the batch API; the live NetEase path uses `beginConsole` / `consoleContainers` /
+  `writeSignsPlaced` / `endConsole`. Tests were added in
+  `tests/importer-console-batch.test.ts`.
 
 The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.ts`,
-`NeteaseTransport.anvilRename`, `consoleContainer` and `writeSignPlaced`. Planning and the runner
-carry `consoleContainers` and `consoleContainer` tasks; tests live in
-`tests/importer-item-stack.test.ts` and `tests/importer-console-task.test.ts`.
+`NeteaseTransport.anvilRename`, `consoleContainers`, `writeSignsPlaced`, `beginConsole` and
+`endConsole`; planning and the runner carry `consoleContainers` and `consoleContainer` tasks.
 
 ## Console floor and sign placement probe (measured 2026-12-15)
 

@@ -5,6 +5,7 @@
 import { commandCenter, type ImportPlan, type PhaseKind } from './plan.ts';
 import type { SignResult, SignTask } from './nbt/sign.ts';
 import type { SendResult, Transport } from './transport.ts';
+import type { ConsoleContainerResult } from './console-task.ts';
 import { CLIENT_PACKET_BUDGET, buildCommandBlockUpdate } from './netease/block-entity.ts';
 
 export interface JournalEntry {
@@ -143,20 +144,46 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     o.onPermission?.({ state: 'granted', attempts, waitedMs: Date.now() - startedWait });
   }
 
-  // 再把机器人挪到导入区域中心：区块没加载时 fill/setblock 一律被拒（实测 6/6 rejected）。
-  if (o.teleport?.name && plan.signMode !== 'verify') {
-    const [tx, ty, tz] = o.teleport.to;
-    const cmd = `execute run tp @a[name="${o.teleport.name}"] ${tx} ${ty} ${tz}`;
+  const teleportBot = async (pos: [number, number, number], label = 'teleport'): Promise<boolean> => {
+    if (!o.teleport?.name) return false;
+    if (transport.moveTo) {
+      try {
+        const ok = await transport.moveTo(pos);
+        if (!ok) process.stderr.write(`[${label}] 没传送到 ${pos.join(',')}\n`);
+        return ok;
+      } catch (err) {
+        process.stderr.write(`[${label}] 传送异常：${err instanceof Error ? err.message : String(err)}\n`);
+        return false;
+      }
+    }
+    const cmd = `execute run tp @a[name="${o.teleport.name}"] ${pos.join(' ')}`;
     try {
       const [r] = await transport.sendBatch([cmd]);
-      if (r && r.outcome !== 'ok') {
-        // 没权限/昵称对不上时 tp 会失败；继续跑，但要让用户看见
-        process.stderr.write(`[teleport] ${r.outcome}: ${cmd}\n`);
-      }
-      await new Promise((res) => setTimeout(res, Number(process.env.NC_TP_SETTLE_MS ?? 800)));
+      if (r && r.outcome !== 'ok') process.stderr.write(`[${label}] ${r.outcome}: ${cmd}\n`);
+      return r?.outcome === 'ok';
     } catch (err) {
-      process.stderr.write(`[teleport] 失败（继续导入）：${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`[${label}] 失败：${err instanceof Error ? err.message : String(err)}\n`);
+      return false;
     }
+  };
+
+  // 初始放置阶段用短时目标常加载区。它只覆盖目标区块，命令阶段结束就拆掉；
+  // 之后固定控制台使用自己的小常加载区，符合“目标不长期 tick”的方案。
+  let targetTickStarted = false;
+  if (plan.signMode !== 'verify' && plan.bounds && transport.beginTargetTickingArea) {
+    targetTickStarted = true;
+    try {
+      const r = await transport.beginTargetTickingArea(plan.bounds);
+      process.stderr.write(`[ticking] ${r.ok ? '' : '跳过：'}${r.detail}\n`);
+    } catch (err) {
+      process.stderr.write(`[ticking] 目标常加载异常（继续逐批传送）：${err instanceof Error ? err.message : String(err)}\n`);
+    }
+  }
+
+  // 再把机器人挪到导入区域中心：区块没加载时 fill/setblock 一律被拒（实测 6/6 rejected）。
+  if (o.teleport?.name && plan.signMode !== 'verify') {
+    await teleportBot(o.teleport.to, 'teleport');
+    await new Promise((res) => setTimeout(res, Number(process.env.NC_TP_SETTLE_MS ?? 800)));
   }
   const signs = plan.signs ?? [];
   const containers = plan.consoleContainers ?? [];
@@ -193,8 +220,8 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     if (!o.teleport?.name) return;
     // 站到结构上方一点，避免 tp 进方块里把机器人卡住
     const stand: [number, number, number] = [to[0], to[1] + 3, to[2]];
-    const [r] = await transport.sendBatch([`execute run tp @a[name="${o.teleport.name}"] ${stand.join(' ')}`]);
-    process.stderr.write(`[tile] → ${stand.join(',')} ${r?.outcome ?? 'no result'}\n`);
+    const ok = await teleportBot(stand, 'tile');
+    process.stderr.write(`[tile] → ${stand.join(',')} ${ok ? 'ok' : 'failed'}\n`);
     standing = stand;
     if (tpSettleMs > 0) await new Promise((res) => setTimeout(res, tpSettleMs));
   };
@@ -202,6 +229,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   const batchTimeoutMs = Number(process.env.NC_BATCH_TIMEOUT_MS ?? o.batchTimeoutMs ?? 60_000);
   let doneBatches = 0;
   let progress = 0;
+  try {
   for (const [phaseIndex, phase] of plan.phases.entries()) {
     if (phaseIndex > 0 && o.phaseGapMs !== 0) await new Promise<void>((r) => setTimeout(r, o.phaseGapMs ?? 400));
     for (let i = 0; i < phase.batches.length; i++) {
@@ -255,6 +283,16 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       if (o.batchDelayMs) await new Promise<void>((r) => setTimeout(r, o.batchDelayMs));
     }
   }
+  } finally {
+    if (targetTickStarted && transport.endTargetTickingArea) {
+      try {
+        const r = await transport.endTargetTickingArea();
+        if (!r.ok) process.stderr.write(`[ticking] 目标常加载移除未确认：${r.detail}\n`);
+      } catch (err) {
+        process.stderr.write(`[ticking] 目标常加载移除异常：${err instanceof Error ? err.message : String(err)}\n`);
+      }
+    }
+  }
   // 命令方块的内容只能用 78 号包写（命令写不了 NBT）。方块本身在上面的 setblock/fill 里已经放好，
   // 所以在全部阶段结束后统一补发。
   const sender = transport as unknown as { sendRawPacket?: (p: Uint8Array) => void };
@@ -305,14 +343,10 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         const zs = group.map((c) => c.pos[2]);
         const stand: [number, number, number] = [Math.round((Math.min(...xs) + Math.max(...xs)) / 2), Math.max(...group.map((c) => c.pos[1])) + 2, Math.round((Math.min(...zs) + Math.max(...zs)) / 2)];
         if (botName) {
-          try {
-            const [r] = await transport.sendBatch([`execute run tp @a[name="${botName}"] ${stand.join(' ')}`]);
-            if (r && r.outcome !== 'ok') process.stderr.write(`[cmdblock] 第 ${groupNo} 组：传送 ${r.outcome}\n`);
-            standing = stand;
-            if (moveMs > 0) await new Promise((res) => setTimeout(res, moveMs));
-          } catch (err) {
-            process.stderr.write(`[cmdblock] 第 ${groupNo} 组：传送失败（${err instanceof Error ? err.message : String(err)}），按原位置写\n`);
-          }
+          const moved = await teleportBot(stand, 'cmdblock');
+          if (!moved) process.stderr.write(`[cmdblock] 第 ${groupNo} 组：传送未确认\n`);
+          standing = stand;
+          if (moveMs > 0) await new Promise((res) => setTimeout(res, moveMs));
         }
         process.stderr.write(`[cmdblock] 第 ${groupNo}/${groups.length} 组：机器人在 ${standing ? standing.join(',') : '(未知)'}，写 ${group.length} 个\n`);
         for (const cb of group) {
@@ -350,6 +384,132 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_CMDBLOCK_LINGER_MS ?? 1200)));
   }
+  // 方案 A：固定控制台 + 常加载区；先在控制台做一批（最多 4 个），再逐个去目标搬运/回读。
+  // 兼容没有这套 API 的传输层，下面仍保留旧的逐任务回退路径。
+  const batchConsole = Boolean(transport.beginConsole && transport.endConsole && transport.consoleContainers && transport.writeSignsPlaced);
+  const needsConsole = containers.length > 0 || (signs.length > 0 && plan.signMode === 'write');
+  if (batchConsole && needsConsole) {
+    let bounds = plan.bounds;
+    if (!bounds) {
+      const pts = [...containers.map((t) => t.pos), ...signs.map((t) => t.pos)];
+      if (pts.length) {
+        bounds = {
+          from: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.min(...pts.map((p) => p[2]))],
+          to: [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[2]))],
+        };
+      }
+    }
+    if (!bounds) {
+      return finish(summary, started, 'console: 没有结构包围盒，无法建立固定控制台');
+    }
+    const floorY = Math.min(bounds.to[1] + 16, 300);
+    const chunksOf = <T,>(list: T[], n: number): T[][] => {
+      const out: T[][] = [];
+      for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+      return out;
+    };
+    let failure: string | null = null;
+    let consoleStarted = false;
+    let processedSigns = 0;
+    try {
+      const begin = await transport.beginConsole!({ bounds, floorY });
+      if (!begin.ok) {
+        failure = `控制台初始化失败：${begin.detail}`;
+        process.stderr.write(`[console] ${failure}\n`);
+      } else {
+        consoleStarted = true;
+        process.stderr.write(`[console] ${begin.detail}\n`);
+        for (const group of chunksOf(containers, 4)) {
+          if (o.shouldStop?.()) { failure = 'stopped by the caller'; break; }
+          let results: ConsoleContainerResult[];
+          try {
+            results = await transport.consoleContainers!(group);
+          } catch (error) {
+            const detail = `控制台箱子批次异常：${error instanceof Error ? error.message : String(error)}`;
+            results = group.map(() => ({ ok: false, detail }));
+            process.stderr.write(`[console] ${detail}\n`);
+          }
+          for (let i = 0; i < group.length; i++) {
+            const task = group[i];
+            const r = results[i] ?? { ok: false, detail: '控制台没有返回结果' };
+            if (r.ok) {
+              summary.itemSlotsOk += task.items.length;
+              summary.containerSlotsOk += task.items.length;
+            } else {
+              process.stderr.write(`[console] ${task.pos.join(',')} ${r.detail}\n`);
+              if (!failure) failure = r.detail;
+            }
+            progress++;
+            o.onProgress?.(progress, total, 'items');
+          }
+          if (results.length !== group.length || results.some((r) => !r.ok)) {
+            if (!failure) failure = '控制台箱子批次失败';
+            break;
+          }
+        }
+        if (!failure && signs.length && plan.signMode === 'write') {
+          for (const group of chunksOf(signs, 4)) {
+            if (o.shouldStop?.()) { failure = 'stopped by the caller'; break; }
+            let results: SignResult[];
+            try {
+              results = await transport.writeSignsPlaced!(group);
+            } catch (error) {
+              const detail = `控制台告示牌批次异常：${error instanceof Error ? error.message : String(error)}`;
+              results = group.map(() => ({ sent: false, status: 'error' as const, detail }));
+              process.stderr.write(`[console] ${detail}\n`);
+            }
+            for (let i = 0; i < group.length; i++) {
+              const task = group[i];
+              const r = results[i] ?? { sent: false, status: 'error' as const, detail: '控制台没有返回结果' };
+              if (r.sent) summary.signsSent++;
+              if (r.status === 'match') summary.signsMatched++;
+              else summary.signFailures.push({ pos: task.pos, status: r.status, detail: r.detail });
+              o.onSign?.(task.pos, r);
+              processedSigns++;
+              progress++;
+              o.onProgress?.(progress, total, 'signs');
+            }
+            if (results.length !== group.length || results.some((r) => r.status !== 'match')) {
+              if (!failure) failure = '控制台告示牌批次失败';
+              break;
+            }
+          }
+        }
+      }
+    } catch (error) {
+      failure = `控制台会话异常：${error instanceof Error ? error.message : String(error)}`;
+      process.stderr.write(`[console] ${failure}\n`);
+    } finally {
+      if (consoleStarted) {
+        try {
+          const end = await transport.endConsole!();
+          process.stderr.write(`[console] ${end.ok ? '清理完成：' : '需要处理：'}${end.detail}\n`);
+          if (!end.ok) failure = failure ? `${failure}；${end.detail}` : end.detail;
+        } catch (error) {
+          const detail = `控制台清理异常：${error instanceof Error ? error.message : String(error)}`;
+          process.stderr.write(`[console] ${detail}\n`);
+          failure = failure ? `${failure}；${detail}` : detail;
+        }
+      }
+    }
+    // 容器阶段失败时告示牌不会继续；把没跑到的牌子也记成未确认，UI 不会把它们算成成功。
+    if (plan.signMode === 'write') {
+      for (let i = processedSigns; i < signs.length; i++) {
+        const task = signs[i];
+        const r: SignResult = {
+          sent: false,
+          status: 'skipped',
+          detail: failure ? `控制台异常，未处理：${failure}` : '控制台未处理',
+        };
+        summary.signFailures.push({ pos: task.pos, status: r.status, detail: r.detail });
+        o.onSign?.(task.pos, r);
+        progress++;
+        o.onProgress?.(progress, total, 'signs');
+      }
+    }
+    return finish(summary, started, failure);
+  }
+
   if (containers.length) {
     for (const task of containers) {
       if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
@@ -373,7 +533,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     }
   }
   if (signs.length) {
-    // A rejected or timed-out placement can leave an existing player sign at the target.
+    // 旧回退路径没有固定控制台的“从源 clone 重建”能力：放置阶段被拒的目标位置不能直接改。
     const unplaced = new Set(summary.rejectedCommands.filter(r => r.command.startsWith('setblock '))
       .map(r => commandCenter(r.command)?.join(',')));
     const mode = plan.signMode;

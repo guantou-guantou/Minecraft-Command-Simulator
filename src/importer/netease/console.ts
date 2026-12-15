@@ -84,3 +84,72 @@ export function cleanupConsoleCommands(l: ConsoleLayout): string[] {
 export function cloneCommand(src: Vec3, dst: Vec3): string {
   return `clone ${src.join(' ')} ${src.join(' ')} ${dst.join(' ')} masked move`;
 }
+
+/** `clone … masked`：复制单格，保留源，供目标回读后再单独清源。 */
+export function copyCommand(src: Vec3, dst: Vec3): string {
+  return `clone ${src.join(' ')} ${src.join(' ')} ${dst.join(' ')} masked`;
+}
+
+/**
+ * 固定控制台的批量工作台布局。
+ *
+ * 与 `makeConsoleLayout` 不同，这里所有源位都是固定的：箱子一批最多 4 个，
+ * 告示牌一批最多 4 块。搬运时用 copy（非 move）保留源，目标回读通过后再清源，
+ * 这样任何一步失败都不会把物品/牌子提前销毁。
+ */
+export interface ConsoleBankLayout extends ConsoleLayout {
+  /** 四个工作台箱子的源位（互不相邻，避免合并成双箱）。 */
+  sources: Vec3[];
+  /** 四个告示牌的源位（供 `placeAndWriteSignAt` 真实放置）。 */
+  signs: Vec3[];
+  /** 放牌时机器人站的位置（脚下方块在 floorY 上）。 */
+  signStands: Vec3[];
+  /** 寄存热键栏原物品的箱子；只暂存，绝不 clone 到目标。 */
+  staging: Vec3;
+}
+
+export function makeConsoleBankLayout(cx: number, floorY: number, cz: number): ConsoleBankLayout {
+  const y = floorY + 1;
+  const base = makeConsoleLayout([cx, floorY - 1, cz], [cx, floorY - 1, cz], 1);
+  // makeConsoleLayout 会自己算中心；上面的调用只是复用平台范围，下面显式覆写坐标。
+  base.minX = cx - 3;
+  base.maxX = cx + 3;
+  base.minZ = cz - 2;
+  base.maxZ = cz + 2;
+  base.floorY = floorY;
+  base.anvil = [cx - 2, y, cz];
+  base.container = [cx + 2, y, cz];
+  return {
+    ...base,
+    sources: [
+      [cx + 2, y, cz - 2],
+      [cx + 2, y, cz],
+      [cx + 2, y, cz + 2],
+      [cx, y, cz + 2],
+    ],
+    signs: [
+      [cx, y, cz - 2],
+      [cx + 2, y, cz - 2],
+      [cx, y, cz + 2],
+      [cx + 2, y, cz + 2],
+    ],
+    signStands: [
+      [cx + 1, y, cz - 2],
+      [cx + 3, y, cz - 2],
+      [cx + 1, y, cz + 2],
+      [cx + 3, y, cz + 2],
+    ],
+    staging: [cx - 2, y, cz + 2],
+  };
+}
+
+/** 固定控制台：只建平台和铁砧；源箱/牌按批次现场建，批次之间会清空。 */
+export function buildConsoleBankCommands(l: ConsoleBankLayout, floorBlock = CONSOLE_FLOOR_BLOCK): string[] {
+  if (!/^[a-z0-9_:.-]+$/.test(floorBlock)) throw new Error('控制台地板材质必须是单个方块 id');
+  return [
+    `fill ${l.minX} ${l.floorY} ${l.minZ} ${l.maxX} ${l.floorY} ${l.maxZ} ${floorBlock}`,
+    `fill ${l.minX} ${l.floorY + 1} ${l.minZ} ${l.maxX} ${l.floorY + 2} ${l.maxZ} air`,
+    `setblock ${l.anvil[0]} ${l.anvil[1] - 1} ${l.anvil[2]} ${floorBlock}`,
+    `setblock ${l.anvil.join(' ')} anvil`,
+  ];
+}
