@@ -30,3 +30,17 @@ test('both editors reject missing or conflicting sources, empty targets and unsa
   ]) assert.ok(checkConfig(JSON.stringify({...raw,...change}),files,true));
   assert.equal(checkConfig(JSON.stringify({...raw,build:{outDir:'dist/maps'}}),files,true),'');
 });
+
+test('project settings round trip names, entry and test membership without losing extensions',()=>{
+  const config=configOf(JSON.stringify(raw));
+  const next=withSettings(config,{...settingsOf(config),name:'竞技场',entry:'src/game.mcsim',tests:['main.mcsim']});
+  assert.equal(next.name,'竞技场');
+  assert.deepEqual(next.tests,['main.mcsim']);
+  assert.equal(next.entry,'src/game.mcsim');
+  assert.deepEqual(config,raw);
+  assert.equal(checkConfig(JSON.stringify(next),files,true),'');
+  const minimal=configOf(JSON.stringify({version:1,entry:'main.mcsim'}));
+  const saved=JSON.parse(JSON.stringify(withSettings(minimal,settingsOf(minimal))));
+  assert.equal(saved.name,undefined);
+  assert.equal(saved.tests,undefined);
+});

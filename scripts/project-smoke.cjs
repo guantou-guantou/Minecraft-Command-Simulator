@@ -104,6 +104,16 @@ app.whenReady().then(async () => {
   assert.deepEqual(config().build.targets,['bdx']);
   assert.equal(config().custom,'keep');
   await click('.buildpane header button');
+  assert.ok(await js('!!document.querySelector(".settingsDialog")'));
+  await setField('projectName','Test arena');
+  await click('.settingsDialog [name=testFile]');
+  assert.equal(await js('document.querySelector(".settingsDialog [name=entry]").options.length'),1);
+  await click('.settingsDialog [name=testFile]');
+  await click('.settingsDialog footer .primary');
+  assert.equal(config().name,'Test arena');
+  assert.equal(config().custom,'keep');
+  await click('.buildpane header button');
+  await click('.settingsDialog [data-action=json]');
   await js(`(() => {
     const v = document.querySelector('.configedit .cm-editor').cmView;
     const cfg = JSON.parse(v.state.doc.toString());
@@ -119,6 +129,7 @@ app.whenReady().then(async () => {
   assert.equal(config().build.requireTests,true);
   await setField('dimension','overworld');
   await click(field('requireTests'));
+  await click(field('mcstructure'));
   await setField('entry','cow.mcsim');
   await setField('outDir','dist/demo');
   const buildItem = require('electron').Menu.getApplicationMenu().items.flatMap(i=>i.submenu?.items??[])
@@ -156,6 +167,13 @@ app.whenReady().then(async () => {
   assert.match(await js('document.querySelector(".outputPreview aside").innerText'), /stone_button/);
   if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'helper.png'),(await win.webContents.capturePage()).toPNG());
   await click('.projectdialog header button');
+  if (!hasPack) {
+    await js(`[...document.querySelectorAll('.buildfiles button')].find(b=>b.textContent.startsWith('scene.mcstructure')).click()`);
+    for(let i=0;i<40 && !await js('!!document.querySelector(".previewEmpty")');i++) await wait(100);
+    assert.match(await js('document.querySelector(".previewEmpty").innerText'),/没有命令方块|No command blocks/);
+    assert.ok(await js('!!document.querySelector(".previewEmpty .primary") && !document.querySelector(".outputPreview canvas")'));
+    await click('.projectdialog header button');
+  }
   await menu('closeTab');
   await menu('new');
   assert.equal(await js('document.querySelector(".activitybar button").dataset.cat'),'script');
@@ -197,7 +215,14 @@ app.whenReady().then(async () => {
   await cm(`v.dispatch({changes:{from:0,to:v.state.doc.length,insert:${JSON.stringify(original)}}})`);
   await wait(200);
   assert.ok(await js('!!document.querySelector(".cm-content .hl-kw")'));
+  assert.match(await js(`document.querySelector('[data-file="mcsim.json"]').innerText`),/项目设置|Project settings/);
   await click('[data-file="mcsim.json"]');
+  assert.ok(await js('!!document.querySelector(".settingsDialog [name=testFile]:checked")'));
+  if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'project-settings.png'),(await win.webContents.capturePage()).toPNG());
+  await click('.settingsDialog header button');
+  await js(`document.querySelector('[data-file="mcsim.json"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+  await wait(150);
+  await click('.treemenu [data-action=json]');
   assert.ok(await js('!!document.querySelector(".configedit .cm-editor")'));
   await click('.projectdialog header button');
   await click('[data-cat=deliver]');

@@ -3,6 +3,8 @@ import { configOf, DEFAULT_TARGETS, type Config } from '../project/project.ts';
 export function settingsOf(config: Config) {
   const b = config.build;
   return {
+    name: config.name ?? '',
+    tests: config.tests ?? [],
     entry: config.entry,
     outDir: b?.outDir ?? 'build',
     dimension: b?.dimension ?? 'overworld',
@@ -17,9 +19,12 @@ export type Settings = ReturnType<typeof settingsOf>;
 
 // Patch only the controls we expose, preserving test lists, names and extension fields.
 export function withSettings(config: Config, s: Settings): Config {
-  const { entry, entityCommands, selfDestruct, ...fields } = s;
+  const { name, tests, entry, entityCommands, selfDestruct, ...fields } = s;
   const build = { ...config.build, ...fields, bdx: { ...config.build?.bdx, entityCommands, selfDestruct } };
-  return { ...config, entry, build };
+  const next = { ...config, entry, build };
+  if (name || config.name !== undefined) next.name = name;
+  if (tests.length || config.tests !== undefined) next.tests = tests;
+  return next;
 }
 
 export function checkConfig(text: string, files: { name: string }[], zh: boolean) {

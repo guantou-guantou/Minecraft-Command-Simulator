@@ -122,7 +122,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     return () => { off(); window.removeEventListener('focus', check); };
   }, [folder]);
 
-  const [overlay, setOverlay] = useState<{scene?:import('../project/preview.ts').OutputScene; title:string; text:string; config?:boolean; before?:string|null}>();
+  const [overlay, setOverlay] = useState<{settings?:boolean; scene?:import('../project/preview.ts').OutputScene; title:string; text:string; config?:boolean; before?:string|null}>();
   const history = useBuildHistory(api);
   const build = history.head?.result;
   async function stopBuild() {
@@ -168,10 +168,14 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       if (outDir && current.current?.root === folder.root) updateSettings({...draft?.value ?? settingsOf(folder.config), outDir});
     } catch (e) { await notify(e); }
   }
-  const editConfig = (next?: Config) => {
+  const openSettings = (patch?: Partial<Settings>) => {
     if (!folder || saving || building) return;
-    if (draft && next) return void notify(zh ? '请先保存或放弃构建配置草稿' : 'Save or discard build settings first');
-    const text = next ? JSON.stringify(next,null,2)+'\n' : configText ?? folder.raw ?? JSON.stringify(folder.config,null,2)+'\n';
+    if (patch && !folder.error && !changed) updateSettings({...draft?.value ?? settingsOf(folder.config), ...patch});
+    setOverlay({title:zh?'项目设置':'Project settings',text:'',settings:true});
+  };
+  const editConfig = () => {
+    if (!folder || saving || building) return;
+    const text = configText ?? folder.raw ?? JSON.stringify(folder.config,null,2)+'\n';
     setOverlay({title:'mcsim.json', config:true, before:draft ? draft.base.raw : folder.raw,
       text:text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')});
   };
@@ -195,7 +199,8 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     } finally { setSaving(false); }
   }
   const saveConfig = (text:string) => persist(text,overlay?.before);
-  const saveSettings = () => configText && draft ? persist(configText,draft.base.raw) : undefined;
+  const saveSettings = () => configText && draft ? persist(configText,draft.base.raw)
+    : folder && !folder.raw && !folder.error ? persist(JSON.stringify(withSettings(folder.config,settingsOf(folder.config)),null,2)+'\n',folder.raw) : undefined;
   async function transfer(moves: Move[], copy=false) {
     if (!folder || !moves.length) return;
     try {
@@ -266,7 +271,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   }
   async function runBuild(files: import('./DocView.tsx').FileActions) {
     if (!folder || !project || building || saving || overlay) return;
-    if (!draft && (!folder.raw || folder.error)) return editConfig();
+    if (!draft && (!folder.raw || folder.error)) return openSettings();
     if (settingsError) return notify(settingsError);
     if (conflict || warning) return notify(zh ? '请先处理磁盘冲突或刷新项目' : 'Resolve conflicts or refresh the project first');
     const dirty = members.some(isDirty);
@@ -322,7 +327,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     chooseOutput, settings: draft?.value ?? settingsOf(folder.config), updateSettings, settingsError, saving,
     settingsDirty: !!draft, settingsChanged: changed, discard, saveSettings,
     history, stopBuild, build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
-    overlay,setOverlay,editConfig,saveConfig,transfer,command,include,trash,references,roots,
+    overlay,setOverlay,openSettings,editConfig,saveConfig,transfer,command,include,trash,references,roots,
     compare: () => { if (conflict) setOverlay({title:'磁盘版本 / 本地编辑',text:byPath.get(conflict.path!)!.content+'\n\n──── 本地编辑 ────\n'+conflict.text}); },
     folder, file, project, selected, members, buffer, request, visit, changeFile, refresh: () => void refresh(), warning, conflict,
     reload: async () => {

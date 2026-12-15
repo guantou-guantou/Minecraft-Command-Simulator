@@ -40,8 +40,9 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
   const rows:string[]=[];
   const children=new Map<string,string[]>();
   const all=[...dirs,...paths];
+  const settingsLabel=t('项目设置','Project settings');
   const visible=new Set<string>();
-  if(filter)for(const p of all)if(p.toLowerCase().includes(filter.toLowerCase()))
+  if(filter)for(const p of all)if((p===config?p+' '+settingsLabel:p).toLowerCase().includes(filter.toLowerCase()))
     for(let d=p;d;d=parent(d))visible.add(d);
   for (const p of all) {
     if(filter&&!visible.has(p))continue;
@@ -94,7 +95,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
   const open=(n:string)=>{
     if (!n) return;
     if (dirs.has(n)) toggle(n);
-    else if (n===config) g.editConfig();
+    else if (n===config) g.openSettings();
     else if (isOutput(n)) void g.command('preview',n);
     else g.visit(n);
   };
@@ -189,7 +190,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
             }}>
             {directory&&<span>{fold.has(n)&&!filter?'▸':'▾'}</span>}
             <Icon size={15} name={directory?'folder':n===config?'gear':isOutput(n)?'deliver':tests.includes(n)?'tests':'script'}/>
-            <span>{baseName(n)}</span>{doc&&isDirty(doc)&&<b>●</b>}
+            <span>{n===config?settingsLabel:baseName(n)}</span>{(n===config?g.settingsDirty:doc&&isDirty(doc))&&<b>●</b>}
             {n===out?<small>{t('产物','Output')}</small>:n===folder.config.entry?<small>{t('入口','Entry')}</small>:
               writable(n)&&!directory&&!project.sources.has(n)&&<small>{t('未引用','Unused')}</small>}
             {errors.has(n)&&<strong>{errors.get(n)}</strong>}
@@ -202,6 +203,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
       {!isOutput(dir)&&<>
         <button onClick={()=>start(false)}>{t('新建文件','New file')}</button><button onClick={()=>start(true)}>{t('新建文件夹','New folder')}</button>
       </>}
+      {single&&selected===config&&<button data-action="json" onClick={()=>g.editConfig()}>{t('编辑 JSON','Edit JSON')}</button>}
       {single&&<button onClick={()=>open(selected)}>{t('打开','Open')}</button>}
       {mutable&&<>
         {single&&<button data-action="rename" onClick={rename}>{t('重命名','Rename')}　F2</button>}
@@ -212,9 +214,9 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
       {clip&&!isOutput(dir)&&<button onClick={()=>void paste(clip,dir)}>{t('粘贴到','Paste into')} {dir||'/'}</button>}
       {script&&<>
         {selected===file&&<button onClick={files.saveAs}>{t('另存为','Save as')}</button>}
-        {!tests.includes(selected)&&<button onClick={()=>g.editConfig({...folder.config,entry:selected})}>{t('设为入口','Set entry')}</button>}
-        {selected!==folder.config.entry&&<button onClick={()=>g.editConfig({...folder.config,tests:tests.includes(selected)?tests.filter(x=>x!==selected):[...tests,selected]})}>
-          {tests.includes(selected)?t('移出测试清单','Remove test'):t('加入测试清单','Add test')}</button>}
+        {!g.settings.tests.includes(selected)&&<button onClick={()=>g.openSettings({entry:selected})}>{t('设为入口','Set entry')}</button>}
+        {selected!==g.settings.entry&&<button onClick={()=>g.openSettings({tests:g.settings.tests.includes(selected)?g.settings.tests.filter(x=>x!==selected):[...g.settings.tests,selected]})}>
+          {g.settings.tests.includes(selected)?t('移出测试清单','Remove test'):t('加入测试清单','Add test')}</button>}
         {!project.sources.has(selected)&&<button onClick={()=>void g.include(selected)}>{t('在入口插入 include','Include in entry')}</button>}
       </>}
       {mutable&&<button onClick={()=>g.setOverlay({title:t('引用','References'),text:g.references(selection).join('\n')||'—'})}>{t('查找引用','Find references')}</button>}

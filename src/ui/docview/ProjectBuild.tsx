@@ -56,6 +56,22 @@ export function ProjectDialog({g}:{g:ProjectView}) {
   const error = o.config ? checkConfig(text, g.folder.files, zh) : '';
   const conflict = o.config && g.folder.raw !== o.before;
   const close=()=>g.setOverlay(undefined);
+  if (o.settings) {
+    const busy=g.saving||g.building;
+    const dirty=g.settingsDirty;
+    const save=dirty||!g.folder.raw;
+    return <dialog ref={ref} className="projectdialog settingsDialog" onCancel={close}>
+      <header><strong>{o.title}</strong><button onClick={close} aria-label={zh?'关闭':'Close'}>×</button></header>
+      <div className="buildpane"><SettingsFields g={g} full/></div>
+      <footer>
+        <button disabled={busy} data-action="json" onClick={()=>g.editConfig()}>{zh?'高级 · 编辑 JSON':'Advanced · Edit JSON'}</button>
+        <span>{dirty?(zh?'关闭后保留草稿':'Draft kept on close'):''}</span>
+        {dirty&&<button disabled={busy} onClick={g.discard}>{zh?'放弃修改':'Discard'}</button>}
+        <button className="primary" disabled={busy||!!g.settingsError||!!g.folder.error||!save}
+          onClick={()=>void g.saveSettings()}>{zh?'保存设置':'Save settings'}</button>
+      </footer>
+    </dialog>;
+  }
   return <dialog ref={ref} className={o.scene?'projectdialog sceneDialog':'projectdialog'} onCancel={close}>
     <header>{o.title}<button onClick={close}>×</button></header>
     {o.scene?<OutputPreview scene={o.scene} zh={zh}/>:o.config?<ConfigEditor g={g} change={setText}/>:<pre>{text}</pre>}
@@ -67,9 +83,9 @@ export function ProjectDialog({g}:{g:ProjectView}) {
   </dialog>;
 }
 
-export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
+function SettingsFields({g,full=false}:{g:ProjectView;full?:boolean}) {
   const zh = useLang()[0] === 'zh';
-  const t = (cn: string, en: string) => zh ? cn : en;
+  const t = (cn:string,en:string)=>zh?cn:en;
   const s = g.settings;
   const busy = g.saving || g.building;
   const invalid = !!g.folder.error;
@@ -81,18 +97,17 @@ export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
   const dimensions: Record<string,string> = {overworld:'主世界', nether:'下界', the_end:'末地'};
   const toggle = (target: Target) => change({targets: s.targets.includes(target)
     ? s.targets.filter(x => x !== target) : [...s.targets,target]});
-  const scripts = g.folder.files.filter(f => !g.folder.config.tests?.includes(f.name));
-  const error = g.settingsError || g.folder.error;
-  return <div className="buildpane">
-    <header>
-      <strong title={g.folder.root}>{g.folder.config.name || g.folder.config.entry}</strong>
-      {g.settingsDirty && <small className="buildwarn">● {t('未保存','Unsaved')}</small>}
-      <button disabled={busy} onClick={()=>g.editConfig()} title={t('编辑配置','Edit configuration')}>{'{ }'} mcsim.json</button>
-    </header>
+  const scripts = g.folder.files.filter(f => !s.tests.includes(f.name));
+  const tests = Array.from(new Set([...s.tests,...g.folder.files.map(f=>f.name)])).filter(n=>n!==s.entry || s.tests.includes(n));
+  const error = g.folder.error || g.settingsError;
+  return <>
     {error && <div className="buildfail" role="alert">{error}</div>}
     {(!invalid || g.settingsDirty) && <fieldset disabled={busy || g.settingsChanged}>
       <details open>
         <summary>{t('基本配置','Settings')}</summary>
+        {full&&<label>{t('项目名称','Project name')}
+          <input name="projectName" value={s.name} placeholder={t('默认使用文件夹名','Folder name')} onChange={e=>change({name:e.target.value})}/>
+        </label>}
         <label>{t('入口文件','Entry')}
           <select name="entry" value={s.entry} onChange={e=>change({entry:e.target.value})}>
             {scripts.map(f=><option key={f.name}>{f.name}</option>)}
@@ -133,7 +148,34 @@ export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
         <label><input type="checkbox" name="requireTests" checked={s.requireTests}
           onChange={e=>change({requireTests:e.target.checked})}/>{t('构建前运行测试','Require passing tests')}</label>
       </details>
+      {full&&<details open>
+        <summary>{t('测试文件','Test files')} <small>{s.tests.length}</small></summary>
+        <p>{t('单独加载这些脚本中的测试。入口文件不可勾选。','Load tests from these scripts separately. The entry is excluded.')}</p>
+        <div className="testChoices">
+          {!tests.length&&<small>{t('暂无其他脚本','No other scripts')}</small>}
+          {tests.map(n=><label key={n}>
+            <input type="checkbox" name="testFile" value={n} checked={s.tests.includes(n)}
+              onChange={e=>change({tests:e.target.checked?[...s.tests,n]:s.tests.filter(x=>x!==n)})}/>{n}
+          </label>)}
+        </div>
+      </details>}
     </fieldset>}
+  </>;
+}
+
+export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
+  const zh = useLang()[0] === 'zh';
+  const t = (cn: string, en: string) => zh ? cn : en;
+  const busy = g.saving || g.building;
+  const invalid = !!g.folder.error;
+  const error = g.settingsError || g.folder.error;
+  return <div className="buildpane">
+    <header>
+      <strong title={g.folder.root}>{g.folder.config.name || g.folder.config.entry}</strong>
+      {g.settingsDirty && <small className="buildwarn">● {t('未保存','Unsaved')}</small>}
+      <button disabled={busy} onClick={()=>g.openSettings()}><Icon name="gear" size={14}/>{t('项目设置','Project settings')}</button>
+    </header>
+    <SettingsFields g={g}/>
     {g.settingsDirty && <div className="buildsave">
       <button disabled={busy || !!error} onClick={()=>void g.saveSettings()}>{t('保存配置','Save settings')}</button>
       <button disabled={busy} onClick={g.discard}>{t('放弃修改','Discard')}</button>
@@ -222,7 +264,7 @@ export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
       </div>
       {historical && <div className="buildwarn">{t('历史记录，磁盘文件可能已变化','Historical run. Files may have changed.')}</div>}
       {b?.problems.map((p,i)=>p.file ? <button key={i} className="buildfail" onClick={()=>{
-        if(p.file==='mcsim.json')return g.editConfig();
+        if(p.file==='mcsim.json')return g.openSettings();
         const line=g.project.reverse.get(p.file)?.get(p.line);
         g.visit(p.file,line?g.project.locate(line):undefined);
       }}>{problemText(p)}</button> : <div className="buildfail" key={i}>{p.message}</div>)}

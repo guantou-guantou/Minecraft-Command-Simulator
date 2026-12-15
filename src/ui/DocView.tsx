@@ -303,7 +303,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
             : (zh ? '源码已更新，当前世界来自上次运行。重新运行或重置以应用更改。' : 'Source changed. Run or reset to rebuild the world.'))}
         </div>
       )}
-      {active && group?.overlay && <ProjectDialog g={group}/>}
+      {active && group?.overlay && <ProjectDialog key={group.overlay.settings?'settings':group.overlay.title} g={group}/>}
       <SimToolbar
         s={s}
         jump={jump}
