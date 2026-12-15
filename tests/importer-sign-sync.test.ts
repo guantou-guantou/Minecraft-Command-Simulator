@@ -11,7 +11,7 @@ import { MockTransport } from '../src/importer/transport/mock.ts';
 import type { SignTask } from '../src/importer/nbt/sign.ts';
 
 const at: SignTask['pos'] = [-6, 80, 12];
-const task: SignTask = { pos: at, front: 'Hello World\n罐头的指令工具链\n三\n四', back: '' };
+const task: SignTask = { pos: at, front: 'Hello World\n罐头的指令工具链\n三\n四', back: '', block: { id: 'minecraft:standing_sign', states: {} } };
 const cell: BdxCell = { pos: [0,0,0], block: { id: 'minecraft:standing_sign', states: {},
   entityNbt: buildSignNbt([91, 7, 3], task.front, task.back) } };
 const write = planImport([cell], [], { at, signMode: 'write' });
@@ -30,13 +30,36 @@ test('BDX 与 mcstructure 用粘贴位置，默认跳过，写入模式保留空
   }
 });
 
+test('写入模式优先使用放置写牌，不再走旧的点击后写 56 路径', async () => {
+  let placed = 0;
+  let clickWrite = 0;
+  const transport = Object.assign(new MockTransport(), {
+    async syncSign(_task: SignTask, mode: string) {
+      if (mode === 'write') clickWrite++;
+      return { sent: false, status: 'match' as const, detail: 'old path' };
+    },
+    async writeSignPlaced(request: SignTask, options?: { tempY?: number }) {
+      placed++;
+      assert.deepEqual(request, task);
+      assert.equal(options?.tempY, 96, '临时工作台放在整个结构上方 16 格');
+      return { sent: true, status: 'match' as const, detail: 'placed' };
+    },
+  });
+  const summary = await runPlan(transport, write);
+  assert.equal(placed, 1);
+  assert.equal(clickWrite, 0);
+  assert.equal(summary.signsSent, 1);
+  assert.equal(summary.signsMatched, 1);
+  assert.equal(importComplete(summary), true);
+});
+
 test('旧版 Text、墙牌、背面单独存在、损坏字段、样式丢失分别处理', () => {
   const block = (entityNbt: BdxCell['block']['entityNbt']): BdxCell => ({
     pos: [1,2,3], block: { id: 'minecraft:birch_wall_sign', states: {}, entityNbt },
   });
   const source = (nbt: BdxCell['block']['entityNbt']) => planImport([block(nbt)], [], { at, signMode: 'write' });
-  assert.deepEqual(source(compound({ Text: string('旧版') })).signs, [{ pos: [-5,82,15], front: '旧版', back: '' }]);
-  assert.deepEqual(source(compound({ BackText: compound({ Text: string('背') }) })).signs, [{ pos: [-5,82,15], front: '', back: '背' }]);
+  assert.deepEqual(source(compound({ Text: string('旧版') })).signs, [{ pos: [-5,82,15], front: '旧版', back: '', block: { id: 'minecraft:birch_wall_sign', states: {} } }]);
+  assert.deepEqual(source(compound({ BackText: compound({ Text: string('背') }) })).signs, [{ pos: [-5,82,15], front: '', back: '背', block: { id: 'minecraft:birch_wall_sign', states: {} } }]);
   const bad = source(compound({ FrontText: compound({ Text: byte(0) }) }));
   assert.equal(bad.signs.length, 0);
   assert.equal(bad.degraded.length, 1);

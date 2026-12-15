@@ -34,6 +34,7 @@ export function ResultView({ result, logText }: Props) {
     unconfirmed.timeouts > 0 && t('res.timeouts', { n: unconfirmed.timeouts }),
     unconfirmed.commandBlocksSent > 0 && t('res.cbSent', { n: unconfirmed.commandBlocksSent }),
     unconfirmed.signsNotMatched > 0 && t('res.signsNot', { n: unconfirmed.signsNotMatched }),
+    unconfirmed.containerSlotsNotOk > 0 && t('res.containersNot', { n: unconfirmed.containerSlotsNotOk }),
   ].filter(Boolean) as string[];
   const banner: { icon: IconName; cls: string; key: 'res.ok' | 'res.partial' | 'res.failed' } =
     result.verdict === 'ok' ? { icon: 'ok', cls: 'ok', key: 'res.ok' } : result.verdict === 'partial' ? { icon: 'warning', cls: 'warn', key: 'res.partial' } : { icon: 'error', cls: 'bad', key: 'res.failed' };

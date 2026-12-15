@@ -6,6 +6,7 @@
  */
 
 import type { SignResult, SignTask } from './nbt/sign.ts';
+import type { ConsoleContainerResult, ConsoleContainerTask } from './console-task.ts';
 
 export type SendOutcome =
   | 'ok'
@@ -36,6 +37,10 @@ export interface Transport {
   readonly kind: string;
   /** A match requires a fresh server read. Verify mode cannot send edits. */
   syncSign?(task: SignTask, mode: 'write' | 'verify'): Promise<SignResult>;
+  /** Placement-based write (NetEase): place a sign on a temporary workbench, clone it into place, then verify. */
+  writeSignPlaced?(task: SignTask, options?: { tempY?: number }): Promise<SignResult>;
+  /** Rebuild a whole chest with display-named items on a temporary workbench, then clone it into place. */
+  consoleContainer?(task: ConsoleContainerTask, options?: { floorY?: number }): Promise<ConsoleContainerResult>;
   /** 进服时服务端给的权限表（目前只有网易传输层有）；没有就返回 null。 */
   permissions?(): { build: boolean; teleport: boolean; raw: Record<string, unknown> } | null;
   probe(): Promise<{ ok: boolean; detail: string }>;

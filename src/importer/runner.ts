@@ -87,6 +87,9 @@ export interface RunSummary {
   signFailures: { pos: SignTask['pos']; status: SignResult['status']; detail: string }[];
   itemSlots: number;
   itemSlotsOk: number;
+  /** Slots handled by the console-container task (also included in itemSlots). */
+  containerSlots: number;
+  containerSlotsOk: number;
   commandBlocks: number;
   commandBlocksSent: number;
   degradedBlocks: number;
@@ -156,11 +159,15 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     }
   }
   const signs = plan.signs ?? [];
-  const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), signs.length);
+  const containers = plan.consoleContainers ?? [];
+  const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), signs.length + containers.length);
   const summary: RunSummary = {
     signs: signs.length, signsSent: 0, signsMatched: 0, signFailures: [],
-    itemSlots: plan.phases.filter(p => p.kind === 'items').reduce((sum, p) => sum + p.batches.reduce((n, b) => n + b.length, 0), 0),
-    itemSlotsOk: o.previous?.itemSlotsOk ?? 0,
+    itemSlots: plan.phases.filter(p => p.kind === 'items').reduce((sum, p) => sum + p.batches.reduce((n, b) => n + b.length, 0), 0)
+      + containers.reduce((sum, task) => sum + task.items.length, 0),
+    itemSlotsOk: Math.max(0, (o.previous?.itemSlotsOk ?? 0) - (o.previous?.containerSlotsOk ?? 0)),
+    containerSlots: containers.reduce((sum, task) => sum + task.items.length, 0),
+    containerSlotsOk: 0,
     commandBlocks: plan.commandBlocks?.length ?? 0,
     commandBlocksSent: 0,
     degradedBlocks: plan.degraded?.length ?? 0,
@@ -343,6 +350,28 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_CMDBLOCK_LINGER_MS ?? 1200)));
   }
+  if (containers.length) {
+    for (const task of containers) {
+      if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
+      if (!transport.consoleContainer) {
+        process.stderr.write(`[console] ${task.pos.join(',')} 当前传输方式不支持控制台导入\n`);
+      } else {
+        try {
+          const floorY = plan.bounds ? Math.min(plan.bounds.to[1] + 16, 300) : undefined;
+          const result = await transport.consoleContainer(task, floorY === undefined ? undefined : { floorY });
+          if (result.ok) {
+            summary.itemSlotsOk += task.items.length;
+            summary.containerSlotsOk += task.items.length;
+          }
+          else process.stderr.write(`[console] ${task.pos.join(',')} ${result.detail}\n`);
+        } catch (error) {
+          process.stderr.write(`[console] ${task.pos.join(',')} ${error instanceof Error ? error.message : String(error)}\n`);
+        }
+      }
+      progress++;
+      o.onProgress?.(progress, total, 'items');
+    }
+  }
   if (signs.length) {
     // A rejected or timed-out placement can leave an existing player sign at the target.
     const unplaced = new Set(summary.rejectedCommands.filter(r => r.command.startsWith('setblock '))
@@ -352,6 +381,10 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       const skip = (detail: string): SignResult => ({ sent: false, status: 'skipped', detail });
       if (!transport.syncSign || (mode !== 'write' && mode !== 'verify')) return skip('当前传输方式不支持告示牌回读');
       if (mode === 'write' && unplaced.has(task.pos.join(','))) return skip('告示牌放置未确认，跳过写入');
+      if (mode === 'write' && transport.writeSignPlaced) {
+        const tempY = plan.bounds ? Math.min(plan.bounds.to[1] + 16, 318) : undefined;
+        return transport.writeSignPlaced(task, tempY === undefined ? undefined : { tempY });
+      }
       if (o.teleport?.name) {
         const [x, y, z] = task.pos;
         const [r] = await transport.sendBatch([`execute run tp @a[name="${o.teleport.name}"] ${x} ${y + 1} ${z}`]);

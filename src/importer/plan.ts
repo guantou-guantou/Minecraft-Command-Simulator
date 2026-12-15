@@ -14,6 +14,7 @@ import { containerProblem, CONTAINER_SIZE, maxStack } from '../language/items.ts
 import { containerItems } from '../nbt/items.ts';
 import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
 import type { Nbt } from '../nbt/nbt.ts';
+import type { ConsoleContainerTask, ConsoleItemSpec } from './console-task.ts';
 
 export interface PlanOptions {
   /** Opt in to text writes, or check an existing structure without placing any blocks. */
@@ -36,6 +37,8 @@ export interface PlanOptions {
   tickingArea?: string | null;
   /** Summon the structure's entities. */
   entities?: boolean;
+  /** Rebuild chests that contain display-named items with the console workbench. */
+  nbtItems?: boolean;
 }
 
 export type PhaseKind = 'prepare' | 'place' | 'items' | 'restore';
@@ -110,6 +113,10 @@ export interface CommandBlockPlan {
 export interface ImportPlan {
   signMode: SignMode;
   signs: SignTask[];
+  /** 整个结构（非空气方块）的包围盒；导入器临时工作台放到它上方。 */
+  bounds?: { from: Vec3; to: Vec3 };
+  /** 需要控制台工作台重建的箱子（含 display.Name 物品）；默认关闭，由真实导入路径开启。 */
+  consoleContainers: ConsoleContainerTask[];
   phases: PlanPhase[];
   /** 需要额外发 CommandBlockUpdate(78) 的命令方块（命令通道写不了它们的内容）。 */
   commandBlocks: CommandBlockPlan[];
@@ -149,8 +156,33 @@ const containerFields = new Set(['id', 'x', 'y', 'z', 'Items', 'Findable', 'IsIg
 const hasContent = (b: BlockData) => !!b.items || (b.entityNbt?.t === 'compound' &&
   Object.keys(b.entityNbt.v).some(k => k !== 'x' && k !== 'y' && k !== 'z'));
 
+/**
+ * 只认“标准物品字段 + tag.display.Name”这一种 NBT；其它 tag、组件或额外字段都返回 null，
+ * 由调用方降级，避免把不认识的物品静默变成普通物品。
+ */
+function displayNameOf(item: { rawNbt?: Nbt; components: Record<string, unknown> }): string | null {
+  if (item.rawNbt?.t !== 'compound' || Object.keys(item.components).length) return null;
+  const raw = item.rawNbt.v;
+  const allowedRaw = new Set(['Slot', 'Name', 'Count', 'Damage', 'WasPickedUp', 'tag']);
+  if (Object.keys(raw).some((k) => !allowedRaw.has(k))) return null;
+  const picked = raw.WasPickedUp;
+  if (picked && (picked.t !== 'byte' || picked.v !== 0)) return null;
+  const tag = raw.tag;
+  if (tag?.t !== 'compound' || Object.keys(tag.v).length !== 1 || !tag.v.display) return null;
+  const display = tag.v.display;
+  if (display.t !== 'compound' || Object.keys(display.v).length !== 1 || !display.v.Name) return null;
+  const name = display.v.Name;
+  return name.t === 'string' && name.v ? name.v : null;
+}
+
 /** Never synthesize an untagged copy of an item with unsupported data. */
-function planContents({ pos, block }: BdxCell, writes: string[], degraded: Degraded[]) {
+function planContents(
+  { pos, block }: BdxCell,
+  writes: string[],
+  degraded: Degraded[],
+  containers: ConsoleContainerTask[],
+  allowConsole: boolean,
+) {
   const raw = block.entityNbt?.t === 'compound' ? block.entityNbt.v : undefined;
   const entries = raw?.Items;
   const inventory = block.items ?? (entries?.t === 'list' ? containerItems(entries) : undefined);
@@ -158,10 +190,17 @@ function planContents({ pos, block }: BdxCell, writes: string[], degraded: Degra
   if (!CONTAINER_SIZE[block.id] || !inventory) {
     problems.push('unsupported block NBT');
   } else {
-    if (raw && Object.keys(raw).some(k => !containerFields.has(k))) problems.push('additional block NBT');
+    let containerOk = true;
+    if (raw && Object.keys(raw).some(k => !containerFields.has(k))) {
+      problems.push('additional block NBT');
+      containerOk = false;
+    }
     if (entries && (entries.t !== 'list' || entries.v.length > Object.keys(inventory).length)) {
       problems.push('unmapped container entries');
+      containerOk = false;
     }
+    type ValidItem = { slot: number; item: (typeof inventory)[string]; customName?: string };
+    const valid: ValidItem[] = [];
     for (const [key, item] of Object.entries(inventory)) {
       const match = /^slot\.container:(\d+)$/.exec(key);
       const slot = match ? Number(match[1]) : -1;
@@ -170,9 +209,30 @@ function planContents({ pos, block }: BdxCell, writes: string[], degraded: Degra
         || item.count > maxStack(item.id) || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) {
         problems.push(`invalid item or slot ${slot}`);
       } else if (item.rawNbt || Object.keys(item.components).length) {
-        problems.push(`unsupported item NBT in slot ${slot}`);
+        const name = allowConsole && containerOk && block.id === 'minecraft:chest' ? displayNameOf(item) : null;
+        if (name) valid.push({ slot, item, customName: name });
+        else problems.push(`unsupported item NBT in slot ${slot}`);
       } else {
-        writes.push(`replaceitem block ${pos.join(' ')} slot.container ${slot} ${item.id} ${item.count} ${item.data}`);
+        valid.push({ slot, item });
+      }
+    }
+    const renamed = valid.some((v) => v.customName !== undefined);
+    if (allowConsole && containerOk && block.id === 'minecraft:chest' && renamed) {
+      const items: ConsoleItemSpec[] = valid.map((v) => ({
+        slot: v.slot,
+        id: v.item.id,
+        count: v.item.count,
+        data: v.item.data,
+        ...(v.customName !== undefined ? { customName: v.customName } : {}),
+      }));
+      containers.push({ pos, block: { id: block.id, states: block.states }, items });
+    } else {
+      for (const v of valid) {
+        if (v.customName !== undefined) {
+          problems.push(`unsupported item NBT in slot ${v.slot}`);
+          continue;
+        }
+        writes.push(`replaceitem block ${pos.join(' ')} slot.container ${v.slot} ${v.item.id} ${v.item.count} ${v.item.data}`);
       }
     }
   }
@@ -272,6 +332,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const degraded: Degraded[] = [];
   const warnings: string[] = [];
   const commandBlocks: CommandBlockPlan[] = [];
+  const consoleContainers: ConsoleContainerTask[] = [];
   const stats = { blocks: 0, fills: 0, setblocks: 0, commands: 0, skippedAir: 0, entities: 0 };
 
   const solid: BdxCell[] = [];
@@ -283,6 +344,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     solid.push({ pos: [c.pos[0] + ax, c.pos[1] + ay, c.pos[2] + az], block: c.block });
   }
   stats.blocks = solid.length;
+  const bounds = solid.length ? extentOf(solid) : undefined;
 
   const signMode = signModeOf(o.signMode);
   const signs: SignTask[] = [];
@@ -300,7 +362,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   if (signMode === 'verify') {
     for (const cell of solid) scheduleSign(cell);
     if (!signs.length) throw new Error('文件中没有可核对文字的普通告示牌');
-    return { signMode, signs, phases: [], commandBlocks, stats, degraded, warnings };
+    return { signMode, signs, bounds, consoleContainers: [], phases: [], commandBlocks, stats, degraded, warnings };
   }
 
   const prepare: string[] = [];
@@ -351,7 +413,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     place.push(setblock(c.pos, c.block));
     stats.setblocks++;
     if (signMode === 'write' && scheduleSign(c)) continue;
-    planContents(c, items, degraded);
+    planContents(c, items, degraded, consoleContainers, Boolean(o.nbtItems));
   }
   if (o.entities !== false && entities.length) {
     for (const e of entities) {
@@ -361,13 +423,15 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     }
   }
 
+  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个箱子里的命名物品将用控制台工作台导入`);
+
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');
 
   stats.commands = prepare.length + place.length + items.length + restore.length;
   if (!boxes.length && plain.length) warnings.push('fill merging is off: every block is a separate setblock');
   return {
-    signMode, signs, commandBlocks,
+    signMode, signs, bounds, consoleContainers, commandBlocks,
     phases: [phaseOf('prepare', prepare), phaseOf('place', place), phaseOf('items', items), phaseOf('restore', restore)].filter(
       (p) => p.batches.length > 0,
     ),

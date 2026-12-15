@@ -199,7 +199,7 @@ export function previewImport(config: GuiConfig, emit: (e: GuiEvent) => void): b
   }
   try {
     const loaded = loadStructureFile(target.file);
-    const plan = planImport(loaded.cells, loaded.entities, { at: target.at, signMode: target.signMode, entities: false });
+    const plan = planImport(loaded.cells, loaded.entities, { at: target.at, signMode: target.signMode, entities: false, nbtItems: true });
     const lo: [number, number, number] = [Infinity, Infinity, Infinity];
     const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     for (const c of loaded.cells) {
@@ -365,7 +365,7 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
       const target = config.import;
       if (!target) throw new Error('缺少导入目标（file / at）');
       const loaded = loadStructureFile(target.file);
-      const plan = planImport(loaded.cells, [], { at: target.at, signMode: target.signMode });
+      const plan = planImport(loaded.cells, [], { at: target.at, signMode: target.signMode, nbtItems: true });
       const warnings = [...loaded.warnings, ...plan.warnings];
       if (plan.signMode !== 'verify' && loaded.entities.length) warnings.push(`结构中有 ${loaded.entities.length} 个实体未导入`);
       for (const message of warnings.slice(0, 10)) emit({ type: 'log', level: 'warn', message });
@@ -383,7 +383,7 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
         maxY = Math.max(maxY, cy);
       }
       const center: [number, number, number] = [ax + Math.floor((minX + maxX) / 2), ay + maxY + 2, az + Math.floor((minZ + maxZ) / 2)];
-      const total = plan.stats.commands + plan.signs.length;
+      const total = plan.stats.commands + plan.signs.length + (plan.consoleContainers?.length ?? 0);
       stage('plan', 'done', `${plan.stats.commands} 条命令 / 命令方块 ${plan.commandBlocks.length} 个 / 告示牌 ${plan.signs.length} 块`);
       emit({ type: 'progress', phase: 'import', done: 0, total });
       stage('import', 'start');

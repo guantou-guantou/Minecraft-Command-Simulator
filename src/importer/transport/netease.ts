@@ -26,6 +26,7 @@ import { StackRequest, SlotType, pickRenamedInventoryStack, type StackResponseIt
 import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
+import type { ConsoleContainerResult, ConsoleContainerTask, ConsoleItemSpec } from '../console-task.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
@@ -36,6 +37,7 @@ import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGame
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { SendOutcome, SendResult, Transport, TransportStats } from '../transport.ts';
 import { CommandPacer } from '../runner.ts';
+import { fmtStates } from '../../engine/world.ts';
 
 export const NETEASE_PROTOCOL_VERSION = 898;
 export const RAKNET_PROTOCOL_RENTAL = 8;
@@ -1239,6 +1241,205 @@ export class NeteaseTransport implements Transport {
   }
 
   /**
+   * 导入器用：把一个箱子的全部物品（普通槽 + `display.Name` 槽）在高空控制台重做，
+   * 再用 clone 覆盖目标箱子。仅支持单个普通 chest；其它容器在 planner 侧降级。
+   */
+  async consoleContainer(task: ConsoleContainerTask, options?: { floorY?: number }): Promise<ConsoleContainerResult> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (task.block.id !== 'minecraft:chest') return { ok: false, detail: 'console: 目前只支持 chest' };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const step = async (cmd: string, ms = 180) => {
+      await this.sendBatch([cmd], { lingerMs: 0 }).catch(() => undefined);
+      await wait(ms);
+    };
+    const floorBlock = process.env.NC_CONSOLE_FLOOR ?? CONSOLE_FLOOR_BLOCK;
+    const height = options?.floorY !== undefined ? options.floorY - task.pos[1] : 16;
+    const layout = makeConsoleLayout(task.pos, task.pos, Number.isFinite(height) && height > 0 ? height : 16);
+    const [cx, cy, cz] = layout.container;
+    const [ax, ay, az] = layout.anvil;
+    const centerX = ax + 2;
+    const centerZ = az;
+    for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await wait(100);
+    const initialInv = this.invSlots.slice();
+    type InvSlot = { slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array };
+    const emptyHotbar = Array.from({ length: 9 }, (_, s) => s).filter((s) => !initialInv.some((v) => v.slot === s));
+    let workSlot = emptyHotbar[0];
+    let opener: InvSlot | undefined;
+    let borrow: { slot: number; item: InvSlot; parkSlot: number; parkedStackId: number; restored: boolean } | null = null;
+
+    if (workSlot !== undefined) {
+      opener = initialInv.find((v) => v.slot < 9 && v.slot !== workSlot && v.netId !== 0);
+      if (!opener) {
+        const emptyOpenerSlot = emptyHotbar.find((s) => s !== workSlot);
+        if (emptyOpenerSlot !== undefined) {
+          opener = { slot: emptyOpenerSlot, count: 0, stackId: 0, netId: 0, blockRt: 0, extra: new Uint8Array() };
+        }
+      }
+      if (!opener) return { ok: false, detail: 'console: 没有可用来开箱的手持物' };
+    } else {
+      // 热键栏满了：先把一件热键栏物品寄存到工作台箱子，腾出槽位，结束后再放回。
+      const candidate = initialInv.find((v) => v.slot < 9 && v.netId !== 0) as InvSlot | undefined;
+      const other = candidate ? initialInv.find((v) => v.slot < 9 && v.slot !== candidate.slot && v.netId !== 0) as InvSlot | undefined : undefined;
+      if (!candidate || !other) return { ok: false, detail: 'console: 热键栏没有可腾出的槽' };
+      const usedSlots = new Set(task.items.map((item) => item.slot));
+      const parkSlot = Array.from({ length: 27 }, (_, i) => i).find((s) => !usedSlots.has(s));
+      if (parkSlot === undefined) return { ok: false, detail: 'console: 工作台箱子没有空档寄存热键栏物品' };
+      workSlot = candidate.slot;
+      opener = other;
+      borrow = { slot: workSlot, item: candidate, parkSlot, parkedStackId: 0, restored: false };
+    }
+    const heldOpener = opener;
+    let buildCommands: string[];
+    try {
+      buildCommands = buildConsoleCommands(layout, floorBlock);
+    } catch (error) {
+      return { ok: false, detail: 'console: ' + (error instanceof Error ? error.message : String(error)) };
+    }
+    const closeOpen = async () => {
+      if (!this.link || !this.containerOpen) return;
+      const win = (this.containerOpen as { win: number }).win;
+      const cw = new Writer();
+      cw.u8(0x2f); cw.u8(win); cw.u8(0xf7); cw.bool(false);
+      this.link.send(cw.end()); await this.link.flush();
+      await wait(250);
+    };
+    const parkBorrowed = async (): Promise<boolean> => {
+      if (!borrow) return true;
+      const opened = await this.openAt(layout.container, heldOpener, { keepHeld: true });
+      if (!opened) return false;
+      await wait(300);
+      const take = new StackRequest(8)
+        .take(borrow.item.count, { container: 29, slot: borrow.slot, stackId: borrow.item.stackId }, { container: 60, slot: 0, stackId: 0 })
+        .withCause(-1);
+      this.link!.send(take.build()); await this.link!.flush();
+      const tr = await this.awaitStackResponse(2500);
+      if (!tr || tr.status !== 0) return false;
+      const place = new StackRequest(9)
+        .place(borrow.item.count, { container: 60, slot: 0, stackId: borrow.item.stackId }, { container: 7, slot: borrow.parkSlot, stackId: 0 })
+        .withCause(-1);
+      this.link!.send(place.build()); await this.link!.flush();
+      const pr = await this.awaitStackResponse(2500);
+      const parked = pr?.containers?.find((c) => c.container === 7 && c.slot === borrow!.parkSlot)?.stackId;
+      if (!pr || pr.status !== 0 || parked === undefined) return false;
+      borrow.parkedStackId = parked;
+      await closeOpen();
+      await wait(250);
+      return true;
+    };
+    const restoreBorrowed = async (): Promise<boolean> => {
+      if (!borrow || borrow.restored) return true;
+      if (!this.link || !this.joined) return false;
+      const opened = await this.openAt(layout.container, heldOpener, { keepHeld: true });
+      if (!opened) return false;
+      await wait(300);
+      const take = new StackRequest(20)
+        .take(borrow.item.count, { container: 7, slot: borrow.parkSlot, stackId: borrow.parkedStackId }, { container: 60, slot: 0, stackId: 0 })
+        .withCause(-1);
+      this.link.send(take.build()); await this.link.flush();
+      const tr = await this.awaitStackResponse(2500);
+      if (!tr || tr.status !== 0) return false;
+      const place = new StackRequest(21)
+        .place(borrow.item.count, { container: 60, slot: 0, stackId: borrow.parkedStackId }, { container: 12, slot: borrow.slot, stackId: 0 })
+        .withCause(-1);
+      this.link.send(place.build()); await this.link.flush();
+      const pr = await this.awaitStackResponse(2500);
+      if (!pr || pr.status !== 0) return false;
+      borrow.restored = true;
+      await closeOpen();
+      await wait(250);
+      return true;
+    };
+
+    let cleanupPlatform = true;
+    try {
+      await this.sendBatch(buildCommands, { lingerMs: 150 }).catch(() => undefined);
+      await wait(300);
+      // 工作台箱子必须和目标任务同方块状态，clone 过去才不会把朝向改掉。
+      this.blockRids.delete([cx, cy, cz].join(','));
+      await step(`setblock ${cx} ${cy} ${cz} air`, 100);
+      await step(`setblock ${cx} ${cy} ${cz} ${task.block.id}${fmtStates(task.block.states)}`, 150);
+      this.blockRids.delete([ax, ay, az].join(','));
+      await step(`setblock ${ax} ${ay} ${az} air`, 100);
+      await step(`setblock ${ax} ${ay} ${az} anvil`, 150);
+      await wait(250);
+      const landed = await this.moveTo([centerX, cy, centerZ]);
+      if (!landed) return { ok: false, detail: 'console: 没能传送到工作台' };
+      const checks = await this.sendBatch([
+        `testforblock ${layout.anvil.join(' ')} minecraft:anvil`,
+        `testforblock ${ax} ${ay - 1} ${az} ${floorBlock}`,
+      ], { lingerMs: 100 }).catch(() => null);
+      if (!checks || checks[0]?.outcome !== 'ok' || checks[1]?.outcome !== 'ok') {
+        return { ok: false, detail: `console: 平台自检失败 floor=${floorBlock}` };
+      }
+
+      if (borrow && !(await parkBorrowed())) {
+        cleanupPlatform = false;
+        return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台箱子' };
+      }
+
+      const ordinary = task.items.filter((item) => !item.customName);
+      if (ordinary.length) {
+        const writes = ordinary.map((item) =>
+          `replaceitem block ${cx} ${cy} ${cz} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
+        await this.sendBatch(writes, { lingerMs: 150 }).catch(() => undefined);
+        await wait(250);
+      }
+
+      for (const item of task.items.filter((v) => v.customName)) {
+        const name = item.customName!;
+        this.invSlots = this.invSlots.filter((v) => v.slot !== workSlot);
+        await step(`replaceitem entity @s slot.hotbar ${workSlot} air 1 0`, 100);
+        await step(`replaceitem entity @s slot.hotbar ${workSlot} ${item.id} ${item.count} ${item.data}`, 150);
+        let source = this.invSlots.find((v) => v.slot === workSlot && v.netId !== 0);
+        for (let t = 0; t < 2500 && !source; t += 100) {
+          await wait(100);
+          source = this.invSlots.find((v) => v.slot === workSlot && v.netId !== 0);
+        }
+        if (!source) return { ok: false, detail: `console: 放物品后没收到槽 ${workSlot} 的背包快照` };
+        const renamed = await this.anvilRename(name, { slot: workSlot, pos: layout.anvil });
+        if (!renamed.ok) return { ok: false, detail: 'console: ' + renamed.detail };
+        await closeOpen();
+        const result = pickRenamedInventoryStack(this.lastAnvilContainers, workSlot, name);
+        if (!result) return { ok: false, detail: `console: 改名响应里没有槽 ${workSlot}` };
+        const opened = await this.openAt(layout.container, heldOpener, { keepHeld: true });
+        if (!opened) return { ok: false, detail: 'console: 没打开工作台箱子' };
+        await wait(300);
+        const take = new StackRequest(10)
+          .take(result.count, { container: 29, slot: workSlot, stackId: result.stackId }, { container: 60, slot: 0, stackId: 0 })
+          .withCause(-1);
+        this.link!.send(take.build()); await this.link!.flush();
+        const tr = await this.awaitStackResponse(2500);
+        if (!tr || tr.status !== 0) return { ok: false, detail: 'console: 改名物品 take status=' + (tr ? tr.status : 'timeout') };
+        const place = new StackRequest(11)
+          .place(result.count, { container: 60, slot: 0, stackId: result.stackId }, { container: 7, slot: item.slot, stackId: 0 })
+          .withCause(-1);
+        this.link!.send(place.build()); await this.link!.flush();
+        const pr = await this.awaitStackResponse(2500);
+        if (!pr || pr.status !== 0) return { ok: false, detail: 'console: 改名物品 place status=' + (pr ? pr.status : 'timeout') };
+        await closeOpen();
+        await wait(250);
+      }
+
+      if (borrow && !(await restoreBorrowed())) {
+        cleanupPlatform = false;
+        return { ok: false, detail: 'console: 热键栏寄存物品没能放回' };
+      }
+      await this.sendBatch([cloneCommand(layout.container, task.pos)], { lingerMs: 150 }).catch(() => undefined);
+      await wait(450);
+      return { ok: true, detail: `consoleContainer ok chest=${task.pos.join(',')} items=${task.items.length}` };
+    } finally {
+      await closeOpen().catch(() => undefined);
+      if (borrow && !borrow.restored) {
+        const restored = await restoreBorrowed().catch(() => false);
+        if (!restored) cleanupPlatform = false;
+      }
+      if (cleanupPlatform) {
+        await this.sendBatch(cleanupConsoleCommands(layout), { lingerMs: 150 }).catch(() => undefined);
+      }
+    }
+  }
+
+  /**
    * 回读一个箱子，可选按 NBT 名匹配。
    *
    * 专项验证用：在箱子旁临时垫一格石头、把机器人传过去、用背包里一件未改动的物品开箱，
@@ -1445,7 +1646,7 @@ export class NeteaseTransport implements Transport {
    * 放铁砧 → 点击打开（ContainerOpen type=5）→ take→cursor → place→anvil_input →
    * optional+consume+place（custom_names=[name], cause=3 anvil_text）→ 结果放回原槽。
    */
-  async anvilRename(name: string, opts?: { slot?: number; pos?: [number, number, number] }): Promise<{ ok: boolean; detail: string }> {
+  async anvilRename(name: string, opts?: { slot?: number; pos?: [number, number, number]; held?: { slot: number; count: number; netId: number; blockRt: number; extra: Uint8Array } }): Promise<{ ok: boolean; detail: string }> {
     if (!this.link) return { ok: false, detail: 'not joined' };
     if (process.env.NC_POS) {
       const q = process.env.NC_POS.split(',').map(Number);
@@ -1455,6 +1656,8 @@ export class NeteaseTransport implements Transport {
     if (process.env.NC_PITCH !== undefined) this.selfPitch = Number(process.env.NC_PITCH);
     const src = opts?.slot !== undefined ? this.invSlots.find((x) => x.slot === opts.slot) : this.invSlots[0];
     if (!src) return { ok: false, detail: 'anvilRename: 没有可用的物品槽' };
+    // 主背包里的物品（slot >= 9）不能用来选热键栏；开铁砧 UI 时用另一个未改动的手持物品。
+    const held = opts?.held ?? src;
     if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] src=' + JSON.stringify(src) + ' selfPos=' + this.selfPos.join(',') + '\n');
     const cnt = src.count;
 
@@ -1504,12 +1707,12 @@ export class NeteaseTransport implements Transport {
       : blockFace === 2 ? [0, 0, -1] : blockFace === 3 ? [0, 0, 1] : blockFace === 1 ? [0, 1, 0] : [0, -1, 0];
     const resPos: [number, number, number] = src.blockRt !== 0
       ? [ax + faceOffDelta[0], ay + faceOffDelta[1], az + faceOffDelta[2]] : [ax, ay, az];
-    const hotbar = src.slot < 9 ? src.slot : 0;
+    const hotbar = held.slot < 9 ? held.slot : 0;
     {
       const mw = new Writer();
       mw.varint(0x1f); mw.varint64(ridBig);
-      mw.zigzag(src.netId); mw.u16le(src.count); mw.varint(0); mw.u8(0); mw.zigzag(src.blockRt);
-      mw.varint(src.extra.length); mw.bytes(src.extra);
+      mw.zigzag(held.netId); mw.u16le(held.count); mw.varint(0); mw.u8(0); mw.zigzag(held.blockRt);
+      mw.varint(held.extra.length); mw.bytes(held.extra);
       mw.u8(hotbar); mw.u8(hotbar); mw.u8(0);
       this.link.send(mw.end()); await this.link.flush();
       await new Promise((r) => setTimeout(r, 80));
@@ -1525,7 +1728,7 @@ export class NeteaseTransport implements Transport {
     }
     await new Promise((r) => setTimeout(r, 40));
     this.containerOpen = null;
-    this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace, src.netId, faceOff, hotbar, cnt, src.blockRt, src.extra));
+    this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace, held.netId, faceOff, hotbar, held.count, held.blockRt, held.extra));
     await this.link.flush();
     await new Promise((r) => setTimeout(r, 40));
     await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
@@ -2074,6 +2277,11 @@ export class NeteaseTransport implements Transport {
    * （network id / extra 不能编）。只用于专项实验，不接 runner。
    */
   async trySignPlaceWrite(pos: [number, number, number], front: string, back: string): Promise<{ ok: boolean; detail: string }> {
+    return this.placeAndWriteSignAt(pos, front, back);
+  }
+
+  /** 在指定位置垫一块支撑、放置告示牌并发送 56。平台留给调用方清理。 */
+  private async placeAndWriteSignAt(pos: [number, number, number], front: string, back: string): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
     const who = this.identity?.displayName;
     if (!who) return { ok: false, detail: 'no display name' };
@@ -2088,10 +2296,12 @@ export class NeteaseTransport implements Transport {
     };
     for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await wait(100);
     const initialInv = this.invSlots.slice();
+    const oakSignId = Number(process.env.NC_SIGN_ITEM_ID ?? 391);
     const forcedSlot = Number(process.env.NC_SIGN_ITEM_SLOT);
+    const existing = initialInv.find((v) => v.slot < 9 && v.netId === oakSignId);
     const signSlot = Number.isInteger(forcedSlot) && forcedSlot >= 0 && forcedSlot < 9
       ? forcedSlot
-      : Array.from({ length: 9 }, (_, s) => s).find((s) => !initialInv.some((v) => v.slot === s));
+      : existing?.slot ?? Array.from({ length: 9 }, (_, s) => s).find((s) => !initialInv.some((v) => v.slot === s));
     if (signSlot === undefined) return { ok: false, detail: 'sign place: 没有空的热键栏槽' };
 
     // 先把区块带起来，再垫一个可站立的 2 格平台（支撑牌的那格 + 站的那格）。
@@ -2110,15 +2320,19 @@ export class NeteaseTransport implements Transport {
     if (!rid) return { ok: false, detail: 'sign place: 拿不到支撑方块的 runtime id' };
 
     // 热键栏里已经有 oak_sign 时直接用进服时的快照；否则 replaceitem 后再等新的物品快照。
-    const oakSignId = Number(process.env.NC_SIGN_ITEM_ID ?? 391);
     let held = initialInv.find((v) => v.slot === signSlot && v.netId === oakSignId);
     if (!held) {
       await step(`replaceitem entity @s slot.hotbar ${signSlot} minecraft:oak_sign 1 0`, 250);
       held = this.invSlots.find((v) => v.slot === signSlot && v.netId === oakSignId);
-      for (let t = 0; t < 2000 && !held; t += 100) {
+      for (let t = 0; t < 1000 && !held; t += 100) {
         await wait(100);
         held = this.invSlots.find((v) => v.slot === signSlot && v.netId === oakSignId);
       }
+    }
+    if (!held && process.env.NC_SIGN_ITEM_SYNTH !== '0') {
+      // 实测这个服的 plain oak_sign 快照固定是 network id 391、extra 10 个零字节；
+      // replaceitem 不一定补发 window0，用相同形状兜底（可以用环境变量关掉）。
+      held = { slot: signSlot, count: 1, stackId: 0, netId: oakSignId, blockRt: 0, extra: new Uint8Array(10) };
     }
     if (!held) return { ok: false, detail: 'sign place: 拿不到 oak_sign 的物品快照' };
     if (process.env.NC_DEBUG) process.stderr.write(`[sign] place held net=${held.netId} extra=${held.extra.length} slot=${signSlot} rid=${rid}\n`);
@@ -2157,6 +2371,52 @@ export class NeteaseTransport implements Transport {
     await this.link.flush();
     await wait(900);
     return { ok: true, detail: `sign placed; OpenSignEditor at ${editorPos}; sent 56 slot=${signSlot} net=${held.netId}` };
+  }
+
+  /**
+   * 导入器用的告示牌写入：在高空临时平台放一块牌 → 写 56 → clone 到目标 → 恢复原告示牌
+   * 方块状态 → 回读目标。临时平台在结束后拆掉，不在目标旁边垫任何方块。
+   */
+  async writeSignPlaced(task: SignTask, options?: { tempY?: number }): Promise<SignResult> {
+    if (!this.link || !this.joined) return { sent: false, status: 'disconnected', detail: 'not joined' };
+    const [x, y, z] = task.pos;
+    const tempY = options?.tempY ?? y + 8;
+    if (tempY > 318 || tempY <= y) return { sent: false, status: 'error', detail: 'sign place: 临时工作台高度不合适' };
+    const temp: [number, number, number] = [x, tempY, z];
+    const support: [number, number, number] = [x, tempY - 1, z];
+    const standSupport: [number, number, number] = [x + 1, tempY - 1, z];
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let sent = false;
+    try {
+      const placed = await this.placeAndWriteSignAt(temp, task.front, task.back);
+      if (!placed.ok) return { sent: false, status: 'error', detail: placed.detail };
+      sent = true;
+      await this.sendBatch([`setblock ${task.pos.join(' ')} air`], { lingerMs: 100 }).catch(() => undefined);
+      await wait(250);
+      await this.sendBatch([cloneCommand(temp, task.pos)], { lingerMs: 150 }).catch(() => undefined);
+      await wait(450);
+      if (task.block) {
+        await this.sendBatch([`setblock ${task.pos.join(' ')} ${task.block.id}${fmtStates(task.block.states)}`], { lingerMs: 100 }).catch(() => undefined);
+        await wait(300);
+      }
+    } finally {
+      await this.sendBatch([
+        `setblock ${support.join(' ')} air`,
+        `setblock ${standSupport.join(' ')} air`,
+        `setblock ${temp.join(' ')} air`,
+      ], { lingerMs: 100 }).catch(() => undefined);
+    }
+    const arrived = await this.moveTo([x, y + 1, z]);
+    if (arrived) {
+      const dx = x + 0.5 - this.selfPos[0];
+      const dy = y + 0.5 - this.selfPos[1];
+      const dz = z + 0.5 - this.selfPos[2];
+      this.selfYaw = Math.atan2(-dx, dz) * 180 / Math.PI;
+      this.selfPitch = Math.atan2(-dy, Math.hypot(dx, dz)) * 180 / Math.PI;
+      await wait(200);
+    }
+    const verification = await this.syncSign(task, 'verify');
+    return { sent, status: verification.status, detail: arrived ? verification.detail : `未能站到目标旁：${verification.detail}` };
   }
 
   /**

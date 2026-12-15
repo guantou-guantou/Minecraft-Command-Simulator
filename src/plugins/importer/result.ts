@@ -8,13 +8,16 @@ export interface Classified {
   confirmed: { commands: number; itemSlots: number; signsMatched: number };
   failed: { stopped: string | null; notSent: number; commandBlocksUnsent: number; signFailures: { pos: number[]; detail: string }[] };
   skipped: { degraded: number; entities: number };
-  unconfirmed: { rejected: number; timeouts: number; commandBlocksSent: number; signsNotMatched: number };
+  unconfirmed: { rejected: number; timeouts: number; commandBlocksSent: number; signsNotMatched: number; containerSlotsNotOk: number };
 }
 
 const num = (s: Record<string, unknown>, k: string) => Number(s[k] ?? 0) || 0;
 
 export function classifyResult(summary: Record<string, unknown>, plan: ImporterPlanSummary | null): Classified {
-  const itemSlots = num(summary, 'itemSlotsOk');
+  const containerSlotsOk = num(summary, 'containerSlotsOk');
+  const commandItemSlots = Math.max(0, num(summary, 'itemSlotsOk') - containerSlotsOk);
+  const itemSlots = commandItemSlots + containerSlotsOk;
+  const containerSlotsNotOk = Math.max(0, num(summary, 'containerSlots') - containerSlotsOk);
   const commandBlocks = num(summary, 'commandBlocks');
   const commandBlocksSent = num(summary, 'commandBlocksSent');
   const signFailures = ((Array.isArray(summary.signFailures) ? summary.signFailures : []) as { pos: number[]; detail: string }[]).map((f) => ({ pos: f.pos, detail: f.detail }));
@@ -22,7 +25,7 @@ export function classifyResult(summary: Record<string, unknown>, plan: ImporterP
   const sent = num(summary, 'commands');
   const classified: Classified = {
     verdict: 'ok',
-    confirmed: { commands: Math.max(0, num(summary, 'ok') - itemSlots), itemSlots, signsMatched: num(summary, 'signsMatched') },
+    confirmed: { commands: Math.max(0, num(summary, 'ok') - commandItemSlots), itemSlots, signsMatched: num(summary, 'signsMatched') },
     failed: {
       stopped,
       notSent: plan && stopped ? Math.max(0, plan.commands - sent) : 0,
@@ -35,13 +38,14 @@ export function classifyResult(summary: Record<string, unknown>, plan: ImporterP
       timeouts: num(summary, 'timeouts'),
       commandBlocksSent,
       signsNotMatched: Math.max(0, num(summary, 'signsSent') - num(summary, 'signsMatched')),
+      containerSlotsNotOk,
     },
   };
   const f = classified.failed;
   if (f.stopped || f.notSent || f.commandBlocksUnsent || f.signFailures.length) classified.verdict = 'failed';
   else {
     const u = classified.unconfirmed;
-    if (u.rejected || u.timeouts || u.commandBlocksSent || u.signsNotMatched || classified.skipped.degraded || classified.skipped.entities) classified.verdict = 'partial';
+    if (u.rejected || u.timeouts || u.commandBlocksSent || u.signsNotMatched || u.containerSlotsNotOk || classified.skipped.degraded || classified.skipped.entities) classified.verdict = 'partial';
   }
   return classified;
 }

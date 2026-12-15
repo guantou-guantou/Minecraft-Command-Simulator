@@ -1,5 +1,5 @@
 import type { BdxCell } from '../../bdx/bdx.ts';
-import type { Vec3 } from '../../language/types.ts';
+import type { BlockStates, Vec3 } from '../../language/types.ts';
 import type { Nbt } from '../../nbt/nbt.ts';
 
 export type SignMode = 'skip' | 'write' | 'verify';
@@ -7,6 +7,8 @@ export interface SignTask {
   pos: Vec3;
   front: string;
   back: string;
+  /** 原告示牌方块类型/状态；写入后恢复用（文字写入不会改它）。 */
+  block?: { id: string; states: BlockStates };
 }
 
 export interface SignResult {
@@ -43,7 +45,7 @@ export function signSource({ pos, block }: BdxCell): SignSource | null {
   if ((front === undefined && back === undefined) || (FrontText && front === undefined) || (BackText && back === undefined)) {
     return { problem: '告示牌文字字段缺失或类型错误' };
   }
-  const task = { pos, front: front ?? '', back: back ?? '' };
+  const task: SignTask = { pos, front: front ?? '', back: back ?? '', block: { id: block.id, states: block.states } };
   return IsWaxed?.v || styled(FrontText) || styled(BackText)
     ? { task, problem: '只核对文字，未还原告示牌样式或涂蜡状态' } : { task };
 }

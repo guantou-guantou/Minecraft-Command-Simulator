@@ -256,10 +256,11 @@ Sign text defaults to `skip`. The desktop selector and `--sign-mode` on the CLI 
 - `verify` uses the same structure file and original paste coordinates after rejoining. The bot can move to signs. It sends no placement commands, item changes, command block updates or sign edits. No readable source signs is an error.
 
 Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain command export cannot carry sign edits.
-The probe path in `auth --sign` with `NC_SIGN_PLACE=1` now writes signs on the live rental server
-(see "Sign placement probe" below). The `sign-mode=write` used by the importer/runner still takes
-the older click-the-existing-sign path and has not been switched over, so treat it as experimental
-and confirm the text in the game afterwards; `verify` is unaffected.
+On the NetEase transport, `sign-mode=write` now uses the placement writer (see the section
+below): it places a sign on a temporary workbench above the structure, sends `BlockActorData(56)`,
+clones the sign to the target, restores the target block id/states, then verifies the target by a
+fresh click/read. Transports without the placement method keep the older click-based path. The
+`NC_SIGN_PLACE=1` entry on `auth --sign` remains available for a direct single-sign probe.
 The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched text, invalid target or skipped edit prevents a complete result. The offline fake link in `tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a separate session to test persistence.
 
 ## Content planning and reporting
@@ -564,16 +565,24 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
 - The console workbench flow (`setblock` a platform, anvil rename, open chest, stack move, clone)
   now completes on the live server and logs `consoleImport ok`. A new session then read the target
   chest back: slot 1 held the renamed item with its 87-byte NBT buffer containing the expected
-  custom name. The flow is still a probe and is not wired into `plan/run` yet; the in-game client
-  has not been checked visually.
+  custom name.
+- The importer now uses this workbench for chest items whose only NBT is `tag.display.Name` (the
+  GUI/CLI live paths pass `nbtItems: true` to the planner). The whole chest is rebuilt on the
+  workbench — ordinary stacks via `replaceitem`, named stacks via the anvil — then cloned to the
+  target with the source chest's block states. Planning gives those items a `consoleContainers`
+  task and the runner counts their slots in `containerSlots`/`itemSlots`. Scope is deliberately
+  narrow: only `minecraft:chest`, and only `display.Name`; other tags, components, other container
+  types and double-chest pairing still degrade. When the hotbar is full, one hotbar item is parked
+  in the workbench chest and put back before cloning.
 - Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
   `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
   next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
   The probe then removes the temporary block and the temporary floor used to stand on.
 
-The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.ts` and
-`NeteaseTransport.anvilRename` / `consoleImportDemo`. The 148-response selection helper has
-offline tests in `tests/importer-item-stack.test.ts`.
+The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.ts`,
+`NeteaseTransport.anvilRename`, `consoleContainer` and `writeSignPlaced`. Planning and the runner
+carry `consoleContainers` and `consoleContainer` tasks; tests live in
+`tests/importer-item-stack.test.ts` and `tests/importer-console-task.test.ts`.
 
 ## Console floor and sign placement probe (measured 2026-12-15)
 
@@ -589,16 +598,19 @@ offline tests in `tests/importer-item-stack.test.ts`.
   after placement was accepted: the same-session read-back matched, and a new session after reconnect
   read back the same front/back text. The 56 uses the client field order, `LockedForEditingBy = -1`,
   and `TextOwner` set to the player's XUID.
-- This is still a probe: the runner's `sign-mode=write` path has not been switched to placement, and
-  the in-game client has not been checked visually. The temporary stone supports remain at the test
-  coordinates.
+- The NetEase runner now uses this placement method for `sign-mode=write`: it places the sign on
+  a temporary workbench above the structure bounds, writes it, clones it to the target, restores
+  the source block id/states with `setblock` (text survives the state/id rewrite), then moves beside
+  the target and verifies it by a fresh click/read. `NC_SIGN_PLACE=1` remains for the standalone
+  CLI probe. The in-game client has not been checked visually in this round.
 
 ## Still open
 
-1. **Block-entity NBT (signs).** Reading works, and the **placement probe** above now writes signs;
-   the runner's older click-after-`setblock` sign write has not been switched over yet. The history
-   below records why that click-only path failed. The official client's own save packet was read
-   (the method is kept in private notes), which settled the remaining questions about its contents:
+1. **Block-entity NBT (signs).** Reading works, and the placement writer is now used by the NetEase
+   runner for `sign-mode=write`. The history below records why the older click-only path failed; that
+   path remains only as a fallback for transports without the placement method. The official
+   client's own save packet was read (the method is kept in private notes), which settled the
+   remaining questions about its contents:
 
    - the client's `BlockActorData` is **349 bytes**, field order `BackText`, `FrontText`, `IsWaxed`,
      `LockedForEditingBy`, `id`, `isMovable`, `x`, `y`, `z`;
@@ -647,8 +659,9 @@ offline tests in `tests/importer-item-stack.test.ts`.
 
    So the join does not appear to be missing packets. What remains is either a field inside one of
    them or server-side accounting tied to the client instance — and telling those apart needs the
-   a way to read the client's send path before encryption. That click-only path is still what
-   `sign-mode=write` uses; the placement probe above is the path that now works.
+   a way to read the client's send path before encryption. That click-only path is now only the
+   fallback for transports without the placement method; the placement writer above is the working
+   path.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
@@ -657,11 +670,11 @@ offline tests in `tests/importer-item-stack.test.ts`.
    packet id is a two-byte varint (`81 01`), which the server parses as a `Login` with a garbage
    body and answers by dropping the session.
 
-2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename and chest-transfer pieces now
-   work on the live rental server (see the section above), and the cloned chest was read back after
-   a reconnect. They are still probes: not part of `plan/run`, only `display.Name` through an anvil
-   is covered. Enchantments, heads, banners and nested containers still need their own working
-   flows; commands cannot write those NBT fields.
+2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename and chest-transfer pieces
+   work on the live rental server (see the section above), the cloned chest was read back after a
+   reconnect, and the runner now executes `consoleContainers` for chest items whose only NBT is
+   `display.Name`. Enchantments, heads, banners, nested containers and non-chest containers still
+   need their own working flows; commands cannot write those NBT fields.
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.

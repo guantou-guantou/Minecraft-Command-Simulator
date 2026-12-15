@@ -389,6 +389,7 @@ const main = async (): Promise<number> => {
       const at = parseAt(values.at, positionals.slice(1));
       const loaded = loadStructureFile(values.file);
       const plan = planImport(loaded.cells, values['pack-entities'] ? loaded.entities : [], {
+        nbtItems: true,
         at,
         signMode,
         batchSize: values.batch ? Number(values.batch) : undefined,
@@ -731,7 +732,7 @@ const main = async (): Promise<number> => {
           // 端到端：结构文件 → plan（含命令方块 78）→ runPlan
           const loaded = loadStructureFile(values['import-file'] as string);
           const planAt = parseAt(values['import-at'] as string | undefined);
-          const plan = planImport(loaded.cells, loaded.entities ?? [], { at: planAt, fills: true, signMode });
+          const plan = planImport(loaded.cells, loaded.entities ?? [], { at: planAt, fills: true, signMode, nbtItems: true });
           process.stdout.write(
             `plan: ${plan.stats.blocks} 格 / ${plan.stats.commands} 命令 / 命令方块 ${plan.commandBlocks.length} 个 / 降级 ${plan.degraded.length}\n`,
           );
