@@ -320,7 +320,7 @@ test('告示牌模式在租赁服和大厅完整传递，非法值不会回落�
   for (const target of [{ serverNumber: '12345678' }, { roomId: '1234567890123456789' }]) {
     const config = (signMode?: string) => bridge.buildConfig({ ...target, login: { kind: 'session', uid: 'test', token: 'test' },
       file: 'sample.bdx', at: [0, 64, 0], signMode });
-    assert.equal(validateConfig(config()).import?.signMode, 'skip');
+    assert.equal(validateConfig(config()).import?.signMode, 'write');
     for (const mode of ['write', 'verify', 'skip']) assert.equal(validateConfig(config(mode)).import?.signMode, mode);
     assert.throws(() => validateConfig(config('wrong')), /告示牌模式/);
   }

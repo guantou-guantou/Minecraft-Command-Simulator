@@ -18,7 +18,7 @@ export interface SignResult {
 }
 
 export function signModeOf(value: unknown): SignMode {
-  if (value === undefined) return 'skip';
+  if (value === undefined) return 'write';
   if (value === 'skip' || value === 'write' || value === 'verify') return value;
   throw new Error('告示牌模式必须是 skip / write / verify');
 }

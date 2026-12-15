@@ -25,7 +25,7 @@ const linkKeyFile = (userData) => path.join(userData, 'importer-link-key.bin');
 const riskFile = (userData) => path.join(userData, 'importer-risk-blocked');
 const RISK_COOLDOWN_MS = () => Number(process.env.NC_RISK_COOLDOWN_MS ?? 30 * 60 * 1000);
 /** Bump when the risk text the user has to accept changes: everyone is asked again. */
-const CONSENT_VERSION = 2;
+const CONSENT_VERSION = 3;
 
 const readJson = (file) => {
   try {

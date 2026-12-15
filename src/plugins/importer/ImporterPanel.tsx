@@ -36,7 +36,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [serverNumber, setServerNumber] = useState('');
   const [serverId, setServerId] = useState('');
   const [serverPassword, setServerPassword] = useState('');
-  const [signMode, setSignMode] = useState<'skip' | 'write' | 'verify'>('skip');
+  const [signMode, setSignMode] = useState<'skip' | 'write' | 'verify'>('write');
   const [file, updateFile] = useState('');
   const [artifact,setArtifact]=useState<ImportArtifact>();
   const transfer=useContext(ImportTransfer);

@@ -17,7 +17,7 @@ import type { Nbt } from '../nbt/nbt.ts';
 import type { ConsoleContainerTask, ConsoleItemSpec } from './console-task.ts';
 
 export interface PlanOptions {
-  /** Opt in to text writes, or check an existing structure without placing any blocks. */
+  /** Sign text mode; structure imports default to `write`. `verify` checks existing signs without placing blocks. */
   signMode?: SignMode;
   /** Where the structure's relative (0,0,0) goes in the world. */
   at: Vec3;

@@ -16,17 +16,18 @@ const cell: BdxCell = { pos: [0,0,0], block: { id: 'minecraft:standing_sign', st
   entityNbt: buildSignNbt([91, 7, 3], task.front, task.back) } };
 const write = planImport([cell], [], { at, signMode: 'write' });
 
-test('BDX 与 mcstructure 用粘贴位置，默认跳过，写入模式保留空面和换行', () => {
+test('BDX 与 mcstructure 用粘贴位置，默认写入双面文字，显式 skip 才跳过', () => {
   const bdx = bdxToCells(parseBdx(buildBdx([cell]).content)).cells;
   const mc = templateCells(importMcstructure(exportMcstructure({ size: [1,1,1], blocks: [cell.block], origin: [3,4,5], entities: [] })));
   for (const cells of [bdx, mc]) {
-    const skip = planImport(cells, [], { at });
-    assert.equal(skip.signs.length, 0);
-    assert.equal(skip.degraded.length, 1);
-    const p = planImport(cells, [], { at, signMode: 'write' });
+    const p = planImport(cells, [], { at });
+    assert.equal(p.signMode, 'write');
     assert.deepEqual(p.signs, [task]);
     assert.deepEqual(p.degraded, []);
     assert.equal(p.phases[0].batches[0][0], 'setblock -6 80 12 minecraft:standing_sign');
+    const skip = planImport(cells, [], { at, signMode: 'skip' });
+    assert.equal(skip.signs.length, 0);
+    assert.equal(skip.degraded.length, 1);
   }
 });
 

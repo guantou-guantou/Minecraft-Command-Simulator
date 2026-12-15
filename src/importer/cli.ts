@@ -27,7 +27,7 @@ import { peAuth, type PeTemplate } from './naccount/pe.ts';
 import { LOGIN_TEMPLATE as loginTemplate } from './naccount/login-template.ts';
 import { generateIdentityKey } from './net/crypto.ts';
 import { inlineIdentity, loadKey } from './identity.ts';
-import { signModeOf, type SignResult, type SignTask } from './nbt/sign.ts';
+import { signModeOf, type SignMode, type SignResult, type SignTask } from './nbt/sign.ts';
 import { planImport } from './plan.ts';
 import { buildCommandBlockUpdate } from './netease/block-entity.ts';
 import { importComplete, runPlan } from './runner.ts';
@@ -66,13 +66,13 @@ const USAGE = `usage:
   session-info --file session.json      (checks a session file without connecting; prints no tokens)
   import --file scene.bdx|scene.mcstructure --at X Y Z   (quote the three numbers: --at "0 64 0")
          [--batch N] [--no-fills] [--clear box] [--pack-entities] [--batch-delay MS]
-         [--sign-mode skip|write|verify] [--dry-run]
+         [--sign-mode skip|write|verify (default write)] [--dry-run]
          [--journal FILE] [--address HOST:PORT --protocol N --auth ...]
   chain  --uid U --token T --server-id S [--display NAME] [--key client_key.pem] [--out chain.json]
          (binds a link session, asks NetEase for a login chain and the rental address)
   auth   --account EMAIL --password-file FILE --server-id S [--server-code C]
          (mpay login -> uni_sauth -> pe-authentication -> chain -> address, all in one go)
-         [--connect --import-file FILE --import-at "0 64 0" --sign-mode skip|write|verify]
+         [--connect --import-file FILE --import-at "0 64 0" --sign-mode skip|write|verify (default write)]
          (write imports the structure and checks both sides, verify only visits existing signs)
   explain-auth
 `;
@@ -169,7 +169,13 @@ const main = async (): Promise<number> => {
     return 3;
   }
   const command = positionals[0];
-  const signMode = signModeOf(values['sign-mode']);
+  // Normal structure imports default to writing sign text. Plain command exports and
+  // standalone probes cannot carry sign tasks, so they keep the old skip default unless
+  // --sign-mode is passed explicitly.
+  const importCommand = command === 'import' || (command === 'auth' && Boolean(values['import-file']) && Boolean(values.connect));
+  const standingOnly = Boolean(values.click || values.sign || values.cmdblock || values['for-executor']);
+  const defaultSignMode: SignMode = importCommand && !standingOnly ? 'write' : 'skip';
+  const signMode = signModeOf(values['sign-mode'] ?? defaultSignMode);
   if (signMode !== 'skip' && command !== 'import' && !(command === 'auth' && values['import-file'])) {
     throw new Error('--sign-mode requires import or auth --import-file');
   }

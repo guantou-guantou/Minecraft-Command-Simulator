@@ -86,7 +86,7 @@ test('容器写入单独统计，告示牌跳过、物品被拒不得报告完�
       'slot.container:2': { id: 'minecraft:apple', count: 1, data: 0, components: {} },
     } } },
     { pos: [1,0,0], block: { id: 'minecraft:standing_sign', states: {}, entityNbt: compound({ Text: string('例子') }) } },
-  ], [], { at });
+  ], [], { at, signMode: 'skip' });
   const s = await runPlan(new MockTransport(), p, { phaseGapMs: 0 });
   assert.equal(s.itemSlots, 1);
   assert.equal(s.itemSlotsOk, 1);

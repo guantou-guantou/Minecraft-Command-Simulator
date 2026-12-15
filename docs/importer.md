@@ -250,28 +250,45 @@ These were measured against a live rental server; do not "clean them up".
   `UpdateBlock` (this one pushes none, even after `setblock`) still opens the editor when the field
   is 0. `writeSign` therefore defaults the id to 0 and only waits for `UpdateBlock` when one arrives.
 - Network NBT uses unsigned string lengths and ZigZag integers, including collection lengths.
-  The sign sample now round-trips byte-for-byte. The experimental sign check compares both
-  UTF-8 Text fields by name. Live persistence still needs confirmation.
+  The sign sample round-trips byte-for-byte. The sign check compares both UTF-8 Text fields by
+  name. Live NetEase runs have written and read back both faces; see "Sign text" below.
 
-### Sign text (experimental)
+### Sign text
 
-Sign text defaults to `skip`. The desktop selector and `--sign-mode` on the CLI offer two additional modes.
+Sign text defaults to `write` for structure imports, in the desktop panel and for the CLI
+`import` / `auth --import-file --connect` paths. `--sign-mode` still offers `skip`, `write`, and
+`verify`; `skip` remains available when command export cannot carry sign tasks.
 
-- `write` imports the structure and attempts text updates on ordinary standing and wall signs after confirmed placement. The importer reads the target first, edits only the two text fields and their filtered counterparts, and checks a fresh reply. An empty string clears that face. A matching sign needs no edit. Wax and styling are outside the scope of text import.
-- `verify` uses the same structure file and original paste coordinates after rejoining. The bot can move to signs. It sends no placement commands, item changes, command block updates or sign edits. No readable source signs is an error.
+- `write` (default) imports the structure, places each source sign on the fixed console, writes both
+  FrontText and BackText plus their filtered fields with `BlockActorData(56)`, copies it to the
+  target, restores the target block id/states, and verifies both faces with a fresh read. An empty
+  string clears that face. Wax and styling are outside the scope of text import.
+- `skip` leaves sign blocks untouched and does not write text.
+- `verify` uses the same structure file and original paste coordinates after rejoining. The bot can
+  move to signs. It sends no placement commands, item changes, command block updates or sign edits.
+  No readable source signs is an error.
 
-Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain command export cannot carry sign edits.
-On the NetEase transport, `sign-mode=write` now uses the placement writer (see the section
-below): it places a sign on a temporary workbench above the structure, sends `BlockActorData(56)`,
-clones the sign to the target, restores the target block id/states, then verifies the target by a
-fresh click/read. Transports without the placement method keep the older click-based path. The
-`NC_SIGN_PLACE=1` entry on `auth --sign` remains available for a direct single-sign probe.
-The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched text, invalid target or skipped edit prevents a complete result. The offline fake link in `tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a separate session to test persistence.
+Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign
+tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain
+command export cannot carry sign edits.
+On the NetEase transport, `write` uses the placement writer described below: it places each sign on
+a temporary workbench, sends `BlockActorData(56)`, copies it to the target, restores the target
+block id/states, then verifies both faces by a fresh read. Transports without the placement method
+keep the older click-based fallback. The `NC_SIGN_PLACE=1` entry on `auth --sign` remains available
+for a direct single-sign probe.
+Live verification: on 2026-12-16 the 96×96 test structure at `200 -60 600` wrote and read back all
+36 ordinary standing signs; every sign's FrontText and BackText matched on a fresh read (36/36).
+The standalone placement probe also survived a reconnect. Wall signs and other sign variants are
+not separately validated yet, and wax/styling remain out of scope.
+The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched
+text, invalid target or skipped edit prevents a complete result. The offline fake link in
+`tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a
+separate session to test persistence.
 
 ## Content planning and reporting
 
 The Electron bridge forwards lobby room IDs as strings, separately from rental numbers.
-The risk notice is version 2 because imports can overwrite occupied container slots.
+The risk notice is version 3 because imports can overwrite occupied container slots and sign text.
 After placement, the `items` phase writes ordinary stacks to their original slots. Unknown
 metadata, invalid slots and complex items are reported in `degraded`. Opaque item tags stay
 with the stack through file conversion. Never flatten a tagged stack to an ordinary item.
@@ -611,7 +628,7 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   original parked hotbar item is restored if possible, and the runner stops instead of clearing the
   workbench. On success the platform is filled with air and the ticking area is removed.
 - Live verification on 2026-12-16 with the 96x96 test structure at `200 -60 600`: 7395 commands,
-  0 rejected, 0 timeouts, 144/144 container slots confirmed, 36/36 signs matched, exit 0; the
+  0 rejected, 0 timeouts, 144/144 container slots confirmed, 36/36 signs matched on both sides, exit 0; the
   console-ticking area was removed and the platform was cleaned.
 - The old single `consoleContainer`/`writeSignPlaced` methods remain as fallbacks for transports
   without the batch API; the live NetEase path uses `beginConsole` / `consoleContainers` /
@@ -640,15 +657,17 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
   a temporary workbench above the structure bounds, writes it, clones it to the target, restores
   the source block id/states with `setblock` (text survives the state/id rewrite), then moves beside
   the target and verifies it by a fresh click/read. `NC_SIGN_PLACE=1` remains for the standalone
-  CLI probe. The in-game client has not been checked visually in this round.
+  CLI probe. The text fields are protocol-verified; the rendered block has not had a separate
+  player visual check.
 
-## Still open
+## Still open and resolved history
 
-1. **Block-entity NBT (signs).** Reading works, and the placement writer is now used by the NetEase
-   runner for `sign-mode=write`. The history below records why the older click-only path failed; that
-   path remains only as a fallback for transports without the placement method. The official
-   client's own save packet was read (the method is kept in private notes), which settled the
-   remaining questions about its contents:
+1. **Sign block NBT — resolved for the placement path.** Reading works, and the placement writer is
+   the working path used by the NetEase runner for the default `sign-mode=write`. The history below
+   records why the older click-only path failed; that path remains only as a fallback for transports
+   without the placement method. The double-sided live verification is in the "Sign text" section
+   above. The official client's own save packet was read (the method is kept in private notes), which
+   settled the remaining questions about its contents:
 
    - the client's `BlockActorData` is **349 bytes**, field order `BackText`, `FrontText`, `IsWaxed`,
      `LockedForEditingBy`, `id`, `isMovable`, `x`, `y`, `z`;
@@ -660,9 +679,10 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
      position inside the block, and the sign's block runtime id.
 
    With all of that in place — hand-placed sign, arrival confirmed to zero blocks, correct facing,
-   20 Hz reporting, no impostor `setblock` — the read path returns the real text and the write is
-   still discarded. Every observable was checked before that conclusion was accepted: packet
-   contents, distance, facing, session, item in hand, timings at both ends of the range.
+   20 Hz reporting, no impostor `setblock` — the click-only path returns the real text but the write
+   is still discarded. Every observable was checked before that conclusion was accepted: packet
+   contents, distance, facing, session, item in hand, timings at both ends of the range. This history
+   applies to the fallback path only; the placement writer is the working path.
 
    One more fact matters as much as the packet shape: **the first `tp` issued after joining is
    routinely ignored** — the command is acknowledged, the entity does not move, and every later
