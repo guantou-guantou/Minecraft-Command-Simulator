@@ -149,6 +149,7 @@ function buildMenu() {
         { label: T('tick1'), accelerator: 'F6', click: action('tick') },
         { label: T('tick20'), accelerator: 'Shift+F6', click: action('tick20') },
         { label: T('reset'), accelerator: 'Shift+F5', click: action('reset') },
+        { label: T('breakpoint'), accelerator: 'F9', click: action('breakpoint') },
         { type: 'separator' },
         { label: T('buildProject'), accelerator: 'CmdOrCtrl+Shift+B', click: action('buildProject') },
       ],

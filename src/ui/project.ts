@@ -26,6 +26,7 @@ const folderOf = (data: ProjectFiles): Folder => {
 export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStateAction<Docs>>) {
   const [lang] = useLang();
   const zh = lang === 'zh';
+  const [breakpointMoves,setBreakpointMoves]=useState<Move[]>();
   const [folder, setFolder] = useState<Folder>();
   const [draft, setDraft] = useState<{ base: Folder; value: Settings }>();
   const [saving, setSaving] = useState(false);
@@ -72,6 +73,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   }
   function sync(data: ProjectFiles, change?: FileChange) {
     const next = folderOf(data);
+    if (change?.kind==='rename' && !change.copy) setBreakpointMoves(change.moves);
     setFolder(next);
     setWarning(next.error ?? '');
     set((prev) => {
@@ -340,7 +342,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     history, stopBuild, build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
     overlay,setOverlay,openSettings,editConfig,saveConfig,transfer,command,handoff,include,trash,references,roots,
     compare: () => { if (conflict) setOverlay({title:'磁盘版本 / 本地编辑',text:byPath.get(conflict.path!)!.content+'\n\n──── 本地编辑 ────\n'+conflict.text}); },
-    folder, file, project, selected, members, buffer, request, visit, changeFile, refresh: () => void refresh(), warning, conflict,
+    folder, file, project, selected, members, buffer, breakpointMoves, request, visit, changeFile, refresh: () => void refresh(), warning, conflict,
     reload: async () => {
       if (!conflict) return;
       if (await api.choose(zh ? '放弃本地编辑并重新加载？' : 'Discard local edits and reload?', zh ? ['重新加载','取消'] : ['Reload','Cancel']) === 0)

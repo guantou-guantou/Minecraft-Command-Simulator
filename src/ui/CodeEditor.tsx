@@ -1,3 +1,4 @@
+import { breakpointGutter, setDots, type BreakpointEditor } from './breakpointGutter.ts';
 import { useEffect, useRef, type RefObject } from 'react';
 import { Annotation, Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, keymap, lineNumbers, type DecorationSet, type ViewUpdate, ViewPlugin } from '@codemirror/view';
@@ -21,7 +22,9 @@ export interface EditorHandle {
 }
 
 export interface Navigation { file: string; paths: string[]; definition(pos: number): boolean }
+
 interface Props {
+  bp?:BreakpointEditor;
   navigation?: Navigation;
   value: string;
   onChange: (v: string) => void;
@@ -186,10 +189,10 @@ const ZH_PHRASES: Record<string, string> = {
 
 const TYPE_OF: Record<Candidate['kind'], string> = { command: 'function', keyword: 'keyword', value: 'constant', variable: 'variable', param: 'property' };
 
-export function CodeEditor({ value, onChange, onCursor, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra, navigation }: Props) {
+export function CodeEditor({ bp, value, onChange, onCursor, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra, navigation }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef({ onChange, onCursor, scene, navigation });
-  live.current = { onChange, onCursor, scene, navigation };
+  const live = useRef({ bp, onChange, onCursor, scene, navigation });
+  live.current = { bp, onChange, onCursor, scene, navigation };
   const history$ = useRef<Record<string, number>>(loadHistory());
   const wrapC = useRef(new Compartment());
   const langC = useRef(new Compartment());
@@ -277,6 +280,7 @@ export function CodeEditor({ value, onChange, onCursor, errLines, spans = NO_SPA
       doc: value,
       extensions: [
         theme,
+        breakpointGutter(n=>live.current.bp?.toggle(n)),
         lineNumbers({ formatNumber: (n, s) => numbersFor(s)[n - 1] ?? '' }),
         history(),
         drawSelection(),
@@ -313,7 +317,10 @@ export function CodeEditor({ value, onChange, onCursor, errLines, spans = NO_SPA
             const line = u.state.doc.lineAt(pos);
             live.current.onCursor(line.number, pos - line.from + 1);
           }
-          if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) live.current.onChange(u.state.doc.toString());
+          if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) {
+            live.current.bp?.edit(u);
+            live.current.onChange(u.state.doc.toString());
+          }
         }),
         extra ?? [],
       ],
@@ -335,6 +342,10 @@ export function CodeEditor({ value, onChange, onCursor, errLines, spans = NO_SPA
     const head = Math.min(v.state.selection.main.head, value.length);
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: head }, annotations: External.of(true) });
   }, [value, editorRef]);
+
+  useEffect(()=>{
+    editorRef.current?.view?.dispatch({effects:setDots.of(bp?.dots??new Map())});
+  },[bp?.dots,value,editorRef]);
 
   useEffect(() => {
     editorRef.current?.view?.dispatch({ effects: setMarks.of({ err: errLines, cur: curLine, spans }) });

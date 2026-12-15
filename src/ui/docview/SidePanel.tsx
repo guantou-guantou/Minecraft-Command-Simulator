@@ -1,3 +1,4 @@
+import { BreakpointList } from '../Breakpoints.tsx';
 import { ImportTransfer } from '../importTransfer.ts';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PanelSpec, PluginContext, PluginHost } from '../../plugins/host.ts';
@@ -94,6 +95,7 @@ export function SidePanel({ group, text, cat, hidden, width, host, s, program, s
       <div className="sidebody">
         {cat === 'world' && <WorldStatus sim={sim} />}
         {cat === 'project' && group && <ProjectTree group={group} files={files}/>}
+        {cat === 'script' && <BreakpointList/>}
         {cat === 'script' && <Outline program={program} text={text} group={group} project={s.project}
           whole={whole} setWhole={setWhole} jump={jump}/>}
         {cat === 'ai' && ai}

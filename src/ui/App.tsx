@@ -133,6 +133,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     run: view('run'),
     tick: view('tick'),
     tick20: view('tick20'),
+    breakpoint: view('breakpoint'),
     reset: view('reset'),
     resetLayout: () => setLayout({ ...DEFAULT_LAYOUT }),
     'lang:zh': () => setLang('zh'),

@@ -1,3 +1,4 @@
+import { BreakpointContext, useBreakpoints } from './Breakpoints.tsx';
 import { ImportTransfer } from './importTransfer.ts';
 import type { ImportArtifact } from '../project/preview.ts';
 import { Icon } from './Icon.tsx';
@@ -37,6 +38,7 @@ export interface ViewActions {
   run(): void;
   tick(): void;
   tick20(): void;
+  breakpoint(): void;
   reset(): void;
 }
 
@@ -197,7 +199,12 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     setTimeout(() => jumpNow(line, span), 340);
   };
 
+  const bp=useBreakpoints(doc,group,program,project,jump);
   register(doc.id, {
+    breakpoint:()=>{
+      const view=editor.current?.view;
+      if (view) bp.toggle(view.state.doc.lineAt(view.state.selection.main.head).number);
+    },
     pause: () => s.setPlaying(false),
     run: s.run,
     tick: act(() => sim.advance(1)),
@@ -294,6 +301,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     sourceVersion: code, testsBlocked: s.invalid, worldStale: s.stale, sourceLabel: s.running?.label, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump: runtimeJump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
 
   return (
+    <BreakpointContext.Provider value={bp}>
     <ImportTransfer.Provider value={{pending,finish:()=>setPending(undefined),send:artifact=>{
       setPending(artifact);
       setCat('deliver');
@@ -358,13 +366,14 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
 
         <div className="centercol" ref={centerRef}>
           <div className="centerbar">
+            {bp.notice&&<span className="bpNotice" role="status">{bp.notice}</span>}
             <PaneToggle value={layout.panes} onChange={(panes) => setLayout({ ...layout, panes })} />
           </div>
           <div className={`stage${instant ? ' instant' : ''}`}>
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
               {(group?.members ?? [doc]).map((file) => (
                 <div key={file.id} style={{ display: file === doc ? 'contents' : 'none' }}>
-                  <EditorPane onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
+                  <EditorPane bp={file===doc?bp:undefined} onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
                     spans={file === doc ? spans : []} scene={scene} curLine={file === doc ? curLine : 0} editor={refFor(file.id)}
                     navigation={file === doc && group ? { file: group.file, paths: group.folder.files.map((f) => f.name).filter(p=>!group.folder.config.tests?.includes(p) && !p.startsWith(group.out+'/')), definition: group.definition } : undefined} />
                 </div>
@@ -436,5 +445,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       </footer>
     </div>
     </ImportTransfer.Provider>
+    </BreakpointContext.Provider>
   );
 }

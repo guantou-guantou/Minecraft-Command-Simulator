@@ -438,6 +438,41 @@ app.whenReady().then(async () => {
   await click('[data-source="src/combat.mcsim"] [data-kind="chains"] button');
   assert.equal(await js(current),'combat.mcsim');
   await click('[data-cat=project]');
+  // Exercise the real CodeMirror gutter and the same F9 menu action as the desktop.
+  const f9 = require('electron').Menu.getApplicationMenu().items.flatMap(i=>i.submenu?.items??[])
+    .find(i=>i.accelerator==='F9');
+  assert.ok(f9);
+  const breakpoint = async line=>{
+    await cm('v.dispatch({selection:{anchor:v.state.doc.line('+line+').from}})');
+    f9.click();
+    await wait(120);
+  };
+  await breakpoint(1);
+  assert.ok(await js('!!document.querySelector(".bpNotice")'));
+  await breakpoint(3);
+  assert.ok(await cm('return !!v.dom.querySelector(".cm-breakpoints .enabled")'));
+  const gutterPoint=await cm(`const r=v.dom.querySelector('.cm-breakpoints').getBoundingClientRect();
+    const y=v.coordsAtPos(v.state.doc.line(4).from).top;
+    return {x:Math.round(r.x+r.width/2), y:Math.round(y+5)};`);
+  for(const type of ['mouseDown','mouseUp']) win.webContents.sendInputEvent({type,...gutterPoint,button:'left',clickCount:1});
+  await wait(180);
+  assert.equal(await cm('return v.dom.querySelectorAll(".bpDot.enabled").length'),2);
+  await click('[data-cat=script]');
+  await click('.bpRow input');
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.disabled")'));
+  if(process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'breakpoints.png'),(await win.webContents.capturePage()).toPNG());
+  await cm('v.dispatch({changes:{from:0,insert:"# moved\\n"}})');
+  await wait(120);
+  assert.match(await js('document.querySelector(".bpList").innerText'),/L4 .*function/);
+  await cm('v.dispatch({changes:{from:0,to:v.state.doc.line(2).from}})');
+  await wait(120);
+  await click('[data-cat=project]');
+  await click('[data-file="tests/combat.mcsim"]');
+  assert.ok(await cm('return !v.dom.querySelector(".bpDot")'));
+  await click('[data-cat=script]');
+  await click('.bpRow button');
+  assert.equal(await cm('return v.state.doc.lineAt(v.state.selection.main.from).number'),3);
+  await click('[data-cat=project]');
   // Open the split view, change its zoom, then check that switching scripts keeps the canvas.
   const paneKey = (key) => js(`document.querySelector('.panetoggle').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}))`);
   await paneKey('ArrowRight');
@@ -498,6 +533,34 @@ app.whenReady().then(async () => {
   await input('reward.mcsim');
   assert.ok(fs.readFileSync(path.join(root,'main.mcsim'),'utf8').includes('src/reward.mcsim'));
   assert.equal(await js(current), 'reward.mcsim');
+  await click('[data-cat=script]');
+  assert.match(await js('document.querySelector(".bpList").innerText'),/src\/reward.mcsim/);
+  await click('[data-cat=project]');
+  await click('.projecttree footer button:last-child');
+  await menu('openProject');
+  await click('[data-file="src/reward.mcsim"]');
+  await click('[data-cat=script]');
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.disabled")'));
+  const savedCommand=await cm('return v.state.doc.line(3).text');
+  await cm('v.dispatch({changes:{from:v.state.doc.line(3).from,to:v.state.doc.line(3).to}})');
+  await wait(170);
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.pending")'));
+  await cm(`v.dispatch({changes:{from:v.state.doc.line(3).from,insert:${JSON.stringify(savedCommand)}}})`);
+  await wait(170);
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.disabled")'));
+  // Deleting line 3 moves line 4 onto its pending marker. The live dot wins.
+  await cm('v.dispatch({changes:{from:v.state.doc.line(3).from,to:v.state.doc.line(4).from}})');
+  await wait(170);
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.enabled")'));
+  await breakpoint(3);
+  assert.ok(await cm('return !!v.dom.querySelector(".bpDot.pending")'));
+  await undo();
+  await breakpoint(4);
+  await click('.bpActions button:first-child');
+  assert.equal(await cm('return v.dom.querySelectorAll(".bpDot.disabled").length'),2);
+  await click('.bpActions button:last-child');
+  assert.ok(await cm('return !v.dom.querySelector(".bpDot")'));
+  await click('[data-cat=project]');
   await click('.projecttools button');
   await input('extra.mcsim');
   assert.equal(await js(current), 'extra.mcsim');
