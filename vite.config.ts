@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const CSP = [
@@ -19,6 +19,12 @@ const csp: Plugin = {
 
 export default defineConfig({
   base: './',
-  plugins: [react(), csp],
-  server: { watch: { ignored: ['**/release/**', '**/dist/**'] } },
+  plugins: [react(), csp, {
+    name: 'desktop-project-builder',
+    async buildStart() {
+      await build({ configFile:false, build:{ ssr:'src/project/build.ts', outDir:'dist-project', target:'node22',
+        rollupOptions:{output:{entryFileNames:'build.mjs'}} } });
+    },
+  }],
+  server: { watch: { ignored: ['**/dist-project/**', '**/release/**', '**/dist/**'] } },
 });

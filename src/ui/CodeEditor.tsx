@@ -6,6 +6,7 @@ import { indentUnit } from '@codemirror/language';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { complete, type Candidate, type Scene } from '../language/complete.ts';
+import { includeCompletion } from '../project/project.ts';
 import { stripComment } from '../language/lines.ts';
 import { toggleComment } from './editing.ts';
 import { hintModeExtension, hints, type HintMode } from './hints.ts';
@@ -19,7 +20,9 @@ export interface EditorHandle {
   view: EditorView | null;
 }
 
+export interface Navigation { file: string; paths: string[]; definition(pos: number): boolean }
 interface Props {
+  navigation?: Navigation;
   value: string;
   onChange: (v: string) => void;
   errLines: Set<number>;
@@ -182,10 +185,10 @@ const ZH_PHRASES: Record<string, string> = {
 
 const TYPE_OF: Record<Candidate['kind'], string> = { command: 'function', keyword: 'keyword', value: 'constant', variable: 'variable', param: 'property' };
 
-export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra }: Props) {
+export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra, navigation }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef({ onChange, scene });
-  live.current = { onChange, scene };
+  const live = useRef({ onChange, scene, navigation });
+  live.current = { onChange, scene, navigation };
   const history$ = useRef<Record<string, number>>(loadHistory());
   const wrapC = useRef(new Compartment());
   const langC = useRef(new Compartment());
@@ -195,13 +198,18 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
   useEffect(() => {
     const source = (ctx: CompletionContext): CompletionResult | null => {
       const text = ctx.state.doc.toString();
+      const nav = live.current.navigation;
+      const paths = nav && includeCompletion(nav.file, nav.paths, text, ctx.pos);
+      if (paths) return { filter: false, from: paths.from, to: paths.to, options: paths.options.map((label) => ({
+        label, type: 'text', apply: label + '"',
+      })) };
       const r = complete(text, ctx.pos, { ...live.current.scene, history: history$.current });
       if (!r.items.length) return null;
       const lineStart = text.lastIndexOf('\n', ctx.pos - 1) + 1;
       const lineEmpty = text.slice(lineStart, r.to).trim() === '';
       const typed = text.slice(ctx.pos - 1, ctx.pos);
       if (!ctx.explicit && r.from === r.to && (lineEmpty || ![' ', '(', '[', ',', '=', '/', '{', '"', ':'].includes(typed))) return null;
-      if (!ctx.explicit && r.items.length === 1 && text.slice(r.from, r.to) === r.items[0].label) return null;
+      if (!ctx.explicit && r.items.length === 1 && r.items[0].label !== 'include' && text.slice(r.from, r.to) === r.items[0].label) return null;
       return {
         from: r.from,
         to: r.to,
@@ -288,6 +296,7 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
         autocompletion({ override: [source], activateOnTyping: true, closeOnBlur: true, icons: false, maxRenderedOptions: 12 }),
         Prec.high(
           keymap.of([
+            { key: 'F12', run: (v) => live.current.navigation?.definition(v.state.selection.main.head) ?? false },
             { key: 'Tab', run: acceptCompletion },
             { key: 'Mod-/', run: comment },
             { key: 'Shift-Enter', run: continuation },

@@ -294,7 +294,7 @@ function resolvePlaceholders(prog: Program, diag: (line: number, message: string
   }
 }
 
-export function parse(input: string): Program {
+export function parse(input: string, fileBoundaries?: ReadonlySet<number>): Program {
   const fx = extractFunctions(input);
   const extracted = extractTests(fx.source);
   const source = extracted.source;
@@ -368,6 +368,13 @@ export function parse(input: string): Program {
   gx.entries.forEach((entry) => {
     const line = entry.line;
     const text = entry.text;
+    // A project boundary also terminates gate indentation and extracted functions/tests.
+    if (fileBoundaries?.has(line)) {
+      flushPending();
+      headerChain = null;
+      current = null;
+      return;
+    }
     lineIndented = entry.indent > 0;
     try {
       if (text.startsWith('/') || text === 'pass') {

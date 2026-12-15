@@ -22,6 +22,7 @@ let state = { dirty: false, name: 'Untitled.mcsim' };
 let forceClose = false;
 let recent = [];
 let launchFile = pickFileArg(process.argv, process.cwd());
+let launchConsumed = false;
 
 const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
 
@@ -122,6 +123,9 @@ function buildMenu() {
     {
       label: T('file'),
       submenu: [
+        { label: T('newProject'), click: action('newProject') },
+        { label: T('openProject'), click: action('openProject') },
+        { type: 'separator' },
         { label: T('newTab'), accelerator: 'CmdOrCtrl+N', click: action('new') },
         { label: T('open'), accelerator: 'CmdOrCtrl+O', click: action('open') },
         {
@@ -175,6 +179,7 @@ function buildMenu() {
     {
       label: T('help'),
       submenu: [
+        { label: T('welcome'), click: action('welcome') },
         { label: T('tutorial'), accelerator: 'F1', click: () => openDoc('tutorial.html') },
         { label: T('aiPromptDoc'), click: () => openDoc('ai-prompt.html') },
         { label: T('exampleScript'), click: openExample },
@@ -226,11 +231,20 @@ function openFailed(file, e) {
 }
 
 function registerIpc() {
+  require('./project.cjs').register({ ipcMain, dialog, window: () => win, tr: T, remember, recent: () => recent });
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:open-example', () => openExample());
   ipcMain.handle('app:open-doc', (_e, name) => openDoc(name === 'ai-prompt' ? 'ai-prompt.html' : 'tutorial.html'));
-  ipcMain.handle('recent:list', () => recent);
+  ipcMain.handle('recent:list', () => {
+    const home = app.getPath('home');
+    return recent.map((file) => {
+      const dir = path.dirname(file);
+      const parent = dir === home ? '~' : dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
+      return { path: file, parent, folder: !!fs.statSync(file, { throwIfNoEntry: false })?.isDirectory() };
+    });
+  });
   ipcMain.handle('file:launch', () => {
+    launchConsumed = true;
     const file = launchFile;
     launchFile = null;
     if (!file) return null;
@@ -258,6 +272,7 @@ function registerIpc() {
   ipcMain.handle('file:read', (_e, file) => {
     if (typeof file !== 'string') return null;
     try {
+      if (recent.includes(file) && fs.statSync(file).isDirectory()) return { folder: true, path: file };
       const out = readText(file);
       remember(file);
       return out;
@@ -808,9 +823,30 @@ function runSmoke() {
       const ui = await win.webContents.executeJavaScript(`(async () => {
         try {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const startPage = !!document.querySelector('.startpage') && !document.querySelector('.docview') && document.querySelectorAll('.tab').length === 0;
-        document.querySelector('.tabnew').click();
+        const welcomeTab = () => document.querySelector('.tab[data-kind="welcome"]');
+        const scripts = () => document.querySelectorAll('.tab[data-kind="script"]');
+        const startPage = !!document.querySelector('.startpage') && !document.querySelector('.docview') &&
+          welcomeTab()?.ariaSelected === 'true' && document.querySelectorAll('.tab').length === 1;
+        document.querySelector('.startinner footer input').click();
+        await wait(80);
+        const prefOff = localStorage.getItem('mcsim:showWelcome') === 'false';
+        document.querySelector('.startinner footer input').click();
+        welcomeTab().querySelector('.tabclose').click();
+        await wait(100);
+        const empty = !!document.querySelector('.emptyworkspace') && !document.querySelector('.tab');
+        document.querySelector('.emptyworkspace .startlink:last-child').click();
+        await wait(100);
+        document.querySelector('.startpage .startlist button').click();
         await wait(300);
+        const firstEditor = document.querySelector('.cm-editor').cmView;
+        const focused = document.activeElement === firstEditor.contentDOM;
+        welcomeTab().click();
+        await wait(100);
+        const alongside = !!document.querySelector('.startpage') && !document.querySelector('.docview[style*="flex"]') && scripts().length === 1;
+        scripts()[0].click();
+        await wait(100);
+        const welcomeFlow = prefOff && empty && focused && alongside && !document.querySelector('.startpage') &&
+          document.querySelector('.cm-editor').cmView === firstEditor && document.querySelectorAll('.tab[data-kind="welcome"]').length === 1;
         const grid = () => getComputedStyle(document.querySelector('.docview[style*="flex"] .sidepanel')).width;
         const before = grid();
         const sp = document.querySelector('.docview[style*="flex"] .splitter.col');
@@ -819,7 +855,7 @@ function runSmoke() {
         const gridChanged = grid() !== before;
         document.querySelector('.tabnew').click();
         await wait(200);
-        const tabs = document.querySelectorAll('.tab').length;
+        const tabs = scripts().length;
         document.querySelector('.docview[style*="flex"] .activitybar [data-cat="tools"]').click();
         await wait(200);
         const fmbe = [...document.querySelectorAll('.docview[style*="flex"] .sidetabs button')].find((b) => b.textContent === 'FMBE');
@@ -870,9 +906,10 @@ function runSmoke() {
         const accepted = /^\\/(gamerule|gamemode) /.test(cm.state.doc.toString());
         setDoc(['/say a', '/say b'].join('\\n'), 0);
         cm.dispatch({ selection: { anchor: 0, head: cm.state.doc.length } });
-        key('/', { ctrlKey: true });
+        const mod = navigator.platform.startsWith('Mac') ? { metaKey: true } : { ctrlKey: true };
+        key('/', mod);
         const commented = cm.state.doc.toString() === ['# /say a', '# /say b'].join('\\n');
-        key('f', { ctrlKey: true });
+        key('f', mod);
         await wait(200);
         const searchOpen = !!view().querySelector('.cm-search');
         key('Escape');
@@ -991,7 +1028,7 @@ function runSmoke() {
         const zh = zhText.includes('运行一次') && zhText.includes('重置') && !zhText.includes('Run once');
         await setLang('en');
         const en = (view().querySelector('.toolbar')?.innerText ?? '').includes('Run once');
-        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, startPage, presets, testsKept, jumpBack, previewOk, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
+        return { gridChanged, tabs, drawer, layoutBefore, layoutAfter: layoutOk(), editor: !!document.querySelector('.cm-editor'), zh, en, startPage, welcomeFlow, presets, testsKept, jumpBack, previewOk, popupLabels, accepted, longDoc, bigLint, aiPane, aiIpc, nums, commented, searchOpen, hintShown, testsPanel, chainPicker, slashQuiet, slashBar, slashFixed, rawtext, rawLabels, rawDoc, states, stateLabels, stateDoc, components, compLabels, compDoc, nbt, nbtLabels, nbtDoc };
         } catch (e) {
           return { error: String((e && e.stack) || e) };
         }
@@ -1000,7 +1037,7 @@ function runSmoke() {
       console.log('SMOKE_RESULT ' + JSON.stringify({ ...result, ui, consoleProblems: problems }));
       const ok =
         result.app && ui.editor && result.api === 'object' && !problems.length && !ui.error && ui.gridChanged && ui.tabs === 2 &&
-        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.startPage && ui.presets && ui.testsKept && ui.jumpBack && ui.previewOk === true && ui.layoutBefore && ui.layoutAfter &&
+        ui.zh && ui.en && ui.accepted && ui.popupLabels.some((t) => t.startsWith('gamemode')) && ui.drawer && ui.startPage && ui.welcomeFlow && ui.presets && ui.testsKept && ui.jumpBack && ui.previewOk === true && ui.layoutBefore && ui.layoutAfter &&
         ui.longDoc && ui.bigLint && ui.aiPane && ui.aiIpc && ui.nums.join('|') === '1||2' && ui.commented && ui.searchOpen && ui.hintShown && ui.testsPanel && ui.chainPicker && ui.slashQuiet && ui.slashBar && ui.slashFixed && ui.brackets && ui.rawtext && ui.states && ui.components && ui.nbt;
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -1017,6 +1054,13 @@ function runSmoke() {
 if (!SMOKE && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // macOS sends Finder opens as events, sometimes before the renderer asks for its launch file.
+  app.on('open-file', (event, file) => {
+    if (!/\.(mcsim|txt)$/i.test(file)) return;
+    event.preventDefault();
+    if (!launchConsumed) launchFile = file;
+    else send('file:open-external', file);
+  });
   app.on('second-instance', (_e, argv, cwd) => {
     if (win) {
       if (win.isMinimized()) win.restore();

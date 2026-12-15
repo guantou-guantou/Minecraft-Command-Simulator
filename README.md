@@ -7,11 +7,16 @@
 按一个作品从头做到尾的顺序：
 
 **写**
+- 多文件项目支持 `mcsim.json`、顶层 `include`、共享模拟世界和跨文件定位。在欢迎页打开 [竞技场示例目录](examples/arena)，也可用 `node src/cli.ts test examples/arena --jobs 2` 验证
 - 自带脚本语言（`.mcsim`）：声明实体、方块、命令方块链，用 `fill(...)`、`block(..., nbt=...)`、`cb(first_tick=...)` 等语法搭建场景；`dm=` 可以把声明放进指定维度（含网易版 `dm3` 到 `dm20`）
 - 基于 CodeMirror 6 的编辑器：语法高亮、补全、悬停提示、签名提示、`\` 续行、括号和引号自动闭合；粘贴一批缺少 `/` 的指令时提示并一键补全
 - `while` 循环、`if:` / `run:` 断链、`function` 块
 - AI 助手：通过 OpenAI 格式接口或 ACP 协议的 agent 帮你写脚本
 - VS Code 扩展：语法高亮、诊断、补全、悬停、运行脚本和测试，见下文
+
+**构建**
+
+在桌面「交付 → 构建」或用 `node src/cli.ts build examples/arena` 从相同的磁盘源码构建。示例会先跑测试，再输出命令、清单、函数、BDX 与 mcstructure。配置与输出规则见 [语法教学](docs/语法教学.md#项目文件树与构建)。
 
 **验**
 - 指令引擎：选择器、`execute`（含按维度的坐标换算）、记分板、骑乘（`ride`）、FMBE / Molang 等；每条指令标明支持程度（完整模拟、检查并记录、仅检查语法）；方块和实体分维度存放

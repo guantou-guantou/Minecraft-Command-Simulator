@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The core (parser, engine, NBT, BDX, converters) must run in plain Node: the CLI, tests and a future editor extension depend on that. */
-const CORE = ['src/language', 'src/engine', 'src/nbt', 'src/bdx', 'src/convert', 'src/export.ts'];
+const CORE = ['src/project', 'src/language', 'src/engine', 'src/nbt', 'src/bdx', 'src/convert', 'src/export.ts'];
 
 function files(path: string): string[] {
   if (statSync(path).isFile()) return [path];

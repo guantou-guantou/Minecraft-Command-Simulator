@@ -120,17 +120,37 @@ export interface AiEvent {
 /** The configured Bedrock resource pack: its folder and whether it passed the checks. */
 export type PackStatus = { path: string } & ({ ok: true; name: string; version: string; minEngine: string } | { ok: false; error: string });
 
+export interface ProjectFiles {
+  root: string;
+  entry?: string;
+  raw: string | null;
+  directories: string[];
+  revision: string;
+  outdated?: boolean;
+  receipt?: import('../project/output.ts').Receipt;
+  files: (FileResult & { name: string })[];
+}
+export type FileChange = {kind:'mkdir';name:string} | {kind:'trash';names:string[]} |
+  {kind:'edit';name:string;before:string;after:string} | { kind: 'create'; name: string } | {
+  kind: 'rename'; moves: import('../project/rename.ts').Move[]; copy:boolean; from: string; to: string; edits: { name: string; before: string; after: string }[];
+};
 export interface DesktopApi {
+  projectCommand(root:string, action:'reveal'|'preview'|'clean'|'copyPath', name:string):Promise<string>;
+  buildProject(root:string, expected:{raw:string; files:Record<string,string>}):Promise<import('../project/build.ts').BuildResult>;
+  watchProject(cb:(root:string)=>void):()=>void;
+  openProject(kind: 'new' | 'open', known?: string): Promise<ProjectFiles | null>;
+  projectFiles(root: string, entry?: string, change?: FileChange, revision?:string): Promise<ProjectFiles>;
+  dependency(owner: string, relative: string): Promise<FileResult & { name: string }>;
   version(): Promise<string>;
   /** Opens the syntax guide or the AI prompt reference in the system browser. */
   openDoc(name: 'tutorial' | 'ai-prompt'): Promise<void>;
   /** The recently opened files, newest first. */
-  recentFiles(): Promise<string[]>;
+  recentFiles(): Promise<{ path: string; parent: string; folder: boolean }[]>;
   /** Opens the example script as a new, unsaved tab. */
   openExample(): Promise<void>;
   launchFile(): Promise<FileResult | null>;
   openDialog(): Promise<FileResult | null>;
-  readFile(path: string): Promise<FileResult | null>;
+  readFile(path: string): Promise<FileResult | { folder: true; path: string } | null>;
   saveFile(path: string, content: string, eol: 'lf' | 'crlf'): Promise<string | null>;
   saveAsDialog(suggestedName: string, content: string, eol: 'lf' | 'crlf'): Promise<string | null>;
   exportText(suggestedName: string, content: string): Promise<string | null>;

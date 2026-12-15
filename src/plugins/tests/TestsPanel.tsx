@@ -14,14 +14,15 @@ const EXAMPLE = `test counts:
 export function TestsPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
   const results = ctx.testRun.results;
-  const stale = Object.keys(results).length > 0 && ctx.testRun.text !== ctx.scriptText;
+  const version = ctx.sourceVersion ?? ctx.scriptText;
+  const stale = Object.keys(results).length > 0 && ctx.testRun.text !== version;
   const names = ctx.program.tests.map((x) => x.name);
   const { unchecked, set } = ctx.testSelection;
   const checked = names.filter((n) => !unchecked.has(n));
 
   const run = (only: ReadonlySet<string>) => {
     const list = runTests(ctx.program, () => ctx.newSim(), only);
-    ctx.testRun.set({ ...results, ...Object.fromEntries(list.map((r) => [r.name, r])) }, ctx.scriptText);
+    ctx.testRun.set({ ...(stale ? {} : results), ...Object.fromEntries(list.map((r) => [r.name, r])) }, version);
   };
   const toggle = (name: string) => {
     const next = new Set(unchecked);
@@ -35,8 +36,8 @@ export function TestsPanel({ ctx }: { ctx: PluginContext }) {
   return (
     <div className="nx">
       <div className="nxrow">
-        <button disabled={!names.length} onClick={() => run(new Set(names))}>{t('tests.run')}</button>
-        <button disabled={!checked.length} onClick={() => run(new Set(checked))}>{t('tests.runChecked', { n: checked.length, total: names.length })}</button>
+        <button disabled={ctx.testsBlocked || !names.length} onClick={() => run(new Set(names))}>{t('tests.run')}</button>
+        <button disabled={ctx.testsBlocked || !checked.length} onClick={() => run(new Set(checked))}>{t('tests.runChecked', { n: checked.length, total: names.length })}</button>
         <button disabled={!names.length} onClick={() => set(new Set())}>{t('tests.all')}</button>
         <button disabled={!names.length} onClick={() => set(new Set(names.filter((n) => !unchecked.has(n))))}>{t('tests.invert')}</button>
       </div>
@@ -57,11 +58,11 @@ export function TestsPanel({ ctx }: { ctx: PluginContext }) {
               <span className="test-mark">{r ? (r.passed ? '\u2713' : '\u2717') : '\u00b7'}</span>
               <b onClick={() => ctx.jump(test.line)} style={{ cursor: 'pointer' }}>{test.name}</b>
               <span className="muted"> {r ? t('tests.checks', { n: r.checks }) : t('tests.notRun')}</span>{' '}
-              <button title={t('tests.runOne')} onClick={() => run(new Set([test.name]))}>{'\u25b6'}</button>
+              <button disabled={ctx.testsBlocked} title={t('tests.runOne')} onClick={() => run(new Set([test.name]))}>{'\u25b6'}</button>
             </div>
             {r?.failures.map((f, i) => (
-              <div key={i} className="test-fail" onClick={() => ctx.jump(f.line)}>
-                <span className="muted">{t('tests.line', { n: f.line })}</span> {f.message}
+              <div key={i} className="test-fail" onClick={() => !stale && ctx.jump(f.line)}>
+                <span className="muted">{(!stale && ctx.sourceLabel?.(f.line)) || t('tests.line', { n: f.line })}</span> {f.message}
               </div>
             ))}
           </div>

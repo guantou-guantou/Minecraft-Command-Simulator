@@ -1,5 +1,13 @@
 /** Hand-drawn 24x24 line icons. Each value is one SVG path `d`; strokes only, drawn with `currentColor`. */
 export const ICONS = {
+  save: 'M5 3h11l4 4v14H4V3z M8 3v6h7V3 M8 21v-8h8v8',
+  collapse: 'M8 3h13v13 M3 8h13v13H3z M6 14.5h7',
+  newProject: 'M3 6h7l2 2h9v12H3z M9 14h6 M12 11v6',
+  newFile: 'M13 3H5v18h14V9zm0 0v6h6 M9 14h6 M12 11v6',
+  home: 'M3 11l9-8 9 8 M5 10v11h5v-7h4v7h5V10',
+  arrowRight: 'M4 12h16m-6-6 6 6-6 6',
+  project: 'M3 5h7l2 2h9v13H3z M8 10v6h3 M8 12h7 M15 16h2',
+  code: 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
   script: 'M7 3h7l4 4v14H7z M14 3v4h4 M10.5 12l-2 2 2 2 M14.5 12l2 2-2 2',
   world: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9',
   tools: 'M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z',

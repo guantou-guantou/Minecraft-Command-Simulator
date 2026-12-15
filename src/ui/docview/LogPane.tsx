@@ -49,9 +49,9 @@ export function LogPane({ s, diagnostics, jump }: Props) {
       <div className="scroll">
         {rows.length === 0 && <div className="muted">{t('log.empty')}</div>}
         {rows.map((e, i) => (
-          <div key={i} className={`row ${e.type === 'trace' ? (e.status ?? '') : e.type === 'change' ? 'change' : 'effect'}`} onClick={() => jump(e.line, e.type === 'trace' && e.status === 'syntax_error' ? diagnostics.find((d) => d.line === e.line && d.span)?.span : undefined)}>
+          <div key={i} className={`row ${e.type === 'trace' ? (e.status ?? '') : e.type === 'change' ? 'change' : 'effect'}`} onClick={() => !s.stale && jump(e.line, e.type === 'trace' && e.status === 'syntax_error' ? diagnostics.find((d) => d.line === e.line && d.span)?.span : undefined)}>
             <span className="t">t{e.tick}</span>
-            <span className="l">L{e.line}</span>
+            <span className="l">{s.running?.label(e.line) ?? `L${e.line}`}</span>
             {e.type === 'trace' && e.status && STATUS[e.status] && <span className="statusmark"><Icon name={STATUS[e.status].icon} size={13} /> {t(STATUS[e.status].key)}</span>}
             {e.type === 'trace'
               ? `${e.branch ? `[${e.branch}] ` : ''}${e.message}`

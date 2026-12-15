@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activate, activeDoc, addDoc, closeDoc, cycle, dirtyLabel, docName, emptyDocs, initialDocs, isDirty, isPristine, markSaved, moveDoc, openFile, setText,
+  activate, activeDoc, addDoc, addScriptDoc, closeDoc, closeWelcome, cycle, dirtyLabel, docName, emptyDocs, initialDocs, isDirty, isPristine, markSaved, moveDoc, openFile, setChat, setText, showWelcome,
 } from '../src/ui/docs.ts';
 
 const names = (s: ReturnType<typeof initialDocs>) => s.docs.map(docName);
@@ -99,4 +99,51 @@ test('the line ending of an opened file is kept per document', () => {
   assert.equal(activeDoc(s)!.eol, 'lf');
   s = openFile(s, { path: 'C:\\b.mcsim', content: 'B' });
   assert.equal(activeDoc(s)!.eol, 'lf');
+});
+
+test('Welcome is a singleton, has no document and does not consume an untitled number', () => {
+  const s = showWelcome(emptyDocs());
+  assert.equal(showWelcome(s), s);
+  assert.equal(activeDoc(s), undefined);
+  assert.deepEqual(dirtyLabel(s), { dirty: false, name: '' });
+  const script = addDoc(s, '');
+  assert.deepEqual(names(script), ['Untitled-1.mcsim']);
+  assert.ok(script.welcome);
+  assert.deepEqual(closeWelcome(s), emptyDocs());
+});
+
+test('opening an example or file from Welcome never overwrites a background blank script', () => {
+  const s = showWelcome(initialDocs(''));
+  const example = addScriptDoc(s, '/say hello');
+  assert.deepEqual(names(example), ['Untitled-1.mcsim', 'Untitled-2.mcsim']);
+  assert.equal(isDirty(activeDoc(example)!), true);
+  const f = { path: '/work/a.mcsim', content: '/say hi' };
+  const opened = openFile(s, f);
+  assert.equal(opened.docs.length, 2);
+  const edited = setText(opened, opened.activeId!, '/say changed');
+  const again = openFile(showWelcome(edited), f);
+  assert.equal(again.docs.length, 2);
+  assert.equal(activeDoc(again)?.text, '/say changed');
+});
+
+test('cycling includes Welcome and closing it returns to the previous script', () => {
+  const s = showWelcome(addDoc(initialDocs('a'), 'b'));
+  assert.equal(cycle(s, 1).activeId, 1);
+  assert.equal(cycle(s, -1).activeId, 2);
+  assert.equal(cycle(cycle(s, 1), -1).activeId, null);
+  assert.equal(closeWelcome(s).activeId, 2);
+  assert.equal(closeWelcome(closeDoc(s, 2)).activeId, 1);
+  const active = closeWelcome(activate(s, 1));
+  assert.equal(active.activeId, 1);
+  assert.equal(cycle(active, -1).activeId, 2);
+});
+
+test('closing scripts keeps Welcome only when open and never hides unsaved conversations', () => {
+  const s = showWelcome(setChat(initialDocs(''), 1, [{ role: 'user', content: 'hello' }]));
+  assert.equal(activeDoc(s), undefined);
+  assert.deepEqual(dirtyLabel(s), { dirty: true, name: 'Untitled-1.mcsim' });
+  const remaining = closeDoc(activate(s, 1), 1);
+  assert.ok(remaining.welcome);
+  assert.equal(remaining.activeId, null);
+  assert.equal(closeDoc(closeWelcome(s), 1).welcome, null);
 });

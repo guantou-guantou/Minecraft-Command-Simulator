@@ -14,6 +14,10 @@ export interface PluginContext {
   program: Program;
   /** The script text the program was parsed from. */
   scriptText: string;
+  sourceVersion?: string;
+  sourceLabel?: (line: number) => string;
+  testsBlocked?: boolean;
+  worldStale?: boolean;
   /** A fresh simulation of the script with every plugin command installed. */
   newSim(): Simulation;
   /** Selects the logical script line in the editor. */

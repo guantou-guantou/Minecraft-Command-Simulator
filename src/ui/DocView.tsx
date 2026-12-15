@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useT } from './I18n.tsx';
+import { useLang, useT } from './I18n.tsx';
 import { lintProgram } from '../engine/lint.ts';
 import type { TestResult } from '../engine/testrun.ts';
 import { mergeDiagnostics } from '../language/diagnostics.ts';
@@ -16,6 +16,7 @@ import { type Selection } from './Inspector.tsx';
 import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, paneState, type Layout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
+import { ProjectDialog } from './docview/ProjectBuild.tsx';
 import { BottomPanel } from './docview/BottomPanel.tsx';
 import { PaneToggle } from './docview/PaneToggle.tsx';
 import { EditorPane } from './docview/EditorPane.tsx';
@@ -23,9 +24,13 @@ import { InspectorPane } from './docview/InspectorPane.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
+import { hasInclude } from '../project/project.ts';
+import { useLooseProject } from './project.ts';
+import { baseName, desktop } from './desktop.ts';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
+  pause(): void;
   run(): void;
   tick(): void;
   tick20(): void;
@@ -43,31 +48,45 @@ export interface FileActions {
   saveAs(): void;
   exportText(name: string, content: string): void;
   /** Opens a file by its path (the recent list). */
-  openPath(path: string): void;
+  project(kind: 'open' | 'new'): void;
+  saveAll(): Promise<boolean>;
+  openPath(path: string): Promise<void>;
 }
 
 interface Props {
+  group?: import('./project.ts').ProjectView;
+  docs: Doc[];
   doc: Doc;
   active: boolean;
   host: PluginHost;
   layout: Layout;
   setLayout: (l: Layout) => void;
-  setText: (text: string) => void;
+  setText: (text: string, id?: number) => void;
   files: FileActions;
   chatApi: ChatApi;
   register: (id: number, actions: ViewActions) => void;
   resetLayout: () => void;
 }
 
-export function DocView({ doc, active, host, layout, setLayout, setText, files, chatApi, register, resetLayout }: Props) {
+export function DocView({ group, docs, doc, active, host, layout, setLayout, setText, files, chatApi, register, resetLayout }: Props) {
   const t = useT();
   const text = doc.text;
   const [uncheckedTests, setUncheckedTests] = useState<Set<string>>(new Set());
   const [testRun, setTestRun] = useState<{ results: Record<string, TestResult>; text: string }>({ results: {}, text: '' });
   const [curLine, setCurLine] = useState(0);
   const [sel, setSel] = useState<Selection>(null);
-  const [cat, setCat] = useState<Cat>('script');
-  const editor = useRef<EditorHandle | null>(null);
+  const [cat, setCat] = useState<Cat>(group ? 'project' : 'script');
+  const editors = useRef(new Map<number, {current: EditorHandle | null}>());
+  const refFor = (id: number) => {
+    if (!editors.current.has(id)) editors.current.set(id, { current: null });
+    return editors.current.get(id)!;
+  };
+  const editor = refFor(doc.id);
+  useEffect(() => {
+    for (const id of editors.current.keys()) if (!docs.some((d) => d.id === id)) editors.current.delete(id);
+  }, [docs]);
+  const [lang] = useLang();
+  const zh = lang === 'zh';
   const benchRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
@@ -94,13 +113,23 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   }, []);
 
   const panelState = useRef(new Map<string, unknown>());
-  const s = useSimulation(text, host, active);
-  const { program, sim, library, refresh, checked, runChecked, act, reset } = s;
-  const commandLint = useCommandLint(text);
-  const diagnostics = useMemo(() => mergeDiagnostics(program.diagnostics, lintProgram(program), commandLint), [program, commandLint]);
-  const spans = useMemo(() => diagnostics.flatMap((d) => (d.span ? [d.span] : [])), [diagnostics]);
-  const scene = useMemo(() => sceneFrom(text, program, [...library.current.keys(), ...sim.world.structures.keys()]), [text, program, sim, s.rev]);
-  const errLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
+  const loose = useLooseProject(desktop!, doc, !group, docs);
+  const project = group?.project ?? loose.project;
+  const name = group?.file ?? (doc.path ? baseName(doc.path) : '');
+  const needsPath = !group && hasInclude(text);
+  const s = useSimulation(text, host, active, project, !!group?.warning || !!group?.conflict || (needsPath && (!doc.path || loose.pending)));
+  const code = project?.version ?? text;
+  useEffect(() => {
+    if (active) editor.current?.view?.focus();
+  }, []);
+  const { program, sim, library, refresh, act, reset } = s;
+  const commandLint = useCommandLint(project ? '' : text);
+  const diagnostics = useMemo(() => project?.diagnostics ?? mergeDiagnostics(program.diagnostics, lintProgram(program), commandLint), [program, project, commandLint]);
+  const local = project ? project.diagnostics.filter((d) => d.source.file === name)
+    .map((d) => ({ line: d.source.logical, message: d.message, span: d.source })) : diagnostics;
+  const spans = local.flatMap((d) => d.span ? [d.span] : []);
+  const scene = useMemo(() => sceneFrom(project?.text ?? text, program, [...library.current.keys(), ...sim.world.structures.keys()]), [text, project, program, sim, s.rev]);
+  const errLines = new Set(local.map((d) => d.line));
 
   useEffect(() => {
     if (!sel) return;
@@ -127,16 +156,28 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
   };
   /** Jumping to the source needs the editor in view: from the scene-only layout (or the scene tab) it is brought back first. */
   const jump = (line: number, span?: { from: number; to: number }) => {
+    if (project) {
+      const target = project.locate(line, span);
+      if (!target || target.file === 'mcsim.json') return;
+      if (!ps.editor) setLayout({ ...layout, panes: 'ab' });
+      if (group) return group.visit(target.file, target);
+      if (target.file !== name && doc.path) {
+        void desktop!.dependency(doc.path, target.file).then((f) => files.openPath(f.path));
+        return;
+      }
+      return jumpNow(target.logical, target);
+    }
     if (ps.editor) return jumpNow(line, span);
     setLayout({ ...layout, panes: centerWidth >= 2 * MIN_PANE + SPLITTER ? 'ab' : 'a' });
     setTimeout(() => jumpNow(line, span), 340);
   };
 
   register(doc.id, {
-    run: () => checked.length && act(runChecked((n) => sim.runChain(n)))(),
+    pause: () => s.setPlaying(false),
+    run: s.run,
     tick: act(() => sim.advance(1)),
     tick20: act(() => sim.advance(20)),
-    reset: act(reset),
+    reset,
   });
 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
@@ -166,6 +207,21 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     const id = setTimeout(() => setEditorVisible(false), 320);
     return () => clearTimeout(id);
   }, [ps.editor]);
+  const request = group?.request;
+  const handled = useRef<typeof request>(undefined);
+  useEffect(() => {
+    if (!request || request.file !== name || handled.current === request) return;
+    if (!ps.editor) {
+      setLayout({ ...layout, panes: 'ab' });
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      jumpNow(request.logical ?? 1, request);
+      handled.current = request;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [request, name, ps.editor]);
+  useEffect(() => { setCurLine(0); }, [doc.id]);
   const viewPanel = host.panels.find((p) => p.category === 'center');
   const testsFailed = program.tests.filter((x) => testRun.results[x.name] && !testRun.results[x.name].passed).length;
   const testsRan = program.tests.filter((x) => testRun.results[x.name]).length;
@@ -198,7 +254,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
       v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true });
       v.focus();
     },
-    diagnostics: diagnostics.slice(0, 50).map((d) => ({ line: d.line, message: d.message })),
+    diagnostics: local.slice(0, 50).map((d) => ({ line: d.line, message: d.message })),
     goto: (line) => {
       const v = editor.current?.view;
       if (!v || line < 1 || line > v.state.doc.lines) return;
@@ -208,10 +264,24 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
     },
   };
 
-  const ctx: PluginContext = { sim, refresh, program, scriptText: text, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
+  const runtimeJump = s.stale ? () => {} : jump;
+  const ctx: PluginContext = { sim, refresh, program: s.running?.program ?? program, scriptText: s.running?.text ?? text,
+    sourceVersion: code, testsBlocked: s.invalid, worldStale: s.stale, sourceLabel: s.running?.label, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump: runtimeJump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
 
   return (
     <div className="docview" ref={docRef} style={{ display: active ? 'flex' : 'none' }}>
+      {(s.stale || (needsPath && !doc.path) || group?.warning || group?.conflict) && (
+        <div className="projectnotice">
+          {group?.warning || (group?.conflict
+            ? <>{docName(group.conflict)} · {zh ? '磁盘上的文件已更改，已保留本地编辑' : 'File changed on disk. Your edits are preserved.'}
+              <button onClick={() => group.visit(group.folder.files.find((f) => f.path === group.conflict?.path)!.name)}>{zh ? '查看本地编辑' : 'Show edits'}</button>
+              <button onClick={group.compare}>{zh?'比较':'Compare'}</button>
+              <button onClick={group.reload}>{zh ? '重新加载' : 'Reload'}</button></>
+            : needsPath && !doc.path ? (zh ? '使用 include 前请先保存脚本' : 'Save the script before using include')
+            : (zh ? '源码已更新，当前世界来自上次运行。重新运行或重置以应用更改。' : 'Source changed. Run or reset to rebuild the world.'))}
+        </div>
+      )}
+      {active && group?.overlay && <ProjectDialog g={group}/>}
       <SimToolbar
         s={s}
         jump={jump}
@@ -226,8 +296,8 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
       />
 
       <div className="workbench" ref={benchRef}>
-        <ActivityBar cat={cat} open={layout.sideOpen} onSelect={pick} />
-        <SidePanel
+        <ActivityBar project={!!group} cat={cat} open={layout.sideOpen} onSelect={pick} />
+        <SidePanel group={group} text={text}
           cat={cat}
           hidden={!layout.sideOpen}
           width={layout.side}
@@ -240,7 +310,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           ctx={ctx}
           files={files}
           jump={jump}
-          ai={<AiPane host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} />}
+          ai={<AiPane key={doc.id} host={aiHost} chatApi={chatApi} docId={doc.id} docName={docName(doc)} />}
           resetLayout={resetLayout}
           panelRef={sideRef}
         />
@@ -262,7 +332,13 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
           </div>
           <div className={`stage${instant ? ' instant' : ''}`}>
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
-              <EditorPane text={text} setText={setText} errLines={errLines} spans={spans} scene={scene} curLine={curLine} editor={editor} />
+              {(group?.members ?? [doc]).map((file) => (
+                <div key={file.id} style={{ display: file === doc ? 'contents' : 'none' }}>
+                  <EditorPane text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
+                    spans={file === doc ? spans : []} scene={scene} curLine={file === doc ? curLine : 0} editor={refFor(file.id)}
+                    navigation={file === doc && group ? { file: group.file, paths: group.folder.files.map((f) => f.name).filter(p=>!group.folder.config.tests?.includes(p) && !p.startsWith(group.out+'/')), definition: group.definition } : undefined} />
+                </div>
+              ))}
             </div>
             {ps.editor && ps.scene && (
               <Splitter
@@ -294,7 +370,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
             />
           )}
-          <BottomPanel inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector sim={sim} sel={sel} program={program} jump={jump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== text} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
+          <BottomPanel group={group} inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector label={s.running?.label} stale={s.stale} sim={sim} sel={sel} program={s.running?.program ?? program} jump={runtimeJump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== code} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
         </div>
 
         {inspectorShown && (
@@ -309,7 +385,7 @@ export function DocView({ doc, active, host, layout, setLayout, setText, files, 
               onChange={(inspector) => setLayout({ ...layout, inspector })}
               onReset={() => setLayout({ ...layout, inspector: DEFAULT_LAYOUT.inspector })}
             />
-            <div ref={inspectorRef} className="inspectorwrap"><InspectorPane sim={sim} sel={sel} width={layout.inspector} program={program} jump={jump} /></div>
+            <div ref={inspectorRef} className="inspectorwrap"><InspectorPane label={s.running?.label} stale={s.stale} sim={sim} sel={sel} width={layout.inspector} program={s.running?.program ?? program} jump={runtimeJump} /></div>
           </>
         )}
       </div>

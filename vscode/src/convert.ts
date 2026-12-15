@@ -1,8 +1,7 @@
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from 'node:zlib';
 import { bdxToCells, buildBdx, parseBdx, templateCells, type BdxCell } from '../../src/bdx/bdx.ts';
-import { entityCommandCells } from '../../src/bdx/entity-commands.ts';
+import { prepareBdxCells } from '../../src/bdx/scene.ts';
 import { cellsToMcsim, type ToMcsimResult } from '../../src/convert/to-mcsim.ts';
-import { extent } from '../../src/engine/extent.ts';
 import { SceneExportError, exportScene, exportSceneBlocks } from '../../src/engine/scene-export.ts';
 import { AIR } from '../../src/engine/world.ts';
 import type { SavedEntity } from '../../src/engine/structure.ts';
@@ -112,14 +111,9 @@ export function sceneToBdx(text: string, o: BdxOptions = {}): (ExportInfo & { bl
   try {
     const r = exportSceneBlocks(programOf(text));
     const notes = r.placed.map((p) => `chain ${p.chain} at ${p.pos.join(', ')}`);
-    const live = r.entities.filter((e) => e.type !== 'minecraft:player');
-    let cells: BdxCell[] = r.cells;
-    if ((o.entityCommands ?? true) && live.length) {
-      const maxZ = Math.max(0, extent(cells.map((c) => c.pos[2]))[1], extent(live.map((e) => Math.floor(e.pos[2])))[1]);
-      const h = entityCommandCells(live, { start: [0, 0, maxZ + 2], selfDestruct: o.selfDestruct ?? true });
-      cells = [...cells, ...h.cells];
-      notes.push(`${h.stats.entities} entity(ies) became ${h.stats.commandBlocks} command block(s)`, ...h.notes);
-    } else if (live.length) notes.push(`${live.length} entity(ies) were left out (BDX cannot hold entities)`);
+    const { cells, helper, omitted } = prepareBdxCells(r.cells, r.entities, o);
+    if (helper) notes.push(`${helper.stats.entities} entity(ies) became ${helper.stats.commandBlocks} command block(s)`, ...helper.notes);
+    if (omitted) notes.push(`${omitted} entity(ies) were left out (BDX cannot hold entities)`);
     const { content, stats } = buildBdx(cells);
     return { ok: true, bytes: bdxFile(content), origin: r.origin, notes, warning: g.warning, blocks: stats.blocks, commandBlocks: stats.commandBlocks, blockEntities: stats.blockEntities };
   } catch (e) {

@@ -52,3 +52,6 @@ scripts/make_chain.py
 scripts/decrypt-capture.mjs
 scripts/nc-gdb/
 design/icons/preview.html
+
+/dist-project/
+/examples/arena/build/

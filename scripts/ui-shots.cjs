@@ -12,7 +12,9 @@ app.whenReady().then(async () => {
   const js = (s) => win.webContents.executeJavaScript(s);
   if (process.env.SHOT_ZOOM) win.webContents.setZoomFactor(Number(process.env.SHOT_ZOOM));
   if (process.env.SHOT_LANG) {
+    await js("document.querySelector('.starthelp button:last-child')?.click()");
     await js(`document.querySelector('[data-lang="${process.env.SHOT_LANG}"]')?.click()`);
+    await js("document.querySelector('.startsettings')?.close()");
     await sleep(500);
   }
   const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(`${out}/${prefix}-${name}.png`, img.toPNG()); console.log('SHOT', name); };
@@ -26,6 +28,23 @@ app.whenReady().then(async () => {
     core.saveSession(ctx, { uid: '1', token: 't', displayName: 'tester' });
   }
   await snap('start');
+  // Use an isolated --user-data-dir. Read only the bundled examples to populate Recent.
+  if (process.env.SHOT_WELCOME) {
+    const examples = ['demo', 'demo-android', 'entity-models'].map((n) => require('node:path').join(process.cwd(), 'examples', n + '.mcsim'));
+    await js(`(async () => { for (const path of ${JSON.stringify(examples)}) await window.desktop.readFile(path); })()`);
+    await js("document.querySelector('.tabnew').click()");
+    await sleep(400);
+    await snap('with-script');
+    await js("document.querySelector('.tab[data-kind=welcome]').click()");
+    await sleep(350);
+    await snap('recent');
+    win.setMinimumSize(480, 480);
+    win.setSize(640, 640);
+    await sleep(400);
+    await snap('narrow');
+    app.exit(0);
+    return;
+  }
   await js(`document.querySelector('.tabnew').click()`);
   await sleep(500);
   const demo = fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8');

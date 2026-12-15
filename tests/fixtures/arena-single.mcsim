@@ -1,0 +1,17 @@
+gatePos = (8, 64, 0)
+alice = ent(type=player, name=Alice, pos=(0, 64, 0))
+function arena/reward:
+    /scoreboard players add Alice points 1
+
+chain combat(pos=gatePos):
+    /scoreboard objectives add points dummy
+    /function arena/reward
+    /tag @a add ready
+
+test reward:
+    run combat
+    expect score Alice points == 1
+
+test ready:
+    run combat
+    expect entity @a[tag=ready] == 1

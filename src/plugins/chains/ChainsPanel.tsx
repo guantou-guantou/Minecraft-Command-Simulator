@@ -247,7 +247,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
           {info}
           <div>{selected!.command ? `/${selected!.command}` : 'pass'}</div>
           {selected!.line > 0 && <div>{statText}</div>}
-          {selected!.line > 0 && <button onClick={() => ctx.jump(selected!.line)}>{t('ch.jump', { line: selected!.line })}</button>}
+          {selected!.line > 0 && <button disabled={ctx.worldStale} onClick={() => ctx.jump(selected!.line)}>{ctx.sourceLabel?.(selected!.line) ?? t('ch.jump', { line: selected!.line })}</button>}
         </div>
       )}
       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{t('ch.legend')}</div>

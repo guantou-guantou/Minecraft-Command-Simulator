@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { buildProject } from './project/build.ts';
+import { loadProject } from './project/node.ts';
+import { hasInclude, type Project } from './project/project.ts';
 import { parse } from './language/parser.ts';
 import { diagnose, type FullDiagnostic } from './diagnose.ts';
 import { formatEvent } from './eventlog.ts';
@@ -15,12 +18,13 @@ import { runTests, type TestResult } from './engine/testrun.ts';
 const USAGE = `mcsim: offline Minecraft Bedrock command simulator
 
 Usage:
+  mcsim build  <directory|mcsim.json> [--json]
   mcsim check  <file|-> [--json]
   mcsim run    <file|-> [chain...] [--chain name]... [--all] [--ticks N] [--command "/cmd"]... [--state] [--json]
   mcsim test   <file|-> [--only a,b] [--jobs N] [--json]
   mcsim export <file|-> [chain...] [--chain name]... [--format commands|manifest|functions] [--out dir]
 
-  <file|-> is a .mcsim file, or - to read the script from standard input.
+  <file|-> can be a project directory (.), mcsim.json, a .mcsim file, or - to read the script from standard input.
   Exit codes: 0 everything fine, 1 diagnostics / command errors / failed tests, 2 usage or file errors.
 
 Legacy form (still supported):
@@ -30,20 +34,20 @@ const SUBCOMMANDS = new Set(['check', 'run', 'test', 'export']);
 
 /** A worker thread started by `--jobs`: runs the given tests of a script and sends the results back. */
 if (!isMainThread && workerData?.mcsimTests) {
-  const job = workerData.mcsimTests as { text: string; names: string[] };
-  parentPort!.postMessage(runTests(parse(job.text), undefined, new Set(job.names)));
+  const job = workerData.mcsimTests as { program: ReturnType<typeof parse>; names: string[] };
+  parentPort!.postMessage(runTests(job.program, undefined, new Set(job.names)));
   process.exit(0);
 }
 
 /** Runs the tests in `jobs` worker threads (every test has its own simulation, so they do not depend on each other); the results come back in script order. */
-function runTestsParallel(text: string, names: string[], jobs: number): Promise<TestResult[]> {
+function runTestsParallel(program: ReturnType<typeof parse>, names: string[], jobs: number): Promise<TestResult[]> {
   const n = Math.min(jobs, names.length);
   const groups = Array.from({ length: n }, (_, i) => names.filter((_name, k) => k % n === i));
   return Promise.all(
     groups.map(
       (g) =>
         new Promise<TestResult[]>((resolve, reject) => {
-          const w = new Worker(fileURLToPath(import.meta.url), { workerData: { mcsimTests: { text, names: g } } });
+          const w = new Worker(fileURLToPath(import.meta.url), { workerData: { mcsimTests: { program, names: g } } });
           w.once('message', resolve);
           w.once('error', reject);
           w.once('exit', (code) => code && reject(new Error(`test worker exited with code ${code}`)));
@@ -66,9 +70,11 @@ function strictArgs<T extends ParseArgsConfig>(config: T): ReturnType<typeof par
   }
 }
 
-function readSource(path: string | undefined): { text: string; label: string } {
+function readSource(path: string | undefined): { text: string; label: string; project?: Project } {
   if (!path) fail(USAGE);
   try {
+    const loaded = path === '-' ? undefined : loadProject(path);
+    if (loaded) return { project: loaded.project, text: loaded.project.text, label: path };
     return path === '-' ? { text: readFileSync(0, 'utf8'), label: '<stdin>' } : { text: readFileSync(path, 'utf8'), label: path };
   } catch (e) {
     return fail(`Cannot read ${path}: ${(e as Error).message}`);
@@ -80,7 +86,7 @@ const eventsOf = (events: SimEvent[]) => events.filter((e) => e.type === 'chat' 
 const printEvent = (e: SimEvent): void => console.log(formatEvent(e));
 
 const printDiagnostics = (label: string, ds: FullDiagnostic[]) =>
-  ds.forEach((d) => console.error(`${label}:${d.line}${d.column ? `:${d.column}` : ''}: ${d.message}`));
+  ds.forEach((d: FullDiagnostic & { file?: string }) => console.error(`${d.file ?? label}:${d.line}${d.column ? `:${d.column}` : ''}: ${d.message}`));
 
 const json = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 
@@ -93,20 +99,28 @@ function subcommand(name: string, argv: string[]): never {
       command: { type: 'string', multiple: true }, state: { type: 'boolean' }, only: { type: 'string' }, format: { type: 'string' }, out: { type: 'string' }, jobs: { type: 'string' },
     },
   });
-  const { text, label } = readSource(positionals[0]);
+  const { text, label, project } = readSource(positionals[0]);
   const named = [...positionals.slice(1), ...(values.chain ?? [])];
 
+  const program = project?.program ?? parse(text);
+  if (label === '<stdin>' && hasInclude(text)) program.diagnostics.unshift({ line: 1, message: 'Save the script before using include' });
+  const all = project ? project.diagnostics.map(({ source, message }) => ({
+    file: source.file, line: source.physical, column: source.column, message, span: { from: source.from, to: source.to },
+  })) : diagnose(text, program).all;
+  const where = (line: number) => project?.label(line) ?? `line ${line}`;
+  const located = <T extends { line: number }>(item: T) => {
+    const src = project?.locate(item.line);
+    return src ? { ...item, file: src.file, line: src.physical } : item;
+  };
   if (name === 'check') {
-    const { all } = diagnose(text);
     if (values.json) json({ ok: all.length === 0, diagnostics: all });
     else printDiagnostics(label, all);
     process.exit(all.length ? 1 : 0);
   }
 
-  const { program, all } = diagnose(text);
-  if (program.diagnostics.length) {
+  if (program.diagnostics.length || (project && all.length)) {
     if (values.json) json({ ok: false, diagnostics: all });
-    else printDiagnostics(label, program.diagnostics);
+    else printDiagnostics(label, project ? all : program.diagnostics);
     process.exit(1);
   }
   const pick = (): typeof program.chains => {
@@ -124,18 +138,18 @@ function subcommand(name: string, argv: string[]): never {
     const names = program.tests.map((t) => t.name).filter((n) => !only || only.has(n));
     const report = (results: TestResult[]): never => {
       const failed = results.filter((r) => !r.passed).length;
-      if (values.json) json({ ok: failed === 0, total: results.length, passed: results.length - failed, failed, tests: results });
+      if (values.json) json({ ok: failed === 0, total: results.length, passed: results.length - failed, failed, tests: results.map((r) => ({ ...located(r), failures: r.failures.map(located) })) });
       else {
         for (const r of results) {
           console.log(`${r.passed ? 'PASS' : 'FAIL'} ${r.name} (${r.checks} checks)`);
-          for (const f of r.failures) console.log(`  line ${f.line}: ${f.message}`);
+          for (const f of r.failures) console.log(`  ${where(f.line)}: ${f.message}`);
         }
         console.log(results.length ? `${results.length - failed}/${results.length} tests passed` : 'no tests');
       }
       process.exit(failed ? 1 : 0);
     };
     if (jobs > 1 && names.length > 1) {
-      runTestsParallel(text, names, jobs).then(report, (e: Error) => fail(`test worker failed: ${e.message}`));
+      runTestsParallel(program, names, jobs).then(report, (e: Error) => fail(`test worker failed: ${e.message}`));
       return undefined as never;
     }
     report(runTests(program, undefined, only));
@@ -175,9 +189,9 @@ function subcommand(name: string, argv: string[]): never {
   } else for (const c of chains) sim.runChain(c.name);
   for (const c of values.command ?? []) sim.runCommand(c, null, [0, 0, 0]);
   const errors = eventsOf(sim.events);
-  if (values.json) json({ ok: errors === 0, errors, ticks, diagnostics: all, events: sim.events, ...(values.state ? { world: snapshot(sim) } : {}) });
+  if (values.json) json({ ok: errors === 0, errors, ticks, diagnostics: all, events: sim.events.map((e) => 'line' in e ? located(e) : e), ...(values.state ? { world: snapshot(sim) } : {}) });
   else {
-    sim.events.forEach(printEvent);
+    sim.events.forEach(project ? (e) => console.log(formatEvent(e, where)) : printEvent);
     if (values.state) console.log(JSON.stringify(snapshot(sim), null, 2));
     if (errors) console.error(`${errors} command error(s)`);
   }
@@ -188,6 +202,23 @@ const [first, ...rest] = process.argv.slice(2);
 if (first === '--help' || first === '-h' || first === 'help') {
   console.log(USAGE);
   process.exit(0);
+}
+if (first === 'build') {
+  const { values, positionals } = strictArgs({ args: rest, allowPositionals:true, options:{json:{type:'boolean'}} });
+  if (positionals.length !== 1) fail(USAGE);
+  const result = buildProject(positionals[0]);
+  if (values.json) json(result);
+  else {
+    for (const p of result.problems) console.error(`${p.file}:${p.line}: ${p.message}`);
+    for (const w of result.warnings) console.error('warning: ' + w);
+    const r = result.receipt;
+    if (r) console.log(`${result.outDir} · ${Object.keys(r.files).length} files · ${r.chains} chains · ${r.blocks} command blocks · ${result.tests.length} tests · ${result.ms} ms`);
+    else console.error('Build failed. Previous outputs unchanged.');
+    for (const {helper} of r?.scenes ?? []) {
+      if (helper) console.log(`BDX · ${helper.entities} entities · ${helper.commandBlocks} extra command blocks · press the stone button at offset (${helper.button.join(', ')}) after import`);
+    }
+  }
+  process.exit(result.ok ? 0 : 1);
 }
 if (first && SUBCOMMANDS.has(first)) {
   subcommand(first, rest);
@@ -204,8 +235,10 @@ if (!file) {
   process.exit(2);
 }
 
-const program = parse(readSource(file).text);
-for (const d of program.diagnostics) console.error(`line ${d.line}: ${d.message}`);
+const source = readSource(file);
+const program = source.project?.program ?? parse(source.text);
+const legacyLabel = (line: number) => source.project?.label(line) ?? `line ${line}`;
+for (const d of program.diagnostics) console.error(`${legacyLabel(d.line)}: ${d.message}`);
 if (program.diagnostics.length) process.exit(1);
 
 if (values.test) {
@@ -218,7 +251,7 @@ if (values.test) {
   const results = runTests(program, undefined, only);
   for (const r of results) {
     console.log(`${r.passed ? 'PASS' : 'FAIL'} ${r.name} (${r.checks} checks)`);
-    for (const f of r.failures) console.log(`  line ${f.line}: ${f.message}`);
+    for (const f of r.failures) console.log(`  ${legacyLabel(f.line)}: ${f.message}`);
   }
   const failed = results.filter((r) => !r.passed).length;
   console.log(results.length ? `${results.length - failed}/${results.length} tests passed` : 'no tests');
@@ -248,7 +281,7 @@ if (values.ticks) {
 } else {
   sim.runChain(chain.name);
 }
-sim.events.forEach(printEvent);
+sim.events.forEach(source.project ? (e) => console.log(formatEvent(e, legacyLabel)) : printEvent);
 const errors = eventsOf(sim.events);
 if (errors) {
   console.error(`${errors} command error(s)`);

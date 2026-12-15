@@ -377,7 +377,10 @@ export function complete(text: string, cursor: number, scene: Scene): Completion
     return finish(cursor - part.length, [c('ent(', 'keyword', 'entity'), c('rot(', 'keyword', 'rotation')], part);
   }
   if (head.length === partial.length && /^\w*$/.test(partial)) {
-    return finish(cursor - partial.length, TOP_LEVEL.map((k) => c(k, 'keyword')), partial);
+    const items = TOP_LEVEL.map((k) => c(k, 'keyword'));
+    if (prefix === head && curLine === head)
+      items.push({ ...c('include', 'keyword', 'relative .mcsim path'), insert: 'include ""', caret: 9 });
+    return finish(cursor - partial.length, items, partial);
   }
   return none;
 }

@@ -23,9 +23,10 @@ interface Props {
   s: SimState;
   jump: (line: number) => void;
   visible: boolean;
+  problems(): void;
 }
 
-export function ConsolePane({ s, jump, visible }: Props) {
+export function ConsolePane({ s, jump, visible, problems }: Props) {
   const t = useT();
   const [lang] = useLang();
   const { sim, refresh } = s;
@@ -40,7 +41,7 @@ export function ConsolePane({ s, jump, visible }: Props) {
 
   const submitTerm = () => {
     const text = termText.trim();
-    if (!text) return;
+    if (!text || s.blocked) return;
     termHist.current = remember(termHist.current, text);
     saveHistory(termHist.current.items);
     sim.events.push({ type: 'chat', kind: 'system', tick: sim.tick, line: 0, sender: null, text: `> ${text}` });
@@ -66,6 +67,13 @@ export function ConsolePane({ s, jump, visible }: Props) {
           ),
         )}
       </div>
+      {s.blocked && <div className="console-reason" role="status">
+        {s.invalid ? (s.project?.diagnostics.length
+          ? <button onClick={problems}>{lang === 'zh' ? '暂不能发送 · 查看项目错误' : 'Cannot send · Show problems'}</button>
+          : (lang === 'zh' ? '等待依赖加载或解决项目提示后再发送' : 'Resolve project notices or wait for dependencies'))
+          : <>{lang === 'zh' ? '源码已变化，重新运行或重置后可发送。' : 'Source changed. Run or reset to send.'}
+            <button onClick={s.reset}>{t('tb.reset')}</button></>}
+      </div>}
       <div className="termin">
         <select value={execId} onChange={(e) => setExecId(e.target.value)} title={t('term.executorTip')}>
           <option value="">{t('term.console')}</option>
@@ -77,6 +85,7 @@ export function ConsolePane({ s, jump, visible }: Props) {
           value={termText}
           onChange={(e) => setTermText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') submitTerm();
             else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault();
@@ -86,7 +95,7 @@ export function ConsolePane({ s, jump, visible }: Props) {
             }
           }}
         />
-        <button onClick={submitTerm}>{t('term.send')}</button>
+        <button disabled={s.blocked} onClick={submitTerm}>{t('term.send')}</button>
       </div>
     </>
   );

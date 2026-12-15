@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "竞技场",
+  "entry": "main.mcsim",
+  "tests": ["tests/combat.mcsim"],
+  "build": {
+    "outDir": "build",
+    "targets": ["commands", "manifest", "functions", "bdx", "mcstructure"],
+    "requireTests": true,
+    "dimension": "overworld"
+  }
+}

@@ -35,13 +35,37 @@ const tests = await conn.sendRequest('mcsim/tests', { text });
 const res = await conn.sendRequest('mcsim/runTests', { text });
 if (tests[0]?.name !== 't' || res[0]?.passed !== true) fail('tests ' + JSON.stringify([tests, res]));
 console.log('SMOKE OK', JSON.stringify({ diagnostics: d.diagnostics.length, completions: comp.length, hover: !!hov, signature: sig?.signatures?.[0]?.label, tests: tests.length, tokens: tokens.data.length / 5, symbols: syms.length }));
+// Open a project dependency, resolve a symbol in another file, then edit in memory.
+const arena = new URL('../examples/arena/', import.meta.url);
+const combat = new URL('src/combat.mcsim', arena);
+const source = readFileSync(combat, 'utf8');
+const testFile = new URL('tests/combat.mcsim', arena);
+await conn.sendNotification('textDocument/didOpen', {
+  textDocument: { uri: combat.href, languageId: 'mcsim', version: 1, text: source },
+});
+const location = await conn.sendRequest('textDocument/definition', {
+  textDocument: { uri: combat.href }, position: { line: 0, character: 20 },
+});
+if (location?.uri !== new URL('src/scene.mcsim', arena).href || location.range.start.line !== 0)
+  fail('project definition ' + JSON.stringify(location));
+const arenaResults = await conn.sendRequest('mcsim/runTests', { uri: testFile.href, text: readFileSync(testFile, 'utf8') });
+if (arenaResults.length !== 2 || arenaResults.some((r) => !r.passed)) fail('project tests');
+const edited = new Promise((resolve) => conn.onNotification('textDocument/publishDiagnostics', (p) => {
+  if (p.uri === combat.href && p.version === 2) resolve(p.diagnostics);
+}));
+await conn.sendNotification('textDocument/didChange', {
+  textDocument: { uri: combat.href, version: 2 }, contentChanges: [{ text: source.replace('gatePos', 'missingPosition') }],
+});
+const issues = await Promise.race([edited, new Promise((r) => setTimeout(() => r(null), 5000))]);
+if (!issues?.some((d) => d.range.start.line === 0 && d.message.includes('missingPosition'))) fail('project overlay ' + JSON.stringify(issues));
+console.log('SMOKE PROJECT OK');
 await conn.sendRequest('shutdown');
 await conn.sendNotification('exit');
 await new Promise((resolve) => proc.once('exit', resolve));
 conn.dispose();
 
 // the debug adapter, over stdio
-import { writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(), 'mcsim-'));

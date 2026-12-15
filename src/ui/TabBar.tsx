@@ -1,71 +1,102 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from './I18n.tsx';
+import { Icon } from './Icon.tsx';
+import { Logo } from './docview/Logo.tsx';
 import { docName, isUnsaved, type Doc } from './docs.ts';
 
 interface Props {
   docs: Doc[];
-  activeId: number;
-  onSelect: (id: number) => void;
-  onClose: (id: number) => void;
+  welcome: boolean;
+  activeId: number | null;
+  onSelect: (id: number | null) => void;
+  onClose: (id: number | null) => void;
   onNew: () => void;
   onMove: (id: number, toIndex: number) => void;
 }
 
-export function TabBar({ docs, activeId, onSelect, onClose, onNew, onMove }: Props) {
+export function TabBar({ docs, welcome, activeId, onSelect, onClose, onNew, onMove }: Props) {
   const t = useT();
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
-  return (
-    <div className="tabbar" role="tablist">
-      {docs.map((d, i) => (
-        <div
-          key={d.id}
-          role="tab"
-          aria-selected={d.id === activeId}
-          className={`tab${d.id === activeId ? ' on' : ''}${overId === d.id && dragId !== d.id ? ' over' : ''}`}
-          title={d.path ?? docName(d)}
-          draggable
-          onClick={() => onSelect(d.id)}
-          onAuxClick={(e) => {
-            if (e.button === 1) {
-              e.preventDefault();
-              onClose(d.id);
-            }
-          }}
-          onDragStart={(e) => {
-            setDragId(d.id);
-            e.dataTransfer.effectAllowed = 'move';
-          }}
-          onDragOver={(e) => {
-            if (dragId === null) return;
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bar.current?.querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [activeId, welcome, docs.length]);
+
+  const tab = (doc: Doc | null, index: number) => {
+    const id = doc?.id ?? null;
+    const name = doc ? docName(doc) : t('start.title');
+    const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Delete') { onClose(id); return; }
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const tabs = [...bar.current!.querySelectorAll<HTMLElement>('[role=tab]')];
+      const next = tabs.indexOf(e.currentTarget) + (e.key === 'ArrowLeft' ? -1 : 1);
+      const target = tabs[e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (next + tabs.length) % tabs.length];
+      target.focus();
+      target.click();
+    };
+    return (
+      <div
+        key={id ?? 'welcome'}
+        role="tab"
+        data-kind={doc ? 'script' : 'welcome'}
+        tabIndex={id === activeId ? 0 : -1}
+        aria-selected={id === activeId}
+        aria-label={name}
+        className={`tab${id === activeId ? ' on' : ''}${doc && overId === id && dragId !== id ? ' over' : ''}`}
+        title={doc?.path ?? name}
+        draggable={!!doc}
+        onKeyDown={keys}
+        onClick={() => onSelect(id)}
+        onAuxClick={(e) => {
+          if (e.button === 1) {
             e.preventDefault();
-            setOverId(d.id);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (dragId !== null && dragId !== d.id) onMove(dragId, i);
-            setDragId(null);
-            setOverId(null);
-          }}
-          onDragEnd={() => {
-            setDragId(null);
-            setOverId(null);
+            onClose(id);
+          }
+        }}
+        onDragStart={(e) => {
+          setDragId(id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragOver={(e) => {
+          if (dragId === null || !doc) return;
+          e.preventDefault();
+          setOverId(id);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (doc && dragId !== null && dragId !== id) onMove(dragId, index);
+          setDragId(null);
+          setOverId(null);
+        }}
+        onDragEnd={() => {
+          setDragId(null);
+          setOverId(null);
+        }}
+      >
+        {!doc && <Logo size={17} />}
+        <span className="tabname">{name}</span>
+        {doc && isUnsaved(doc) && <span className="dot" title={t('tab.unsaved')}>●</span>}
+        <button
+          className="tabclose"
+          title={t('tab.close')}
+          aria-label={`${t('tab.close')} ${name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose(id);
           }}
         >
-          <span className="tabname">{docName(d)}</span>
-          {isUnsaved(d) && <span className="dot" title={t('tab.unsaved')}>●</span>}
-          <button
-            className="tabclose"
-            title={t('tab.close')}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose(d.id);
-            }}
-          >
-            x
-          </button>
-        </div>
-      ))}
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+    );
+  };
+  return (
+    <div className="tabbar" ref={bar} role="tablist">
+      {welcome && tab(null, -1)}
+      {docs.map(tab)}
       <button className="tabnew" title={t('tab.new')} onClick={onNew}>+</button>
     </div>
   );

@@ -1,0 +1,4 @@
+gatePos = (8, 64, 0)
+alice = ent(type=player, name=Alice, pos=(0, 64, 0))
+function arena/reward:
+    /scoreboard players add Alice points 1

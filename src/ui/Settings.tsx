@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useLang, useT } from './I18n.tsx';
 import type { Lang } from './i18n.ts';
 
@@ -6,7 +7,27 @@ const LANGS: { id: Lang; label: string }[] = [
   { id: 'en', label: 'English' },
 ];
 
-/** The language choice: shown in the settings page and on the start page, where no document is open yet. */
+const START_KEY = 'mcsim:showWelcome';
+export const WelcomePreference = createContext({ show: true, set: (_show: boolean) => {} });
+
+export function loadWelcome() {
+  try { return localStorage.getItem(START_KEY) !== 'false'; } catch { return true; }
+}
+
+export function StartupSetting() {
+  const t = useT();
+  const { show, set } = useContext(WelcomePreference);
+  return (
+    <label className="startupsetting">
+      <input type="checkbox" checked={show} onChange={(e) => {
+        set(e.target.checked);
+        try { localStorage.setItem(START_KEY, String(e.target.checked)); } catch { /* Keep the in-memory preference. */ }
+      }} />
+      {t('start.onStartup')}
+    </label>
+  );
+}
+
 export function LanguageSetting() {
   const t = useT();
   const [lang, setLang] = useLang();
@@ -28,6 +49,8 @@ export function SettingsPanel({ resetLayout }: { resetLayout: () => void }) {
     <div className="settings">
       <h4>{t('settings.language')}</h4>
       <LanguageSetting />
+      <h4>{t('start.title')}</h4>
+      <StartupSetting />
       <h4>{t('settings.layout')}</h4>
       <button onClick={resetLayout}>{t('tb.resetLayout')}</button>
     </div>

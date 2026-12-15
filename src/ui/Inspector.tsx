@@ -61,7 +61,7 @@ function Props({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const fmtPos = (p: number[]) => p.map((n) => +n.toFixed(2)).join(', ');
 
-export function Inspector({ sim, sel, program, jump }: { sim: Simulation; sel: Selection; program: Program; jump: (line: number) => void }) {
+export function Inspector({ sim, sel, program, jump, label: sourceLabel, stale }: { label?: (line: number) => string; stale?: boolean; sim: Simulation; sel: Selection; program: Program; jump: (line: number) => void }) {
   const t = useT();
   if (!sel) return <div className="muted">{t('insp.hint')}</div>;
   if (sel.kind === 'entity') {
@@ -83,7 +83,7 @@ export function Inspector({ sim, sel, program, jump }: { sim: Simulation; sel: S
           ...(e.vehicle !== undefined && sim.world.entities.some((x) => x.id === e.vehicle) ? [[t('insp.vehicle'), `#${e.vehicle}`] as [string, string]] : []),
           [t('insp.born'), String(e.born)],
         ]} />
-        {decl && <button className="srcjump" onClick={() => jump(decl)}>{t('insp.toDecl', { n: decl })}</button>}
+        {decl && <button disabled={stale} className="srcjump" onClick={() => jump(decl)}>{sourceLabel?.(decl) ?? t('insp.toDecl', { n: decl })}</button>}
         {player && (
           <div className="muted">
             {t('insp.player', { mode: e.gamemode, level: e.xpLevel, points: e.xpPoints, off: Object.entries(e.inputs).filter(([, v]) => v === 'disabled').map(([k]) => ` / ${k} off`).join('') })}
@@ -139,7 +139,7 @@ export function Inspector({ sim, sel, program, jump }: { sim: Simulation; sel: S
           ]} />
         </div>
       )}
-      {src && <button className="srcjump" onClick={() => jump(src.line)}>{t(src.kind === 'chain' ? 'insp.toSource' : 'insp.toDecl', { n: src.line })}</button>}
+      {src && <button disabled={stale} className="srcjump" onClick={() => jump(src.line)}>{sourceLabel?.(src.line) ?? t(src.kind === 'chain' ? 'insp.toSource' : 'insp.toDecl', { n: src.line })}</button>}
       {size !== undefined ? (
         <Grid title={t('insp.container')} inv={b.items ?? {}} slot="slot.container" size={size} cols={size === 5 ? 5 : size === 9 ? 3 : 9} />
       ) : null}

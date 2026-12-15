@@ -8,6 +8,7 @@ import { loadHintMode, saveHintMode, type HintMode } from '../hints.ts';
 import { useT } from '../I18n.tsx';
 
 interface Props {
+  navigation?: import('../CodeEditor.tsx').Navigation;
   text: string;
   setText: (text: string) => void;
   errLines: Set<number>;
@@ -17,7 +18,7 @@ interface Props {
   editor: RefObject<EditorHandle | null>;
 }
 
-export function EditorPane({ text, setText, errLines, spans, scene, curLine, editor }: Props) {
+export function EditorPane({ navigation, text, setText, errLines, spans, scene, curLine, editor }: Props) {
   const t = useT();
   const [softWrap, setSoftWrap] = useState(true);
   const [slashIgnored, setSlashIgnored] = useState(0);
@@ -40,7 +41,7 @@ export function EditorPane({ text, setText, errLines, spans, scene, curLine, edi
   return (
     <div className="pane">
       <h3>
-        {t('script.title')}
+        {navigation ? <span className="projectpath" title={navigation.file}>{navigation.file}</span> : t('script.title')}
         <span className="tools" ref={optRef}>
           <button className={optOpen ? 'on' : ''} aria-expanded={optOpen} onClick={() => setOptOpen(!optOpen)}><Icon name="sliders" size={14} /> {t('script.options')}</button>
           {optOpen && (
@@ -65,7 +66,7 @@ export function EditorPane({ text, setText, errLines, spans, scene, curLine, edi
           <button onClick={() => setSlashIgnored(missingSlash.length)}>{t('slash.dismiss')}</button>
         </div>
       )}
-      <CodeEditor value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
+      <CodeEditor navigation={navigation} value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
     </div>
   );
 }

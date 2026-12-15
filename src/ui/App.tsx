@@ -4,13 +4,15 @@ import { DocView, type ChatApi, type FileActions, type ViewActions } from './Doc
 import { baseName, desktop, type DesktopApi } from './desktop.ts';
 import { closeAcp } from '../acp/connection.ts';
 import {
-  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, cycle, dirtyLabel, docName, emptyDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText,
+  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, closeWelcome, cycle, dirtyLabel, docName, emptyDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText, showWelcome,
   type Docs,
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
 import { DEFAULT_LAYOUT, loadLayout, saveLayout, type Layout } from './layout.ts';
 import { useLang } from './I18n.tsx';
-import { StartPage } from './StartPage.tsx';
+import { loadWelcome, WelcomePreference } from './Settings.tsx';
+import { StartPage, EmptyWorkspace } from './StartPage.tsx';
+import { useWorkspace } from './project.ts';
 import { TabBar } from './TabBar.tsx';
 
 const host = createHost();
@@ -24,12 +26,19 @@ export function App() {
 
 function Workspace({ d }: { d: DesktopApi }) {
   const [s, setS] = useState<Docs>(emptyDocs);
+  const [ready, setReady] = useState(false);
+  const [show, setShow] = useState(loadWelcome);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const [, setLang] = useLang();
   const sRef = useRef(s);
   sRef.current = s;
   const viewActions = useRef(new Map<number, ViewActions>());
+  const workspace = useWorkspace(d, s, setS);
+  const group = workspace.view;
   const active = activeDoc(s);
+  useEffect(() => {
+    if (s.welcome && s.activeId === null) viewActions.current.forEach((view) => view.pause());
+  }, [s.welcome, s.activeId]);
 
   const setLayout = useCallback((l: Layout) => {
     setLayoutState(l);
@@ -43,9 +52,12 @@ function Workspace({ d }: { d: DesktopApi }) {
   const saveDoc = async (id: number, as = false): Promise<boolean> => {
     const doc = sRef.current.docs.find((x) => x.id === id);
     if (!doc) return false;
+    if (!as && !(await workspace.checkSave(doc))) return false;
     const p = doc.path && !as ? await d.saveFile(doc.path, doc.text, doc.eol) : await d.saveAsDialog(doc.path ?? docName(doc), doc.text, doc.eol);
     if (!p) return false;
     const saved = doc.text;
+    workspace.saved(p, saved);
+    if (as && group) void workspace.refresh();
     setS((prev) => markSaved(prev, id, p, saved));
     return true;
   };
@@ -72,7 +84,8 @@ function Workspace({ d }: { d: DesktopApi }) {
     }
   };
 
-  const closeTab = async (id: number) => {
+  const closeTab = async (id: number | null) => {
+    if (id === null) return setS(closeWelcome);
     const doc = sRef.current.docs.find((x) => x.id === id);
     if (!doc) return;
     if (isUnsaved(doc) && !(await d.confirmDiscard(docName(doc)))) return;
@@ -83,6 +96,7 @@ function Workspace({ d }: { d: DesktopApi }) {
 
   const openExternal = async (path: string) => {
     const f = await d.readFile(path);
+    if (f && 'folder' in f) return workspace.open('open', f.path);
     if (f) setS((prev) => openFile(prev, f));
   };
 
@@ -97,11 +111,17 @@ function Workspace({ d }: { d: DesktopApi }) {
     if (id !== null) viewActions.current.get(id)?.[k]();
   };
   const actions: Record<string, () => void | Promise<unknown>> = {
-    new: () => setS((prev) => addDoc(prev, NEW_TEXT)),
+    new: () => {
+      if (layout.panes === 'b') setLayout({ ...layout, panes: 'ab' });
+      setS((prev) => addDoc(prev, NEW_TEXT));
+    },
     open: openFromDialog,
+    newProject: () => workspace.open('new'),
+    openProject: () => workspace.open('open'),
     save: () => { const id = activeId(); if (id !== null) return saveDoc(id); },
     saveAs: () => { const id = activeId(); if (id !== null) return saveDoc(id, true); },
-    closeTab: () => { const id = activeId(); if (id !== null) return closeTab(id); },
+    welcome: () => setS(showWelcome),
+    closeTab: () => closeTab(activeId()),
     nextTab: () => setS((prev) => cycle(prev, 1)),
     prevTab: () => setS((prev) => cycle(prev, -1)),
     run: view('run'),
@@ -129,7 +149,12 @@ function Workspace({ d }: { d: DesktopApi }) {
         await d.forceClose();
       }),
     ];
-    void d.launchFile().then((f) => f && setS((prev) => openFile(prev, f)));
+    // Wait for the launch path before displaying Welcome, including on double-click.
+    const startup = loadWelcome();
+    void d.launchFile().then((f) => {
+      setS((prev) => f ? openFile(prev, f) : startup && !prev.docs.length ? showWelcome(prev) : prev);
+      setReady(true);
+    });
     return () => offs.forEach((off) => off());
   }, [d]);
 
@@ -140,7 +165,12 @@ function Workspace({ d }: { d: DesktopApi }) {
     save: () => void actions.save(),
     saveAs: () => void actions.saveAs(),
     exportText: (name, content) => void d.exportText(name, content),
-    openPath: (p) => void openExternal(p),
+    openPath: openExternal,
+    project: (kind) => void workspace.open(kind),
+    saveAll: async () => {
+      for (const doc of group?.members ?? []) if (isDirty(doc) && !(await saveDoc(doc.id))) return false;
+      return true;
+    },
   };
 
   const chatApiFor = (doc: (typeof s.docs)[number]): ChatApi => ({
@@ -156,36 +186,38 @@ function Workspace({ d }: { d: DesktopApi }) {
   }, []);
 
   return (
-    <div className="app">
-      <TabBar
-        docs={s.docs}
-        activeId={active?.id ?? -1}
-        onSelect={(id) => setS((prev) => activate(prev, id))}
-        onClose={(id) => void closeTab(id)}
-        onNew={() => void actions.new()}
-        onMove={(id, to) => setS((prev) => moveDoc(prev, id, to))}
-      />
-      {s.docs.length === 0 && (
-        <StartPage
-          files={files}
-          onStart={(typed) => setS((prev) => { const made = addDoc(prev, NEW_TEXT); return typed ? setText(made, made.activeId!, typed) : made; })}
+    <WelcomePreference.Provider value={{ show, set: setShow }}>
+      <div className="app">
+        <TabBar
+          docs={s.docs}
+          activeId={s.activeId}
+          welcome={!!s.welcome}
+          onSelect={(id) => setS((prev) => activate(prev, id))}
+          onClose={(id) => void closeTab(id)}
+          onNew={() => void actions.new()}
+          onMove={(id, to) => setS((prev) => moveDoc(prev, id, to))}
         />
-      )}
-      {s.docs.map((doc) => (
-        <DocView
-          key={doc.id}
-          doc={doc}
-          active={doc.id === active?.id}
-          host={host}
-          layout={layout}
-          setLayout={setLayout}
-          setText={(text) => setS((prev) => setText(prev, doc.id, text))}
-          files={files}
-          chatApi={chatApiFor(doc)}
-          register={register}
-          resetLayout={() => setLayout({ ...DEFAULT_LAYOUT })}
-        />
-      ))}
-    </div>
+        {ready && !active && (s.welcome
+          ? <StartPage files={files} resetLayout={() => setLayout({ ...DEFAULT_LAYOUT })} />
+          : <EmptyWorkspace files={files} welcome={() => setS(showWelcome)} />)}
+        {s.docs.filter((doc) => !group || !group.members.includes(doc) || doc === group.selected).map((doc) => (
+          <DocView
+            key={group?.selected === doc ? 'project:' + group.folder.root : doc.id}
+            group={group?.selected === doc ? group : undefined}
+            docs={s.docs}
+            doc={doc}
+            active={doc.id === active?.id}
+            host={host}
+            layout={layout}
+            setLayout={setLayout}
+            setText={(text, id = doc.id) => setS((prev) => setText(prev, id, text))}
+            files={files}
+            chatApi={chatApiFor(doc)}
+            register={register}
+            resetLayout={() => setLayout({ ...DEFAULT_LAYOUT })}
+          />
+        ))}
+      </div>
+    </WelcomePreference.Provider>
   );
 }

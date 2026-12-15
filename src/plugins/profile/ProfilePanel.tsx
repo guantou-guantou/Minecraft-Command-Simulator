@@ -30,7 +30,7 @@ export function ProfilePanel({ ctx }: { ctx: PluginContext }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.line} onClick={() => ctx.jump(r.line)} style={{ cursor: 'pointer' }}>
-                <td>{r.line}</td>
+                <td>{ctx.sourceLabel?.(r.line) ?? r.line}</td>
                 <td className="pfcmd" title={commandOf.get(r.line) ?? ''}>{commandOf.get(r.line) ?? '-'}</td>
                 <td>{r.runs}</td>
                 <td>{r.fail || ''}</td>

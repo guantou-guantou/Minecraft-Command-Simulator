@@ -1,8 +1,7 @@
 import type { Dimension } from '../../language/dimension.ts';
 import { useState } from 'react';
-import { extent } from '../../engine/extent.ts';
 import { bdxToCells, buildBdx, cellsToTemplate, parseBdx, templateCells, type BdxCell } from '../../bdx/bdx.ts';
-import { entityCommandCells } from '../../bdx/entity-commands.ts';
+import { prepareBdxCells } from '../../bdx/scene.ts';
 import { cellsToMcsim } from '../../convert/to-mcsim.ts';
 import { SceneExportError, exportScene, exportSceneBlocks } from '../../engine/scene-export.ts';
 import { AIR } from '../../engine/world.ts';
@@ -120,14 +119,9 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
   /** Writes a BDX; entities become a chain of command blocks when that option is on. `origin` is the point the structure's lowest corner stands at. */
   const saveBdx = async (suggested: string, cells: BdxCell[], entities: SavedEntity[], origin: Vec3, extra = '') => {
     const parts: string[] = [];
-    let all = cells;
-    const live = entities.filter((e) => e.type !== 'minecraft:player');
-    if (entityCmds && live.length) {
-      const maxZ = Math.max(0, extent(cells.map((c) => c.pos[2]))[1], extent(live.map((e) => Math.floor(e.pos[2])))[1]);
-      const h = entityCommandCells(live, { start: [0, 0, maxZ + 2], selfDestruct });
-      all = [...cells, ...h.cells];
-      parts.push(t('struct.entityChain', { n: h.stats.entities, blocks: h.stats.commandBlocks }), ...h.notes);
-    } else if (live.length) parts.push(t('struct.bdxSkipped', { n: live.length }));
+    const { cells: all, helper, omitted } = prepareBdxCells(cells, entities, { entityCommands: entityCmds, selfDestruct });
+    if (helper) parts.push(t('struct.entityChain', { n: helper.stats.entities, blocks: helper.stats.commandBlocks }), ...helper.notes);
+    if (omitted) parts.push(t('struct.bdxSkipped', { n: omitted }));
     const { content, stats } = buildBdx(all);
     const path = await desktop?.exportBdx(suggested, toBase64(content));
     if (!path) return;

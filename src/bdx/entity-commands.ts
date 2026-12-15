@@ -26,8 +26,11 @@ export interface EntityCommandOptions {
 export interface EntityCommandResult {
   cells: BdxCell[];
   notes: string[];
+  warnings: string[];
   stats: { entities: number; commandBlocks: number; skipped: number; selfDestruct: boolean };
   /** The impulse command block and the button that starts it. */
+  /** Inclusive maximum of the automatic fill. Its minimum is the button. */
+  clearTo?: Vec3;
   head: Vec3 | null;
   button: Vec3 | null;
 }
@@ -105,7 +108,7 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
   if (lostItemData) notes.push(`${lostItemData} item(s) had enchantments or other components, which replaceitem cannot set; they were left out`);
   if (babyLost) notes.push(`${babyLost} baby entities have no known spawn event, so they come out as adults`);
   if (extras) notes.push('Entities keep type, position, rotation, name, tags, held/worn items and (for common mobs) the baby state; poses, variants, colours, health and effects are lost');
-  if (!steps.length) return { cells: [], notes, stats: { entities: 0, commandBlocks: 0, skipped, selfDestruct: false }, head: null, button: null };
+  if (!steps.length) return { cells: [], notes, warnings: notes, stats: { entities: 0, commandBlocks: 0, skipped, selfDestruct: false }, head: null, button: null };
 
   const L = Math.max(2, o.rowLength ?? 32);
   const total = steps.length + 1;
@@ -127,12 +130,12 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     return row % 2 === 0 ? 'east' : 'west';
   };
   const all: Step[] = [...steps];
-  if (destruct) {
+  const clearTo: Vec3 | undefined = destruct ? [o.start[0] + L - 1, o.start[1], o.start[2] + rows - 1] : undefined;
+  if (clearTo) {
     all.push({
       make: (bp) => {
         const x0 = o.start[0] - 1;
-        const x1 = o.start[0] + L - 1;
-        const z1 = o.start[2] + rows - 1;
+        const [x1, , z1] = clearTo;
         const r = (a: number, b: number) => `~${a - b}`.replace(/^~0$/, '~');
         return `fill ${r(x0, bp[0])} ${r(o.start[1], bp[1])} ${r(o.start[2], bp[2])} ${r(x1, bp[0])} ${r(o.start[1], bp[1])} ${r(z1, bp[2])} air`;
       },
@@ -148,6 +151,7 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     return { pos: bp, block };
   });
   cells.push({ pos: button, block: { id: 'minecraft:stone_button', states: { button_pressed_bit: false, facing_direction: DIR_ID.west } } });
-  notes.push(`Press the stone button at ${button.join(', ')} (relative to the structure's lowest corner) to summon the entities${destruct ? '; the chain then removes itself' : ''}`);
-  return { cells, notes, stats: { entities: usable.length, commandBlocks: all.length, skipped, selfDestruct: destruct }, head, button };
+  const warnings = [...notes];
+  notes.push(`Press the stone button at ${button.join(', ')} (relative to the import origin) to summon the entities${destruct ? '; the chain then removes itself' : ''}`);
+  return { cells, notes, warnings, stats: { entities: usable.length, commandBlocks: all.length, skipped, selfDestruct: destruct }, head, button, clearTo };
 }

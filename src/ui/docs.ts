@@ -24,8 +24,9 @@ export interface ChatState {
 
 export interface Docs {
   docs: Doc[];
-  /** The shown tab; null when no file is open (the start page is shown). */
+  /** Only scripts have numerical IDs. Null means Welcome or the empty workspace. */
   activeId: number | null;
+  welcome: { returnTo: number | null } | null;
   nextId: number;
   nextUntitled: number;
 }
@@ -45,20 +46,30 @@ export const isChatDirty = (d: Doc) => !!d.chat && serializeChat(d.chat.messages
 export const isUnsaved = (d: Doc) => isDirty(d) || isChatDirty(d);
 export const isPristine = (d: Doc) => d.path === null && d.fileName === null && !isDirty(d);
 export const docName = (d: Doc) => (d.path ? baseName(d.path) : (d.fileName ?? `Untitled-${d.untitled}.mcsim`));
-export const activeDoc = (s: Docs): Doc | undefined => s.docs.find((d) => d.id === s.activeId) ?? s.docs[0];
+export const activeDoc = (s: Docs): Doc | undefined => s.docs.find((d) => d.id === s.activeId);
 
 const samePath = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** No file open: the app starts like this, and closing the last tab comes back to it. */
-export const emptyDocs = (): Docs => ({ docs: [], activeId: null, nextId: 1, nextUntitled: 1 });
+export const emptyDocs = (): Docs => ({ docs: [], activeId: null, welcome: null, nextId: 1, nextUntitled: 1 });
+
+export function showWelcome(s: Docs): Docs {
+  if (s.welcome && s.activeId === null) return s;
+  return { ...s, welcome: { returnTo: s.activeId }, activeId: null };
+}
+
+export function closeWelcome(s: Docs): Docs {
+  if (!s.welcome) return s;
+  const back = s.docs.find((d) => d.id === s.welcome?.returnTo);
+  return { ...s, welcome: null, activeId: s.activeId ?? back?.id ?? s.docs[0]?.id ?? null };
+}
 
 export function initialDocs(text: string): Docs {
-  return { docs: [{ id: 1, path: null, fileName: null, text, savedText: text, untitled: 1, eol: 'lf' }], activeId: 1, nextId: 2, nextUntitled: 2 };
+  return addDoc(emptyDocs(), text);
 }
 
 export function addDoc(s: Docs, text: string, path: string | null = null, fileName: string | null = null, eol: 'lf' | 'crlf' = 'lf'): Docs {
   const doc: Doc = { id: s.nextId, path, fileName, text, savedText: text, untitled: path || fileName ? 0 : s.nextUntitled, eol };
-  return { docs: [...s.docs, doc], activeId: doc.id, nextId: s.nextId + 1, nextUntitled: doc.untitled ? s.nextUntitled + 1 : s.nextUntitled };
+  return { ...s, docs: [...s.docs, doc], activeId: doc.id, nextId: s.nextId + 1, nextUntitled: doc.untitled ? s.nextUntitled + 1 : s.nextUntitled };
 }
 
 /** A new untitled tab holding generated text; it counts as unsaved so closing it asks first. */
@@ -102,14 +113,16 @@ export function markSaved(s: Docs, id: number, path: string | null, text: string
   return { ...s, docs: s.docs.map((d) => (d.id === id ? { ...d, path: path ?? d.path, text: d.text, savedText: text } : d)) };
 }
 
-export function activate(s: Docs, id: number): Docs {
+export function activate(s: Docs, id: number | null): Docs {
+  if (id === null) return showWelcome(s);
   return s.docs.some((d) => d.id === id) ? { ...s, activeId: id } : s;
 }
 
 export function cycle(s: Docs, dir: 1 | -1): Docs {
   if (!s.docs.length) return s;
-  const i = s.docs.findIndex((d) => d.id === s.activeId);
-  return { ...s, activeId: s.docs[(i + dir + s.docs.length) % s.docs.length].id };
+  const ids: (number | null)[] = s.docs.map((d) => d.id);
+  if (s.welcome) ids.unshift(null);
+  return activate(s, ids[(ids.indexOf(s.activeId) + dir + ids.length) % ids.length]);
 }
 
 export function moveDoc(s: Docs, id: number, toIndex: number): Docs {

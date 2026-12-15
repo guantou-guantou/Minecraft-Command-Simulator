@@ -109,11 +109,13 @@ export interface McsimApi {
 
 export async function activate(context: vscode.ExtensionContext): Promise<McsimApi> {
   const server = context.asAbsolutePath(path.join('dist', 'server.cjs'));
+  const watcher = vscode.workspace.createFileSystemWatcher('**/{*.mcsim,mcsim.json}');
+  context.subscriptions.push(watcher);
   client = new LanguageClient(
     'mcsim',
     'MC Command Simulator',
     { run: { module: server, transport: TransportKind.ipc }, debug: { module: server, transport: TransportKind.ipc } },
-    { documentSelector: [{ language: 'mcsim' }] },
+    { documentSelector: [{ language: 'mcsim' }], synchronize: { fileEvents: watcher } },
   );
   await client.start();
   context.subscriptions.push({ dispose: () => void client?.stop() });
@@ -589,7 +591,7 @@ function registerTests(context: vscode.ExtensionContext): void {
       item.children.forEach((c) => (!names || names.has(c.label) ? scope.push(c) : undefined));
       scope.forEach((c) => run.started(c));
       try {
-        const results = (await client!.sendRequest('mcsim/runTests', { text: await textOf(uri), only: names ? [...names] : undefined })) as TestResult[];
+        const results = (await client!.sendRequest('mcsim/runTests', { uri: uri.toString(), text: await textOf(uri), only: names ? [...names] : undefined })) as TestResult[];
         for (const r of results) {
           const child = scope.find((c) => c.label === r.name);
           if (!child) continue;

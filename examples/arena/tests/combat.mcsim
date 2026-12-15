@@ -1,0 +1,7 @@
+test reward:
+    run combat
+    expect score Alice points == 1
+
+test ready:
+    run combat
+    expect entity @a[tag=ready] == 1

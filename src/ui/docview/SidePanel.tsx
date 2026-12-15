@@ -3,7 +3,10 @@ import type { PanelSpec, PluginContext, PluginHost } from '../../plugins/host.ts
 import type { Program } from '../../language/types.ts';
 import type { Simulation } from '../../engine/simulation.ts';
 import { arrowKeys } from '../arrowKeys.ts';
-import { useT } from '../I18n.tsx';
+import { BuildPane } from './ProjectBuild.tsx';
+import { ProjectTree } from './ProjectTree.tsx';
+import type { ProjectView } from '../project.ts';
+import { useLang, useT } from '../I18n.tsx';
 import type { Selection } from '../Inspector.tsx';
 import { SettingsPanel } from '../Settings.tsx';
 import type { Cat } from './ActivityBar.tsx';
@@ -22,6 +25,8 @@ interface Tab {
 }
 
 interface Props {
+  group?: ProjectView;
+  text: string;
   cat: Cat;
   hidden: boolean;
   width: number;
@@ -39,8 +44,10 @@ interface Props {
   panelRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setSel, ctx, files, jump, ai, resetLayout, panelRef }: Props) {
+export function SidePanel({ group, text, cat, hidden, width, host, s, program, sim, sel, setSel, ctx, files, jump, ai, resetLayout, panelRef }: Props) {
   const t = useT();
+  const zh = useLang()[0] === 'zh';
+  const [whole, setWhole] = useState(false);
   const [subs, setSubs] = useState<Record<string, string>>({});
   const visited = useRef(new Set<string>());
   const panel = (id: string): PanelSpec | undefined => host.panels.find((p) => p.id === id);
@@ -50,7 +57,7 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
     return p ? [panelTab(p)] : [];
   };
 
-  const tabsOf: Record<Exclude<Cat, 'script' | 'ai' | 'settings'>, Tab[]> = {
+  const tabsOf: Record<Exclude<Cat, 'project' | 'script' | 'ai' | 'settings'>, Tab[]> = {
     world: [
       { id: 'entities', label: t('world.tabEntities'), render: () => <EntityTable sim={sim} sel={sel} setSel={setSel} /> },
       { id: 'blocks', label: t('world.tabBlocks'), render: () => <BlockTable sim={sim} sel={sel} setSel={setSel} /> },
@@ -58,12 +65,13 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
     ],
     tools: host.panels.filter((p) => p.category === 'tools').map(panelTab),
     deliver: [
+      ...(group ? [{id:'build',label:zh?'构建':'Build',render:()=> <BuildPane g={group} files={files}/>}] : []),
       { id: 'export', label: t('deliver.export'), render: () => (<><ExportFiles s={s} files={files} />{panel('structures:panel')?.render(ctx)}</>) },
       ...named('importer:panel').map((tab) => ({ ...tab, label: t('deliver.import') })),
     ],
   };
 
-  const tabs = cat === 'script' || cat === 'ai' || cat === 'settings' ? [] : tabsOf[cat];
+  const tabs: Tab[] = cat === 'world' || cat === 'tools' || cat === 'deliver' ? tabsOf[cat] : [];
   const current = tabs.find((x) => x.id === subs[cat]) ?? tabs[0];
   if (!hidden && current?.keepAlive) visited.current.add(current.id);
   const keep = Object.values(tabsOf).flat().filter((x) => x.keepAlive && visited.current.has(x.id));
@@ -80,10 +88,12 @@ export function SidePanel({ cat, hidden, width, host, s, program, sim, sel, setS
       )}
       <div className="sidebody">
         {cat === 'world' && <WorldStatus sim={sim} />}
-        {cat === 'script' && <Outline program={program} jump={jump} />}
+        {cat === 'project' && group && <ProjectTree group={group} files={files}/>}
+        {cat === 'script' && <Outline program={program} text={text} group={group} project={s.project}
+          whole={whole} setWhole={setWhole} jump={jump}/>}
         {cat === 'ai' && ai}
         {cat === 'settings' && <SettingsPanel resetLayout={resetLayout} />}
-        {cat !== 'script' && cat !== 'ai' && cat !== 'settings' && current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
+        {current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
         {keep.map((x) => <div key={x.id} style={{ display: x.id === shownKeep && (cat === 'tools' || cat === 'world' || cat === 'deliver') ? 'block' : 'none' }}>{x.render()}</div>)}
       </div>
     </div>

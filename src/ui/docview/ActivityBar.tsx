@@ -2,26 +2,29 @@ import { arrowKeys } from '../arrowKeys.ts';
 import { Icon, type IconName } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
 
-export type Cat = 'script' | 'world' | 'tools' | 'deliver' | 'ai' | 'settings';
+export type Cat = 'project' | 'script' | 'world' | 'tools' | 'deliver' | 'ai' | 'settings';
 
-const ITEMS: { cat: Exclude<Cat, 'ai' | 'settings'>; icon: IconName; key: 'cat.script' | 'cat.world' | 'cat.tools' | 'cat.deliver' }[] = [
-  { cat: 'script', icon: 'script', key: 'cat.script' },
+type Section = Exclude<Cat, 'ai' | 'settings'>;
+const ITEMS: { cat: Section; icon: IconName; key: `cat.${Section}` }[] = [
+  { cat: 'project', icon: 'project', key: 'cat.project' },
+  { cat: 'script', icon: 'code', key: 'cat.script' },
   { cat: 'world', icon: 'world', key: 'cat.world' },
   { cat: 'tools', icon: 'tools', key: 'cat.tools' },
   { cat: 'deliver', icon: 'deliver', key: 'cat.deliver' },
 ];
 
 interface Props {
+  project: boolean;
   cat: Cat;
   open: boolean;
   onSelect: (cat: Cat) => void;
 }
 
-export function ActivityBar({ cat, open, onSelect }: Props) {
+export function ActivityBar({ project, cat, open, onSelect }: Props) {
   const t = useT();
   return (
     <nav className="activitybar" aria-label="Activity bar" onKeyDown={arrowKeys(true, false)}>
-      {ITEMS.map((it) => (
+      {ITEMS.filter(it => project || it.cat !== 'project').map((it) => (
         <button key={it.cat} data-cat={it.cat} className={open && cat === it.cat ? 'on' : ''} title={t(it.key)} aria-label={t(it.key)} aria-pressed={open && cat === it.cat} onClick={() => onSelect(it.cat)}>
           <Icon name={it.icon} size={22} />
           <span>{t(it.key)}</span>

@@ -2,6 +2,7 @@
 
 Language support for `.mcsim` scripts of MC Command Simulator.
 
+- Projects use the nearest `mcsim.json` for diagnostics, Go to Definition and test execution. Open a test file to discover its tests. Run and Debug still operate on individual scripts.
 - Syntax highlighting
 - Diagnostics: the same checks as the simulator's editor and `mcsim check`
 - Completion, hover and signature help for commands and declarations

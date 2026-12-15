@@ -9,8 +9,10 @@ import { ConsolePane } from './ConsolePane.tsx';
 import { LogPane } from './LogPane.tsx';
 import type { SimState } from './useSimulation.ts';
 
-type Tab = 'problems' | 'log' | 'tests' | 'console' | 'inspector';
-const TABS: { id: Tab; icon: IconName; key: 'bottom.problems' | 'bottom.log' | 'bottom.tests' | 'bottom.console' | 'world.inspector' }[] = [
+import { BuildLog } from './ProjectBuild.tsx';
+import { useLang } from '../I18n.tsx';
+type Tab = 'build' | 'problems' | 'log' | 'tests' | 'console' | 'inspector';
+const TABS: { id: Exclude<Tab,'build'>; icon: IconName; key: 'bottom.problems' | 'bottom.log' | 'bottom.tests' | 'bottom.console' | 'world.inspector' }[] = [
   { id: 'problems', icon: 'warning', key: 'bottom.problems' },
   { id: 'log', icon: 'log', key: 'bottom.log' },
   { id: 'tests', icon: 'tests', key: 'bottom.tests' },
@@ -19,6 +21,7 @@ const TABS: { id: Tab; icon: IconName; key: 'bottom.problems' | 'bottom.log' | '
 ];
 
 interface Props {
+  group?:import('../project.ts').ProjectView;
   /** The inspector as a tab, for windows too narrow for the side column; null when the column is shown. */
   inspector: ReactNode | null;
   /** Counts up whenever something is selected, to bring the inspector tab forward. */
@@ -36,7 +39,7 @@ interface Props {
   panelRef: RefObject<HTMLDivElement | null>;
 }
 
-export function BottomPanel({ inspector, focusInspector, s, host, ctx, diagnostics, testsFailed, testsRan, testsStale, jump, hidden, height, panelRef }: Props) {
+export function BottomPanel({ group, inspector, focusInspector, s, host, ctx, diagnostics, testsFailed, testsRan, testsStale, jump, hidden, height, panelRef }: Props) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('console');
   useEffect(() => {
@@ -45,6 +48,10 @@ export function BottomPanel({ inspector, focusInspector, s, host, ctx, diagnosti
   useEffect(() => {
     if (!inspector && tab === 'inspector') setTab('console');
   }, [inspector, tab]);
+  const zh=useLang()[0]==='zh';
+  useEffect(()=>{
+    if(group?.build || group?.building) setTab('build');
+  },[group?.build,group?.building]);
   const tests = host.panels.find((p) => p.id === 'tests:panel');
   const runFailed = countFailures(s.sim.events, s.logFrom);
   const badge = (id: Tab) => {
@@ -63,19 +70,30 @@ export function BottomPanel({ inspector, focusInspector, s, host, ctx, diagnosti
             <Icon name={x.icon} size={15} /> {t(x.key)}{badge(x.id)}
           </button>
         ))}
+        {group&&<button role="tab" data-tab="build" aria-selected={tab==='build'} className={tab==='build'?'on':''} onClick={()=>setTab('build')}><Icon name="deliver" size={15}/>{zh?'构建':'Build'}</button>}
       </div>
       <div className="bottombody">
+        {group&&tab==='build'&&body('build',<BuildLog g={group}/>)}
         {body('problems', (
           <div className="scroll">
             <div className="bottomnote">{t('problems.note')}</div>
             {diagnostics.length === 0 && <div className="muted">{t('problems.empty')}</div>}
-            {diagnostics.map((d, i) => <div key={i} className="diagrow" onClick={() => jump(d.line, d.span)}><Icon name="error" size={14} /> line {d.line}: {d.message}</div>)}
+            {s.project ? [...new Set(s.project.diagnostics.map((d) => d.source.file))].map((file) => (
+              <section key={file} className="projectissues">
+                <strong>{file}</strong>
+                {s.project!.diagnostics.filter((d) => d.source.file === file).map((d, i) => (
+                  <button key={i} className="diagrow" onClick={() => jump(d.line, d.span)}>
+                    <Icon name="error" size={14} />{d.source.physical}:{d.source.column} · {d.message}
+                  </button>
+                ))}
+              </section>
+            )) : diagnostics.map((d, i) => <div key={i} className="diagrow" onClick={() => jump(d.line, d.span)}><Icon name="error" size={14} /> line {d.line}: {d.message}</div>)}
           </div>
         ))}
         {body('log', <LogPane s={s} diagnostics={diagnostics} jump={jump} />)}
-        {tab === 'tests' && body('tests', <div className="scroll testsbody">{tests?.render(ctx)}</div>)}
+        {tab === 'tests' && body('tests', <div className="scroll testsbody">{tests?.render({ ...ctx, jump, program: s.program, sourceLabel: s.project?.label, scriptText: s.project?.text ?? ctx.scriptText })}</div>)}
         {inspector && body('inspector', inspector)}
-        {body('console', <ConsolePane s={s} jump={jump} visible={tab === 'console'} />)}
+        {body('console', <ConsolePane problems={() => setTab('problems')} s={s} jump={ctx.jump} visible={tab === 'console'} />)}
       </div>
     </div>
   );

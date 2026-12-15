@@ -1,0 +1,4 @@
+chain combat(pos=gatePos):
+    /scoreboard objectives add points dummy
+    /function arena/reward
+    /tag @a add ready

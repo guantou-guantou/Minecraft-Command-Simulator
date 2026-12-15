@@ -2,6 +2,8 @@ import {
   CompletionItemKind, InsertTextFormat, createConnection, DiagnosticSeverity, MarkupKind, ProposedFeatures, SemanticTokensBuilder, SymbolKind, TextDocuments, TextDocumentSyncKind,
   CodeActionKind, type CodeAction, type Diagnostic, type CompletionItem, type DocumentSymbol, type InitializeResult,
 } from 'vscode-languageserver/node';
+import { openedProject, projectTests } from './projects.ts';
+import { definitionAt, includeCompletion } from '../../src/project/project.ts';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { sceneToBdx, sceneToMcstructure, structureToScript, type BdxOptions, type ImportOptions } from './convert.ts';
 import { MISSING_SLASH_THRESHOLD, findMissingSlash } from '../../src/language/missing-slash.ts';
@@ -41,9 +43,39 @@ connection.onInitialize((): InitializeResult => ({
 const sessions = new Sessions();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-function validate(doc: TextDocument): void {
+const published = new Set<string>();
+
+function validateAll() {
+  const open = documents.all();
+  const covered = new Set<string>();
+  const previous = new Set(published);
+  published.clear();
+  for (const doc of open) {
+    if (covered.has(doc.uri)) continue;
+    try {
+      const data = openedProject(doc.uri, doc.getText(), open);
+      if (!data) continue;
+      for (const [file, text] of data.project.sources) {
+        const uri = data.uriOf(file);
+        const target = documents.get(uri) ?? TextDocument.create(uri, 'mcsim', 0, text);
+        const list = data.project.diagnostics.filter((d) => d.source.file === file ||
+          (d.source.file === 'mcsim.json' && file === data.config.entry));
+        validate(target, list.map((d) => ({ from: d.source.from, to: d.source.to, message: d.message })));
+        covered.add(uri);
+        published.add(uri);
+      }
+    } catch (e) {
+      validate(doc, [{ from: 0, to: 1, message: String(e) }]);
+      covered.add(doc.uri);
+    }
+  }
+  for (const doc of open) if (!covered.has(doc.uri)) validate(doc);
+  for (const uri of previous) if (!published.has(uri) && !documents.get(uri)) connection.sendDiagnostics({ uri, diagnostics: [] });
+}
+
+function validate(doc: TextDocument, mapped?: { from: number; to: number; message: string }[]): void {
   const text = doc.getText();
-  const diagnostics: Diagnostic[] = problems(text).map((p) => ({
+  const diagnostics: Diagnostic[] = (mapped ?? problems(text)).map((p) => ({
     range: { start: doc.positionAt(p.from), end: doc.positionAt(p.to) },
     message: p.message,
     severity: DiagnosticSeverity.Error,
@@ -60,27 +92,39 @@ function validate(doc: TextDocument): void {
       code: 'missing-slash',
     });
   }
-  connection.sendDiagnostics({ uri: doc.uri, version: doc.version, diagnostics });
+  connection.sendDiagnostics({ uri: doc.uri, version: documents.get(doc.uri)?.version, diagnostics });
 }
 
 documents.onDidChangeContent((e) => {
   clearTimeout(timers.get(e.document.uri));
-  timers.set(e.document.uri, setTimeout(() => validate(e.document), 250));
+  timers.set(e.document.uri, setTimeout(validateAll, 250));
 });
 documents.onDidClose((e) => {
   sessions.drop(e.document.uri);
   clearTimeout(timers.get(e.document.uri));
   timers.delete(e.document.uri);
   connection.sendDiagnostics({ uri: e.document.uri, diagnostics: [] });
+  validateAll();
 });
 
 /** Escapes the characters that mean something in a snippet. */
+connection.onDidChangeWatchedFiles(validateAll);
 const esc = (t: string) => t.replace(/[\\$}]/g, '\\$&');
 
 connection.onCompletion((p) => {
   const doc = documents.get(p.textDocument.uri);
   if (!doc) return [];
-  const c = completions(doc.getText(), doc.offsetAt(p.position));
+  const offset = doc.offsetAt(p.position);
+  if (/^include\s+"/.test(doc.getText().slice(0, offset).split('\n').pop()!)) {
+    try {
+      const data = openedProject(doc.uri, doc.getText(), documents.all());
+      const inc = data && includeCompletion(data.relative, [...data.project.sources.keys()], doc.getText(), offset);
+      if (inc) return inc.options.map((label) => ({
+        label, kind: CompletionItemKind.File, textEdit: { range: { start: doc.positionAt(inc.from), end: doc.positionAt(inc.to) }, newText: label + '"' },
+      }));
+    } catch { return []; }
+  }
+  const c = completions(doc.getText(), offset);
   const range = { start: doc.positionAt(c.from), end: doc.positionAt(c.to) };
   return c.items.map((it, i): CompletionItem => ({
     label: it.label,
@@ -139,6 +183,17 @@ connection.onDocumentSymbol((p): DocumentSymbol[] => {
 
 connection.onDefinition((p) => {
   const doc = documents.get(p.textDocument.uri);
+  if (doc) {
+    try {
+      const data = openedProject(doc.uri, doc.getText(), documents.all());
+      const loc = data && definitionAt(data.project, data.relative, doc.getText(), doc.offsetAt(p.position));
+      if (data && loc && data.project.sources.has(loc.file)) {
+        const uri = data.uriOf(loc.file);
+        const target = TextDocument.create(uri, 'mcsim', 0, data.project.sources.get(loc.file)!);
+        return { uri, range: { start: target.positionAt(loc.from), end: target.positionAt(loc.to) } };
+      }
+    } catch { return null; }
+  }
   const d = doc && definition(doc.getText(), doc.offsetAt(p.position));
   if (!doc || !d) return null;
   const line = doc.getText().split('\n')[d.line] ?? '';
@@ -179,7 +234,10 @@ connection.onRequest('mcsim/views', (p: { uri: string; text: string }) => {
   return sim && session ? { world: worldNodes(sim), profile: profileNodes(sim, session.text) } : null;
 });
 connection.onRequest('mcsim/tests', (p: { text: string }) => tests(p.text));
-connection.onRequest('mcsim/runTests', (p: { text: string; only?: string[] }) => runAll(p.text, p.only));
+connection.onRequest('mcsim/runTests', (p: { uri?: string; text: string; only?: string[] }) => {
+  const data = p.uri && openedProject(p.uri, p.text, documents.all());
+  return data ? projectTests(data, p.only) : runAll(p.text, p.only);
+});
 
 documents.listen(connection);
 connection.listen();
