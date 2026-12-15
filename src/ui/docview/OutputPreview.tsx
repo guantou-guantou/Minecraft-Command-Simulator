@@ -4,7 +4,7 @@ import { GlView, gridAndAxes } from '../../render/gl.ts';
 import { frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { textureCanvas } from '../../plugins/chains/glTextures.ts';
-import { packImage, usePack } from '../usePack.ts';
+import { choosePack, packImage, usePack } from '../usePack.ts';
 import { COMMAND_BLOCK_MODE } from '../../engine/world.ts';
 import { pickBlockRay } from '../../render/pick.ts';
 import { outputMesh, type PreviewMode, type Marker } from '../outputMesh.ts';
@@ -15,7 +15,7 @@ const preference = 'mcsim.preview.mode';
 function readMode():PreviewMode {
   try {
     const mode=localStorage.getItem(preference);
-    if (mode==='simple'||mode==='chains') return mode;
+    if (mode==='chains') return mode;
   } catch { /* Storage unavailable. */ }
   return 'pack';
 }
@@ -26,33 +26,40 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
   const [preferred,choose] = useState(readMode);
   const hasChains = useMemo(()=>data.cells.some(c=>COMMAND_BLOCK_MODE[c.id]),[data]);
   const requested = preferred==='chains' && !hasChains ? 'pack' : preferred;
-  const mode = requested==='pack' && !pack.data ? 'simple' : requested;
+  const mode = requested==='pack' && pack.data ? 'pack' : 'chains';
   const result = useMemo(()=>{
-    try { return {model:outputMesh(data,mode,pack.data),mode}; }
+    if (mode==='chains' && !hasChains) return null;
+    try { return {model:outputMesh(data,mode,pack.data),mode:mode as PreviewMode}; }
     catch(e) {
-      if (mode!=='pack') throw e;
-      return {model:outputMesh(data),mode:'simple' as const,error:String(e)};
+      if (mode!=='pack' || !hasChains) return {error:String(e)};
+      return {model:outputMesh(data,'chains'),mode:'chains' as const,error:String(e)};
     }
-  },[data,mode,mode==='pack'?pack.data:null]);
+  },[data,mode,hasChains,pack.data]);
   const unavailable = pack.loading ? t('正在加载资源包…','Loading resource pack…') :
     pack.error || t('未配置可用的资源包','No usable resource pack');
+  if (!result?.model) return <div className="previewEmpty">
+    <strong>{hasChains || result?.error ? t('预览不可用','Preview unavailable') : t('此结构没有命令方块','No command blocks in this structure')}</strong>
+    <p>{result?.error || (pack.loading ? unavailable : t('请选择资源包以查看方块和实体。','Choose a resource pack to view blocks and entities.'))}</p>
+    {!pack.loading && <button className="primary" onClick={()=>void choosePack()}>{t('选择资源包…','Choose resource pack…')}</button>}
+    {pack.error && <p>{pack.error}</p>}
+  </div>;
   const controls = <div className="previewModes" role="group" aria-label={t('渲染模式','Rendering mode')}>
-    {(['pack','simple','chains'] as const).map(m=>{
+    {(['pack','chains'] as const).map(m=>{
       const reason = m==='pack'&&!pack.data ? unavailable : m==='chains'&&!hasChains ? t('没有命令方块','No command blocks') : '';
       return <button key={m} data-mode={m} aria-pressed={result.mode===m} disabled={!!reason} title={reason}
         onClick={()=>{
           choose(m);
           try { localStorage.setItem(preference,m); } catch { /* Session only. */ }
-        }}>{m==='pack'?t('资源包','Resource pack'):m==='simple'?t('简化','Simple'):t('指令链','Chains')}</button>;
+        }}>{m==='pack'?t('资源包','Resource pack'):t('指令链','Chains')}</button>;
     })}
   </div>;
   return <PreviewCanvas key={result.mode} data={data} zh={zh} model={result.model} mode={result.mode}
-    controls={controls} notice={result.error || (requested==='pack'&&!pack.data ? unavailable : '')}/>;
+    controls={controls} canChoose={!pack.data&&!pack.loading} notice={result.error || (requested==='pack'&&!pack.data ? unavailable : '')}/>;
 }
 
-function PreviewCanvas({data,zh,model,mode,controls,notice}:{
+function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
   data:OutputScene; zh:boolean; model:ReturnType<typeof outputMesh>; mode:PreviewMode;
-  controls:React.ReactNode; notice:string;
+  controls:React.ReactNode; canChoose:boolean; notice:string;
 }) {
   const t = (cn:string,en:string)=>zh?cn:en;
   const {scene,cells,entities} = data;
@@ -196,10 +203,10 @@ function PreviewCanvas({data,zh,model,mode,controls,notice}:{
             <code>{info.command}</code></>}</>:<p>{t('点击方块查看坐标与指令','Click a block for its position and command')}</p>}
       </section>
       {notice&&<p>{notice}</p>}
+      {canChoose && <button onClick={()=>void choosePack()}>{t('选择资源包…','Choose resource pack…')}</button>}
       {missing>0&&<p>{t('部分贴图缺失，已用棋盘格标记','Missing textures use a checkerboard')}</p>}
       {model.missingModels>0&&<p>{model.missingModels} {t('个实体缺少模型，已用绿色标记','entities use green markers for missing models')}</p>}
-      <small>{mode==='simple'?t('普通方块用色块表示，实体用绿色标记。','Blocks use solid colors and entities use green markers. '):
-        mode==='chains'?t('仅显示命令方块和辅助链按钮。','Only command blocks and the helper button are visible. '):''}
+      <small>{mode==='chains'?t('仅显示命令方块和辅助链按钮。','Only command blocks and the helper button are visible. '):''}
         {t('预览不会执行指令。','No commands run.')}</small>
       {data.warnings.map((w,i)=><p key={i}>{w}</p>)}
     </aside>

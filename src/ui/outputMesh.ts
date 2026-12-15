@@ -23,9 +23,9 @@ function colorBox(color: string) {
   return {up:key, down:key, north:key, south:key, east:key, west:key};
 }
 
-export type PreviewMode = 'simple' | 'pack' | 'chains';
+export type PreviewMode = 'pack' | 'chains';
 
-export function outputMesh({cells, entities, scene}: OutputScene, mode: PreviewMode = 'simple', pack?: PackData | null) {
+export function outputMesh({cells, entities, scene}: OutputScene, mode: PreviewMode = 'chains', pack?: PackData | null) {
   const textured = mode === 'pack' && pack;
   const [min,max] = cells.length ? extent3(cells,c=>c.pos) : [[0,0,0] as Vec3,[0,0,0] as Vec3];
   const world = textured ? new World({min,max}) : null;
@@ -41,7 +41,7 @@ export function outputMesh({cells, entities, scene}: OutputScene, mode: PreviewM
     const {id,pos} = cell;
     const command = commandInfo(pos,cell) ?? undefined;
     if (command) commands.push(command);
-    else if (mode==='chains' && pos.join(',')!==button) continue;
+    else if (!world && pos.join(',')!==button) continue;
     if (world) world.setBlockData(pos,cell);
     markers.push({pos, lo:pos, hi:pos.map(v=>v+1) as Vec3, title:id, command});
   }
@@ -50,20 +50,18 @@ export function outputMesh({cells, entities, scene}: OutputScene, mode: PreviewM
   const skip = new Set<import('../resources/geometry.ts').FaceName>();
   for (const m of markers) {
     if (m.command || world) continue;
-    const key = m.pos.join(',');
-    const color = key === button ? '#ffc555' : m.title.includes('water') ? '#469ad6' : '#8196ac';
-    const inset = key === button ? 0.22 : 0.012;
+    const inset = 0.22;
     m.lo = m.pos.map(v=>v+inset) as Vec3;
     m.hi = m.pos.map(v=>v+1-inset) as Vec3;
-    boxBatches([0,0,0], m.lo, m.hi, colorBox(color), skip, mesh);
+    boxBatches([0,0,0], m.lo, m.hi, colorBox('#ffc555'), skip, mesh);
   }
-  if (mode !== 'chains') for (const {pos,type,name,rot} of entities) {
+  if (world && pack) for (const {pos,type,name,rot} of entities) {
     const [x,y,z] = pos;
     const lo:Vec3 = [x-.24,y,z-.24], hi:Vec3 = [x+.24,y+.96,z+.24];
     const marker = {pos,lo,hi,title:name ? type+' · '+name : type};
     markers.push(marker);
     entityMarkers.push(marker);
-    if (world && pack) {
+    {
       const own:Batches = new Map();
       try {
         entityBatches(pack,world.addEntity(type,name,pos,rot),own);

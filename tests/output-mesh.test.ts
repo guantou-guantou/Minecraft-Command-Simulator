@@ -42,11 +42,11 @@ test('chain view excludes scenery and native entities, but keeps the actual BDX 
   assert.equal(outputMesh(bdx,'pack',pack).world?.entities.length,0);
 });
 
-test('missing models retain a pickable marker and missing packs use simple geometry',()=>{
+test('missing models retain a pickable marker and missing packs show only chains',()=>{
   const scene = {...sample, cells:[],entities:[{...sample.entities[0],type:'custom:missing'}]};
   const model=outputMesh(scene,'pack',pack);
   assert.equal(model.missingModels,1);
   assert.equal(model.entityMarkers.length,1);
   assert.ok(model.mesh.size);
-  assert.ok(outputMesh(sample,'pack',null).mesh.size);
+  assert.deepEqual(outputMesh(sample,'pack',null).markers.map(m=>m.pos),[[100,0,0]]);
 });

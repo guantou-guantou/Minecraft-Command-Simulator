@@ -148,7 +148,7 @@ app.whenReady().then(async () => {
   const activeMode = () => js('document.querySelector(".previewModes [aria-pressed=true]").dataset.mode');
   const hasPack = fs.existsSync(path.join(profile,'resource-pack.json'));
   if (hasPack) for (let i=0;i<100 && await activeMode()!=='pack';i++) await wait(100);
-  assert.equal(await activeMode(),hasPack?'pack':'simple');
+  assert.equal(await activeMode(),hasPack?'pack':'chains');
   assert.equal(await js('document.querySelector("[data-mode=pack]").disabled'),!hasPack);
   await click('[data-mode=chains]');
   assert.equal(await activeMode(),'chains');
@@ -221,11 +221,10 @@ app.whenReady().then(async () => {
     await openScene(suffix);
     if (suffix==='bdx') {
       assert.equal(await activeMode(),'chains');
-      await click('[data-mode=simple]');
-      assert.equal(await activeMode(),'simple');
+      assert.equal(await js('document.querySelectorAll(".previewModes button").length'),2);
       if (hasPack) await click('[data-mode=pack]');
     }
-    assert.equal(await activeMode(),hasPack?'pack':'simple');
+    assert.equal(await activeMode(),hasPack?'pack':'chains');
     await wait(250);
     const center=await js(`(() => {
       const r=document.querySelector('.outputPreview canvas').getBoundingClientRect();
