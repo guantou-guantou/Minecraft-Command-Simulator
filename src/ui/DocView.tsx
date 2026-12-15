@@ -1,3 +1,4 @@
+import { Icon } from './Icon.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLang, useT } from './I18n.tsx';
 import { lintProgram } from '../engine/lint.ts';
@@ -86,6 +87,18 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     for (const id of editors.current.keys()) if (!docs.some((d) => d.id === id)) editors.current.delete(id);
   }, [docs]);
   const [lang] = useLang();
+  const cursor = useRef<HTMLSpanElement>(null);
+  function showCursor(line: number, column: number) {
+    if (cursor.current) cursor.current.textContent = lang==='zh' ? `行 ${line}，列 ${column}` : `Ln ${line}, Col ${column}`;
+  }
+  useEffect(() => {
+    const state = editor.current?.view?.state;
+    if (state) {
+      const pos = state.selection.main.head;
+      const line = state.doc.lineAt(pos);
+      showCursor(line.number, pos - line.from + 1);
+    }
+  }, [doc.id, lang, active]);
   const zh = lang === 'zh';
   const benchRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<HTMLDivElement>(null);
@@ -98,6 +111,15 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   const [centerWidth, setCenterWidth] = useState(900);
   const [instant, setInstant] = useState(false);
   const instantTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [bottomRequest, setBottomRequest] = useState<{tab:'build'|'problems'}>();
+  function showBottom(tab:'build'|'problems') {
+    setBottomRequest({tab});
+    if (!layout.bottomOpen) setLayout({...layout,bottomOpen:true});
+  }
+  const runId = group?.history.head?.id;
+  useEffect(() => {
+    if (runId && active && !group?.history.head?.result) showBottom('build');
+  }, [runId]);
   const [selSeq, setSelSeq] = useState(0);
 
   useEffect(() => {
@@ -334,7 +356,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
               {(group?.members ?? [doc]).map((file) => (
                 <div key={file.id} style={{ display: file === doc ? 'contents' : 'none' }}>
-                  <EditorPane text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
+                  <EditorPane onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
                     spans={file === doc ? spans : []} scene={scene} curLine={file === doc ? curLine : 0} editor={refFor(file.id)}
                     navigation={file === doc && group ? { file: group.file, paths: group.folder.files.map((f) => f.name).filter(p=>!group.folder.config.tests?.includes(p) && !p.startsWith(group.out+'/')), definition: group.definition } : undefined} />
                 </div>
@@ -370,7 +392,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
               onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
             />
           )}
-          <BottomPanel group={group} inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector label={s.running?.label} stale={s.stale} sim={sim} sel={sel} program={s.running?.program ?? program} jump={runtimeJump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== code} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
+          <BottomPanel request={bottomRequest} rebuild={()=>void group?.runBuild(files)} group={group} inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector label={s.running?.label} stale={s.stale} sim={sim} sel={sel} program={s.running?.program ?? program} jump={runtimeJump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== code} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
         </div>
 
         {inspectorShown && (
@@ -389,6 +411,21 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
           </>
         )}
       </div>
+      <footer className="workstatus">
+        {group && <span title={group.folder.root} className="statusproject">{group.folder.config.name ?? group.folder.config.entry}</span>}
+        <button onClick={()=>showBottom('problems')} title={t('bottom.problems')}><Icon name="error" size={13}/>{diagnostics.length}</button>
+        {group && <button onClick={()=>showBottom('build')} title={zh?'打开构建输出':'Show build output'}
+          className={group.building?'':group.build && !group.build.ok && !group.build.cancelled?'buildfail':group.staleBuild?'buildwarn':''}>
+          <Icon name="deliver" size={13}/>
+          {group.building ? (zh?'正在构建…':'Building…') : group.build?.cancelled ? (zh?'已取消':'Cancelled')
+            : group.build && !group.build.ok ? (zh?'构建失败':'Build failed')
+            : group.staleBuild ? (zh?'产物可能已过期':'Outputs may be stale')
+            : group.folder.receipt ? (zh?'已构建':'Built') : (zh?'未构建':'Not built')}
+          {!!group.build?.warnings.length && <><Icon name="warning" size={13}/>{group.build.warnings.length}</>}
+        </button>}
+        <span className="statusworld">{s.stale && (zh?'世界待重置 · ':'Reset needed · ')}{zh?`第 ${sim.tick} 刻`:`Tick ${sim.tick}`} · {s.tps} TPS</span>
+        <span ref={cursor}/>
+      </footer>
     </div>
   );
 }

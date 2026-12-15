@@ -146,3 +146,29 @@ test('entity-only BDX, optional cleanup, and explicit opt-out without overwritin
   for (const invalid of [null,[],{selfDestruct:1},{entityCommands:'no'},{wrong:true}])
     assert.throws(()=>configOf(config(invalid)),/build.bdx/);
 });
+
+test('build events follow actual work; declining publication never modifies previous files', t => {
+  const {root,write,read} = fixture(t);
+  const initial = buildProject(root);
+  assert.ok(initial.ok);
+  for (const [name,size] of Object.entries(initial.receipt!.sizes!))
+    assert.equal(read('build/'+name).byteLength,size);
+  const prior = read('build/.mcsim-build.json');
+  const bdx = read('build/scene.bdx');
+  write('main.mcsim',read('main.mcsim').toString()+'\n/say changed');
+  const phases: string[] = [];
+  const cancelled = buildProject(root, undefined, event => {
+    phases.push(event.phase === 'generate' ? event.detail : event.phase);
+    return event.phase !== 'publish';
+  });
+  assert.deepEqual(phases,['load','check','tests','commands','manifest','functions','bdx','mcstructure','verify','publish']);
+  assert.ok(!cancelled.ok && cancelled.cancelled);
+  assert.deepEqual(read('build/.mcsim-build.json'),prior);
+  assert.deepEqual(read('build/scene.bdx'),bdx);
+  assert.ok(!fs.readdirSync(root).some(n=>n.startsWith('.mcsim-stage-')));
+  write('tests/combat.mcsim','test bad:\n    expect score Alice points == 99');
+  phases.length=0;
+  const failed = buildProject(root, undefined, e=>{ phases.push(e.phase); });
+  assert.ok(!failed.ok && !failed.cancelled);
+  assert.deepEqual(phases,['load','check','tests']);
+});

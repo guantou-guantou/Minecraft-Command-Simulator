@@ -34,6 +34,7 @@ export interface Receipt {
   inputs: Record<string, string>;
   targets: string[];
   files: Record<string, string>;
+  sizes?: Record<string, number>;
   chains: number;
   blocks: number;
   scenes: SceneReceipt[];
@@ -46,6 +47,8 @@ export function readReceipt(root: string, out: string): Receipt | null {
   const validHelper = (h: SceneReceipt['helper']) => h === undefined || (h && vec(h.head) && vec(h.button) &&
     Number.isInteger(h.entities) && Number.isInteger(h.commandBlocks) && (h.clearTo === undefined || vec(h.clearTo)));
   if (data?.generator !== 'mcsim/1' || !data.files || typeof data.files !== 'object'
+    || (data.sizes !== undefined && (!data.sizes || typeof data.sizes !== 'object' ||
+      !Object.values(data.sizes).every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)))
     || !data.inputs || typeof data.inputs !== 'object' || !Array.isArray(data.scenes)
     || !Array.isArray(data.targets) || typeof data.entry !== 'string'
     || !Object.values(data.inputs).every(h=>typeof h==='string')

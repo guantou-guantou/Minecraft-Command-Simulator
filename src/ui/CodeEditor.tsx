@@ -25,6 +25,7 @@ interface Props {
   navigation?: Navigation;
   value: string;
   onChange: (v: string) => void;
+  onCursor?: (line: number, column: number) => void;
   errLines: Set<number>;
   /** Exact places to underline (syntax errors). */
   spans?: { from: number; to: number }[];
@@ -185,10 +186,10 @@ const ZH_PHRASES: Record<string, string> = {
 
 const TYPE_OF: Record<Candidate['kind'], string> = { command: 'function', keyword: 'keyword', value: 'constant', variable: 'variable', param: 'property' };
 
-export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra, navigation }: Props) {
+export function CodeEditor({ value, onChange, onCursor, errLines, spans = NO_SPANS, curLine, editorRef, wrap, eol, hintMode, scene, extra, navigation }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef({ onChange, scene, navigation });
-  live.current = { onChange, scene, navigation };
+  const live = useRef({ onChange, onCursor, scene, navigation });
+  live.current = { onChange, onCursor, scene, navigation };
   const history$ = useRef<Record<string, number>>(loadHistory());
   const wrapC = useRef(new Compartment());
   const langC = useRef(new Compartment());
@@ -307,6 +308,11 @@ export function CodeEditor({ value, onChange, errLines, spans = NO_SPANS, curLin
         ),
         keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
         EditorView.updateListener.of((u) => {
+          if ((u.selectionSet || u.docChanged) && live.current.onCursor) {
+            const pos = u.state.selection.main.head;
+            const line = u.state.doc.lineAt(pos);
+            live.current.onCursor(line.number, pos - line.from + 1);
+          }
           if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) live.current.onChange(u.state.doc.toString());
         }),
         extra ?? [],

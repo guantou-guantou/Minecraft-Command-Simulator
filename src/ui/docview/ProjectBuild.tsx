@@ -149,22 +149,101 @@ export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
   </div>;
 }
 
-export function BuildLog({g}:{g:ProjectView}) {
-  const zh=useLang()[0]==='zh';
-  const b=g.build,r=g.folder.receipt??b?.receipt;
-  return <div className="scroll buildlog" aria-live="polite">
-    <strong className={b&&!b.ok?'buildfail':''}>{g.building?'…':b?(b.ok?(zh?'构建成功':'Built'):(zh?'构建失败':'Failed')):(zh?'交付 → 构建':'Deliver → Build')}</strong>
-    {b&&<>　{b.ms} ms　{b.tests.length?b.tests.map(t=>(t.passed?'✓ ':'× ')+t.name).join(' · '):(zh?'未运行测试':'Tests not run')}</>}
-    {b?.problems.map((p,i)=><div key={i}><button className="buildfail" onClick={()=>{
-      if(p.file==='mcsim.json')return g.editConfig();
-      const line=g.project.reverse.get(p.file)?.get(p.line);
-      g.visit(p.file,line?g.project.locate(line):undefined);
-    }}>{p.file}:{p.line} · {p.message}</button></div>)}
-    {b?.warnings.map((w,i)=><div className="buildwarn" key={i}>{w}</div>)}
-    {r&&<>
-      {g.staleBuild&&<div className="buildwarn">{zh?'上次成功产物 · 可能已过期':'Previous outputs may be stale'}</div>}
-      <div>{g.out}/　{Object.keys(r.files).length} {zh?'个文件':'files'} · {r.chains} {zh?'条链':'chains'} · {r.blocks} {zh?'个命令方块':'command blocks'}</div>
-      {Object.keys(r.files).map(n=><button key={n} onClick={()=>void g.command('preview',g.out+'/'+n)}>{n}</button>)}
+function fileSize(bytes?: number) {
+  if (bytes === undefined) return '';
+  if (bytes < 1024) return bytes + ' B';
+  return bytes < 1048576 ? (bytes/1024).toFixed(1)+' KB' : (bytes/1048576).toFixed(1)+' MB';
+}
+
+export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
+  const zh = useLang()[0] === 'zh';
+  const t = (cn:string, en:string) => zh ? cn : en;
+  const [selection, select] = useState('');
+  const [copied, setCopied] = useState('');
+  const {runs, head} = g.history;
+  const run = runs.find(item => item.id === selection) ?? head;
+  const historical = run !== head;
+  const b = run?.result;
+  const live = !!run && !b;
+  const r = b?.receipt ?? (!historical && !live ? g.folder.receipt : undefined);
+  const dir = b?.receipt ? b.outDir : g.out;
+  const phases = zh
+    ? {load:'读取配置',check:'检查入口与源文件',tests:'运行测试',generate:'生成',verify:'校验产物和源码',publish:'写入产物'}
+    : {load:'Read configuration',check:'Check entry and sources',tests:'Run tests',generate:'Generate',verify:'Verify outputs and sources',publish:'Publish'};
+  const timeline = run?.events.map(e=>`+${e.ms} ms  ${phases[e.phase]}  ${e.detail}`) ?? [];
+  const publishing = run?.events.at(-1)?.phase === 'publish';
+  const status = live ? t('正在构建','Building') : b?.cancelled ? t('构建已取消','Cancelled')
+    : b ? (b.ok ? t('构建成功','Built') : t('构建失败','Failed'))
+    : r ? t('上次成功产物','Previous outputs') : t('尚无构建记录','No build log');
+  const counts = r ? `${Object.keys(r.files).length} ${t('个文件','files')} · ${r.chains} ${t('条链','chains')} · ${r.blocks} ${t('个命令方块','command blocks')}` : '';
+  const testText = b?.tests.map(test => (test.passed?'✓ ':'× ') + test.name).join('  ');
+  const problemText = (p: NonNullable<typeof b>['problems'][number]) => p.file ? `${p.file}:${p.line} · ${p.message}` : p.message;
+  async function copyLog() {
+    const lines = [status, run && new Date(run.started).toLocaleString(), ...timeline, testText,
+      ...(b?.problems.map(problemText) ?? []), ...(b?.warnings ?? []), b && b.ms+' ms',
+      r && !b?.receipt && t('上次成功产物','Previous outputs'), counts];
+    if (r) lines.push(...Object.keys(r.files).map(n => dir+'/'+n+'  '+fileSize(r.sizes?.[n])),
+      ...r.scenes.map(scene => JSON.stringify(scene)), ...Object.entries(r.inputs).map(([n,h])=>n+' '+h));
+    try {
+      await navigator.clipboard.writeText(lines.filter(Boolean).join('\n'));
+      setCopied(t('已复制','Copied'));
+    } catch { setCopied(t('复制失败','Copy failed')); }
+  }
+  useEffect(()=>{
+    if (!copied) return;
+    const id = setTimeout(()=>setCopied(''),1800);
+    return ()=>clearTimeout(id);
+  },[copied]);
+  return <div className="buildlog">
+    <header>
+      <select aria-label={t('构建记录','Build history')} disabled={g.building || !runs.length}
+        value={run?.id ?? ''} onChange={e=>select(e.target.value)}>
+        {!head && <option value="">{t('当前项目','Current project')}</option>}
+        {runs.map((item,i)=><option key={item.id} value={item.id}>
+          {item === head ? t('本次','Latest') : '#'+(runs.length-i)} · {new Date(item.started).toLocaleTimeString()}
+          {item.result ? item.result.cancelled?' –':item.result.ok?' ✓':' ×':''}
+        </option>)}
+      </select>
+      {live ? <button disabled={publishing} onClick={g.stopBuild}>{publishing?t('正在写入','Publishing'):t('停止','Stop')}</button>
+        : <button disabled={g.building} onClick={rebuild}><Icon name="reset" size={13}/>{t('重新构建','Rebuild')}</button>}
+      <button className="copylog" disabled={!run&&!r} onClick={copyLog}>{copied || t('复制日志','Copy')}</button>
+      <button disabled={g.building || !runs.length} onClick={g.history.clear}>{t('清空','Clear')}</button>
+    </header>
+    <div key={run?.id} className="scroll buildbody">
+      <div className="buildsummary" role="status">
+        <strong className={live || b?.cancelled ? '' : b?.ok ? 'buildok' : b ? 'buildfail' : ''}>{status}</strong>
+        {b && <span>{b.ms} ms</span>}
+        {b?.receipt && <span>{counts}</span>}
+        {timeline.length>0 && <details open={live}>
+          <summary>{live ? timeline.at(-1) : t('过程日志','Steps')}</summary>
+          {timeline.map((line,i)=><div key={i}>{line}</div>)}
+        </details>}
+      </div>
+      {historical && <div className="buildwarn">{t('历史记录，磁盘文件可能已变化','Historical run. Files may have changed.')}</div>}
+      {b?.problems.map((p,i)=>p.file ? <button key={i} className="buildfail" onClick={()=>{
+        if(p.file==='mcsim.json')return g.editConfig();
+        const line=g.project.reverse.get(p.file)?.get(p.line);
+        g.visit(p.file,line?g.project.locate(line):undefined);
+      }}>{problemText(p)}</button> : <div className="buildfail" key={i}>{p.message}</div>)}
+      {testText && <div>{testText}</div>}
+      {b?.warnings.map((w,i)=><div className="buildwarn" key={i}>⚠ {w}</div>)}
+      {r&&<>
+        {!historical && g.staleBuild && <div className="buildwarn">{t('上次成功产物 · 可能已过期','Previous outputs may be stale')}</div>}
+        <div className="buildfolder">
+          <strong>{dir}/</strong>
+          {!b?.receipt && <span>{counts}</span>}
+          {!historical && <button onClick={()=>void g.command('reveal',dir)}>{t('打开目录','Open folder')}</button>}
+        </div>
+        <div className="buildfiles">
+          {Object.keys(r.files).map(n=><div key={n}>
+            <button disabled={historical} onClick={()=>void g.command('preview',dir+'/'+n)}>{n}</button>
+            <small>{fileSize(r.sizes?.[n])}</small>
+            {!historical && <>
+              <button onClick={()=>void g.command('copyFile',dir+'/'+n)}>{t('复制路径','Copy path')}</button>
+              <button title={t('在文件管理器中显示','Reveal file')} onClick={()=>void g.command('reveal',dir+'/'+n)}><Icon name="folder" size={14}/></button>
+            </>}
+          </div>)}
+        </div>
       {r.scenes.map(s=><div key={s.target}>
         {s.target} · {s.dimension} · {zh?'原点':'origin'} ({s.origin.join(', ')}) · {s.size.join(' × ')}
         {s.helper && <div>
@@ -177,6 +256,7 @@ export function BuildLog({g}:{g:ProjectView}) {
         {s.minOffset && s.maxOffset && <div>{zh?'方块相对范围':'Block offsets'} ({s.minOffset.join(', ')}) → ({s.maxOffset.join(', ')})</div>}
       </div>)}
       <details><summary>{zh?'构建输入':'Inputs'} · {r.entry}</summary>{Object.entries(r.inputs).map(([n,h])=><div key={n}>{n} · {h.slice(0,12)}</div>)}</details>
-    </>}
+      </>}
+    </div>
   </div>;
 }

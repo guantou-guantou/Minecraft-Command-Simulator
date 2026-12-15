@@ -8,6 +8,7 @@ import { loadHintMode, saveHintMode, type HintMode } from '../hints.ts';
 import { useT } from '../I18n.tsx';
 
 interface Props {
+  onCursor?: (line: number, column: number) => void;
   navigation?: import('../CodeEditor.tsx').Navigation;
   text: string;
   setText: (text: string) => void;
@@ -18,7 +19,7 @@ interface Props {
   editor: RefObject<EditorHandle | null>;
 }
 
-export function EditorPane({ navigation, text, setText, errLines, spans, scene, curLine, editor }: Props) {
+export function EditorPane({ onCursor, navigation, text, setText, errLines, spans, scene, curLine, editor }: Props) {
   const t = useT();
   const [softWrap, setSoftWrap] = useState(true);
   const [slashIgnored, setSlashIgnored] = useState(0);
@@ -66,7 +67,7 @@ export function EditorPane({ navigation, text, setText, errLines, spans, scene, 
           <button onClick={() => setSlashIgnored(missingSlash.length)}>{t('slash.dismiss')}</button>
         </div>
       )}
-      <CodeEditor navigation={navigation} value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
+      <CodeEditor onCursor={onCursor} navigation={navigation} value={text} onChange={setText} errLines={errLines} curLine={curLine} editorRef={editor} wrap={softWrap} eol={showEol} hintMode={hintMode} scene={scene} spans={spans} />
     </div>
   );
 }

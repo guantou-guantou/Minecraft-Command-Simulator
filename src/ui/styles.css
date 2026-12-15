@@ -393,7 +393,7 @@ tr { vertical-align: top; }
 .configedit .cm-gutters { background: var(--bg-panel); color: var(--fg-dim); border: none; }
 .configedit .cm-tooltip { background: var(--bg-3); color: var(--fg); }
 .configedit .cm-scroller { overflow: auto; }
-.buildpane, .buildlog { padding: 8px; overflow-wrap: anywhere; }
+.buildpane, .buildlog { overflow-wrap: anywhere; }
 .buildpane { padding: 3px 4px; }
 .buildpane header, .buildpane summary, .buildpane label, .buildpane .primary, .buildpane footer, .buildsave { display: flex; align-items: center; gap: 7px; }
 .buildpane header { margin: 0 0 10px; flex-wrap: wrap; }
@@ -420,7 +420,33 @@ tr { vertical-align: top; }
 .buildpane footer, .buildsave { justify-content: space-between; flex-wrap: wrap; margin-top: 6px; }
 .buildsave button { flex: 1; }
 .buildpane .buildfail { padding: 6px; margin-bottom: 6px; background: var(--bg-1); }
-.buildlog button { margin: 3px 5px 3px 0; }
-.buildlog div { margin: 4px 0; }
+.buildlog { display: flex; flex-direction: column; height: 100%; font-size: 12px; }
+.buildlog header, .buildsummary, .buildfiles > div, .workstatus { display: flex; align-items: center; gap: 6px; }
+.buildlog header { background: var(--bg-side); border-bottom: 1px solid var(--border); padding: 3px 9px; }
+.buildlog header select { min-width: 45px; padding: 2px; font-size: 11px; }
+.buildlog button, .workstatus button { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 0; padding: 3px 6px; white-space: nowrap; font: inherit; }
+.buildlog .copylog { margin-left: auto; }
+.buildlog button:hover:not(:disabled), .workstatus button:hover { background: var(--bg-hover); }
+.buildbody { padding: 5px 12px; line-height: 1.65; }
+.buildsummary { flex-wrap: wrap; gap: 5px 12px; }
+.buildsummary span, .buildfiles small { color: var(--fg-dim); font-variant-numeric: tabular-nums; font-size: inherit; }
+.buildlog summary { cursor: pointer; color: var(--info-fg); }
+.buildsummary details[open] { flex-basis: 100%; font-family: monospace; }
+.buildfolder { display: flex; gap: 8px; align-items: center; margin-top: 5px; color: var(--fg-dim); }
+.buildfolder button { margin-left: auto; color: var(--info-fg); }
+.buildfiles { margin: 2px 0 6px; }
+.buildfiles > div { border-top: 1px solid var(--line-soft); }
+.buildfiles button:first-child { color: var(--info-fg); overflow-wrap: anywhere; white-space: normal; text-align: left; padding-left: 0; }
+.buildfiles small { margin-left: auto; white-space: nowrap; }
+.buildlog button.buildfail { display: flex; text-align: left; white-space: normal; }
+.buildok { color: var(--ok-fg); }
+.buildspin { width: 10px; height: 10px; border: 1px solid var(--select-line); border-top-color: transparent; border-radius: 50%; animation: buildspin 1s linear infinite; }
+@keyframes buildspin { to { transform: rotate(360deg); } }
+.workstatus { flex: none; min-width: 0; border-top: 1px solid var(--line); background: var(--bg-panel); font-size: 11px; color: var(--fg-dim); padding: 0 10px; min-height: 23px; white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; }
+.workstatus button { color: inherit; }
+.workstatus .statusproject { max-width: 22%; color: var(--select-line); overflow: hidden; text-overflow: ellipsis; }
+.workstatus .statusworld { margin-left: auto; padding-right: 8px; }
+.workstatus button.buildwarn { color: var(--warn-fg); }
+.workstatus button.buildfail { color: var(--danger-fg); }
 .buildfail, .buildlog button.buildfail { color: var(--danger-fg); }
 .buildwarn { color: var(--warn-fg); }

@@ -13,7 +13,14 @@ import { DEFAULT_TARGETS } from './project.ts';
 import { loadProject } from './node.ts';
 import { hash, publish, type Receipt } from './output.ts';
 
+export interface BuildProgress {
+  phase: 'load' | 'check' | 'tests' | 'generate' | 'verify' | 'publish';
+  detail: string;
+  ms: number;
+}
+
 export interface BuildResult {
+  cancelled?: boolean;
   ok: boolean;
   outDir: string;
   ms: number;
@@ -22,12 +29,16 @@ export interface BuildResult {
   tests: { name: string; passed: boolean }[];
   receipt?: Receipt;
 }
-export function buildProject(input: string, expected?: { raw: string; files: Record<string,string> }): BuildResult {
+export function buildProject(input: string, expected?: { raw: string; files: Record<string,string> },
+  progress?: (event: BuildProgress) => boolean | void): BuildResult {
   const start = Date.now();
   const result: BuildResult = { ok:false, outDir:'', ms:0, warnings:[], problems:[], tests:[] };
+  const step = (phase: BuildProgress['phase'], detail = '') =>
+    progress?.({phase,detail,ms:Date.now()-start});
   const { problems, warnings } = result;
   let report = (line: number, message: string) => { problems.push({file:'mcsim.json',line,message}); };
   try {
+    step('load','mcsim.json');
     const dir = fs.statSync(input).isDirectory();
     if (!dir && path.basename(input) !== 'mcsim.json') throw Error('请选择项目目录');
     const root = fs.realpathSync(dir ? input : path.dirname(input));
@@ -39,6 +50,7 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
     const { program } = p;
     const { outDir = 'build', targets = DEFAULT_TARGETS, requireTests = false, dimension = 'overworld' } = config.build ?? {};
     result.outDir = outDir;
+    step('check', config.entry + ' · ' + p.sources.size);
     const dim = parseDimension(dimension)!;
     const inputs: Record<string,string> = { 'mcsim.json': hash(raw) };
     for (const [name,text] of p.sources) {
@@ -68,6 +80,7 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
     }
     if (problems.length) return result;
     if (requireTests) {
+      step('tests', String(program.tests.length));
       if (!program.tests.length) throw Error('requireTests 已启用，未找到测试');
       for (const t of runTests(program)) {
         result.tests.push({name:t.name,passed:t.passed});
@@ -86,6 +99,7 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
     if (functions.defined.length && targets.some(t => t !== 'functions'))
       warnings.push('函数需单独部署 ' + functions.defined.join(', '));
     for (const target of targets) {
+      step('generate',target);
       if (target === 'commands') put('commands.txt',exportAllCommands(program.chains));
       if (target === 'manifest') put('manifest.txt',exportAllManifest(program.chains));
       if (target === 'functions') for (const f of exportFunctionFiles(program)) put('functions/'+f.path,f.content);
@@ -123,11 +137,17 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
       }
     }
     if (!files.size) throw Error('没有可生成的文件');
+    step('verify', String(files.size));
     for (const [name, digest] of Object.entries(inputs)) {
       const current = fs.readFileSync(path.join(root,name),'utf8');
       if (hash(name === 'mcsim.json' ? current : current.replace(/^\uFEFF/,'')) !== digest) throw Error('构建期间源码发生变化 ' + name);
     }
-    result.receipt = publish(root,outDir,files,{entry:config.entry,targets,inputs,chains:program.chains.length,blocks,scenes});
+    // No filesystem writes before the worker has claimed the publication lock.
+    if (step('publish', outDir) === false) {
+      result.cancelled = true;
+      return result;
+    }
+    result.receipt = publish(root,outDir,files,{sizes:Object.fromEntries([...files].map(([name,data])=>[name,data.byteLength])),entry:config.entry,targets,inputs,chains:program.chains.length,blocks,scenes});
     result.ok = true;
   } catch (e) {
     report(e instanceof SceneExportError ? e.line ?? 0 : 0,(e as Error).message);

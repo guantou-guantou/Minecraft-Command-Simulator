@@ -107,19 +107,39 @@ function register(ipcMain, roots, target, snapshot) {
     if (!roots.has(root) || fs.realpathSync(root)!==root) throw Error('Open the project folder first');
   };
   const busy = new Set();
-  ipcMain.handle('project:build',async (_,root,expected) => {
+  const jobs = new Map();
+  ipcMain.handle('project:cancel', (event, root, id) => {
+    const job = jobs.get(root);
+    if (!job || job.id !== id || job.sender !== event.sender) return false;
+    // 0 computing, 1 publishing (never interrupt), 2 cancelled.
+    if (Atomics.compareExchange(job.gate, 0, 0, 2) !== 0) return false;
+    void job.worker.terminate();
+    return true;
+  });
+  ipcMain.handle('project:build', async ({sender}, root, expected, id) => {
     check(root);
     if (busy.has(root)) throw Error('正在构建');
     busy.add(root);
     try {
       const { Worker } = require('node:worker_threads');
+      const gate = new Int32Array(new SharedArrayBuffer(4));
+      const start = Date.now();
+      const worker = new Worker(path.join(__dirname,'project-worker.cjs'),{workerData:{root, expected, gate},execArgv:[]});
+      jobs.set(root, {sender, worker, gate, id});
       return await new Promise((resolve,reject) => {
-        const worker = new Worker(path.join(__dirname,'project-worker.cjs'),{workerData:{root,expected},execArgv:[]});
-        worker.once('message',resolve);
+        worker.on('message', ({progress, result}) => {
+          if (Atomics.load(gate, 0) === 2) return;
+          if (result) resolve(result);
+          else if (!sender.isDestroyed()) sender.send('project:progress', {id, progress});
+        });
         worker.once('error',reject);
-        worker.once('exit',code=>reject(Error('Build worker exited '+code)));
+        worker.once('exit',code=>{
+          if (Atomics.load(gate, 0) === 2)
+            resolve({ok:false, cancelled:true, outDir:'', ms:Date.now()-start, problems:[], tests:[], warnings:[]});
+          else reject(Error('Build worker exited '+code));
+        });
       });
-    } finally { busy.delete(root); }
+    } finally { jobs.delete(root); busy.delete(root); }
   });
   ipcMain.handle('project:command',async (_,root,op,name) => {
     check(root);
@@ -138,6 +158,7 @@ function register(ipcMain, roots, target, snapshot) {
     const key = name.slice(out.length+1);
     if (!name.startsWith(out+'/') || !receipt || !Object.hasOwn(receipt.files,key)) throw Error('Not a build output');
     const size = fs.statSync(file).size;
+    if (op === 'copyFile') { clipboard.writeText(file); return ''; }
     if (/\.(bdx|mcstructure)$/.test(name)) return size+' bytes\n'+JSON.stringify(receipt.scenes.find(s=>name.endsWith('.'+s.target)),null,2);
     const fd = fs.openSync(file,'r');
     try {

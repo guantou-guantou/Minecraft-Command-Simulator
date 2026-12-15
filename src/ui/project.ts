@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useBuildHistory } from './useBuildHistory.ts';
 import { checkConfig, settingsOf, withSettings, type Settings } from './buildSettings.ts';
 import { stripComment } from '../language/lines.ts';
 import { INCLUDE, relativePath, configOf, definitionAt, hasInclude, resolvePath, resolveProject, type Config, type Project } from '../project/project.ts';
@@ -56,7 +57,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       if (!data) return;
       const next = sync(await api.projectFiles(data.root,data.entry));
       discard();
-      setBuild(undefined);
+      history.clear();
       setBuiltVersion('');
       setOverlay(undefined);
       setRequest(undefined);
@@ -122,7 +123,13 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   }, [folder]);
 
   const [overlay, setOverlay] = useState<{title:string; text:string; config?:boolean; before?:string|null}>();
-  const [build, setBuild] = useState<import('../project/build.ts').BuildResult>();
+  const history = useBuildHistory(api);
+  const build = history.head?.result;
+  async function stopBuild() {
+    if (!folder || !history.head || history.head.result) return;
+    try { await api.cancelBuild(folder.root, history.head.id); }
+    catch (error) { await notify(error); }
+  }
   const [building, setBuilding] = useState(false);
   const [builtVersion, setBuiltVersion] = useState('');
   const version = JSON.stringify([folder?.raw,project?.version]);
@@ -180,7 +187,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       const saved = await refresh({kind:'edit',name:'mcsim.json',before:(folder.raw??'').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n'),after:text});
       if (saved) {
         discard();
-        setBuild(undefined);
+        history.reset();
         setBuiltVersion('');
         setOverlay(undefined);
       }
@@ -242,13 +249,13 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       return d.text===content?setText(s,d.id,next):s;
     });
   }
-  async function command(op: 'reveal'|'preview'|'clean'|'copyPath', name:string) {
+  async function command(op: 'reveal'|'preview'|'clean'|'copyPath'|'copyFile', name:string) {
     if (!folder) return;
     try {
       if (op==='clean' && await api.choose('只清理清单内未被修改的产物？',['清理','取消'])!==0) return;
       const text=await api.projectCommand(folder.root,op,name);
       if (op==='preview') setOverlay({title:name,text});
-      if (op==='clean') { setBuild(undefined); await refresh(); }
+      if (op==='clean') { history.reset(); await refresh(); }
       if (op==='reveal' && text) await notify(text);
     } catch(e) { await notify(e); }
   }
@@ -273,8 +280,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
         if (source === undefined) throw Error('Missing source ' + name);
         return source;
       }) : project;
-      const result = await api.buildProject(folder.root, {raw:saved.raw, files:Object.fromEntries(built.sources)});
-      setBuild(result);
+      const result = await history.execute(folder.root, {raw:saved.raw, files:Object.fromEntries(built.sources)});
       if (result.ok) {
         setBuiltVersion(JSON.stringify([saved.raw,built.version]));
       }
@@ -310,7 +316,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   const view = folder && project && selected && file ? {
     chooseOutput, settings: draft?.value ?? settingsOf(folder.config), updateSettings, settingsError, saving,
     settingsDirty: !!draft, settingsChanged: changed, discard, saveSettings,
-    build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
+    history, stopBuild, build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
     overlay,setOverlay,editConfig,saveConfig,transfer,command,include,trash,references,roots,
     compare: () => { if (conflict) setOverlay({title:'磁盘版本 / 本地编辑',text:byPath.get(conflict.path!)!.content+'\n\n──── 本地编辑 ────\n'+conflict.text}); },
     folder, file, project, selected, members, buffer, request, visit, changeFile, refresh: () => void refresh(), warning, conflict,

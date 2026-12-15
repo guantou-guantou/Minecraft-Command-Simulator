@@ -21,6 +21,8 @@ const TABS: { id: Exclude<Tab,'build'>; icon: IconName; key: 'bottom.problems' |
 ];
 
 interface Props {
+  request?: { tab: 'build' | 'problems' };
+  rebuild: () => void;
   group?:import('../project.ts').ProjectView;
   /** The inspector as a tab, for windows too narrow for the side column; null when the column is shown. */
   inspector: ReactNode | null;
@@ -39,7 +41,7 @@ interface Props {
   panelRef: RefObject<HTMLDivElement | null>;
 }
 
-export function BottomPanel({ group, inspector, focusInspector, s, host, ctx, diagnostics, testsFailed, testsRan, testsStale, jump, hidden, height, panelRef }: Props) {
+export function BottomPanel({ request, rebuild, group, inspector, focusInspector, s, host, ctx, diagnostics, testsFailed, testsRan, testsStale, jump, hidden, height, panelRef }: Props) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('console');
   useEffect(() => {
@@ -50,8 +52,8 @@ export function BottomPanel({ group, inspector, focusInspector, s, host, ctx, di
   }, [inspector, tab]);
   const zh=useLang()[0]==='zh';
   useEffect(()=>{
-    if(group?.build || group?.building) setTab('build');
-  },[group?.build,group?.building]);
+    if (request) setTab(request.tab);
+  }, [request]);
   const tests = host.panels.find((p) => p.id === 'tests:panel');
   const runFailed = countFailures(s.sim.events, s.logFrom);
   const badge = (id: Tab) => {
@@ -70,10 +72,12 @@ export function BottomPanel({ group, inspector, focusInspector, s, host, ctx, di
             <Icon name={x.icon} size={15} /> {t(x.key)}{badge(x.id)}
           </button>
         ))}
-        {group&&<button role="tab" data-tab="build" aria-selected={tab==='build'} className={tab==='build'?'on':''} onClick={()=>setTab('build')}><Icon name="deliver" size={15}/>{zh?'构建':'Build'}</button>}
+        {group&&<button role="tab" data-tab="build" aria-selected={tab==='build'} className={tab==='build'?'on':''} onClick={()=>setTab('build')}><Icon name="deliver" size={15}/>{zh?'构建':'Build'}
+          {group.building ? <span className="buildspin"/> : group.build && <span className={group.build.cancelled?'muted':group.build.ok?'buildok':'buildfail'}>{group.build.cancelled?'–':group.build.ok?'✓':'×'}</span>}
+        </button>}
       </div>
       <div className="bottombody">
-        {group&&tab==='build'&&body('build',<BuildLog g={group}/>)}
+        {group&&tab==='build'&&body('build',<BuildLog key={group.history.head?.id} g={group} rebuild={rebuild}/>)}
         {body('problems', (
           <div className="scroll">
             <div className="bottomnote">{t('problems.note')}</div>

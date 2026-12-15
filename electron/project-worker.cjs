@@ -1,5 +1,10 @@
-// Keep project tests and compression off the desktop event loop.
+// Only one side may win the race between cancelling and publishing.
 const { parentPort, workerData } = require('node:worker_threads');
+const { root, expected, gate } = workerData;
 import('../dist-project/build.mjs').then(({buildProject}) => {
-  parentPort.postMessage(buildProject(workerData.root,workerData.expected));
+  const result = buildProject(root, expected, progress => {
+    if (progress.phase === 'publish' && Atomics.compareExchange(gate, 0, 0, 1) !== 0) return false;
+    parentPort.postMessage({ progress });
+  });
+  parentPort.postMessage({ result });
 }).catch(error => { throw error; });
