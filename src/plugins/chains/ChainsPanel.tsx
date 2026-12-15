@@ -9,7 +9,7 @@ import { HOME_VIEW, PERSPECTIVE, canvasSize, cellsIn, collectBlocks, linksOf, ty
 import { chainBatches, numberBatches, pickBlockAt } from './scene3d.ts';
 import { textureCanvas } from './glTextures.ts';
 import { GlView } from '../../render/gl.ts';
-import { cameraAxes, tanHalfFov, type Orbit } from '../../render/camera.ts';
+import { eyeOf, cameraAxes, tanHalfFov, type Orbit } from '../../render/camera.ts';
 import { SceneView } from './SceneView.tsx';
 import { fillHeight } from './fillHeight.ts';
 import { usePack } from '../../ui/usePack.ts';
@@ -110,7 +110,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
     const v = glView.current;
     if (!v) return;
     const order = s.numbers ? new Map(ranOrder.map((k, i) => [k, i + 1])) : null;
-    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ranKeys : null, selected: selected?.key ?? null, step: ctx.sim.lastStep?.pos?.join(',') ?? null });
+    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ranKeys : null, selected: selected ? {key:selected.key, eye:eyeOf(orbit)} : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null });
     if (order) numberBatches(blocks, order, orbit, tanHalf, W, H, batches);
     for (const b of batches.values()) {
       if (v.hasTexture(b.texture)) continue;

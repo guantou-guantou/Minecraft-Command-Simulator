@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OutputScene } from '../../project/preview.ts';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
+import { eyeOf, frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { textureCanvas } from '../../plugins/chains/glTextures.ts';
 import { choosePack, packImage, usePack } from '../usePack.ts';
@@ -114,7 +114,7 @@ function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
     const v = view.current;
     if (!v) return;
     const overlay:Batches = new Map();
-    if (picked) boxFrame(overlay,picked.lo,picked.hi,'solid:#ffffff');
+    if (picked) boxFrame(overlay,picked.lo,picked.hi,'solid:#ffffff', eyeOf(cam));
     const batches = [...model.mesh.values(),...overlay.values()];
     for (const {texture} of batches) if (!v.hasTexture(texture)) {
       const img = textureCanvas(texture);

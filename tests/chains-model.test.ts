@@ -103,17 +103,17 @@ test('a weaker perspective makes the near and far faces of a cube more alike', (
   assert.ok(Math.abs(spread(16) - 1) <= Math.abs(spread(4) - 1) + 1e-9);
 });
 
-test('the 3D scene: six textured faces per block, outlines for links, ran, step and the selection (on top)', () => {
+test('the 3D scene: six textured faces per block, outlines for links, ran, step and the depth-tested selection', () => {
   const blocks = collectBlocks(sim('chain a(pos=(0, 0, 0)):\n    /say a\n    cb(mode=cha)\n    /say b\n'));
   const plain = chainBatches(blocks, { links: null, ran: null, selected: null, step: null });
   assert.equal([...plain.values()].reduce((n, b) => n + b.positions.length / 9, 0), 2 * 6 * 2, 'two blocks, six faces, two triangles each');
   assert.ok([...plain.keys()].every((k) => k.startsWith('cb:')));
-  const rich = chainBatches(blocks, { links: linksOf(blocks), ran: new Set([blocks[0].key]), selected: blocks[1].key, step: blocks[0].key });
+  const rich = chainBatches(blocks, { links: linksOf(blocks), ran: new Set([blocks[0].key]), selected: {key:blocks[1].key, eye:[10,10,10]}, step: blocks[0].key });
   const tris = (k: string) => rich.get(k)!.positions.length / 9;
   assert.deepEqual([tris('solid:#59e07a'), tris('solid:#ffd34a'), tris('solid:#4aa3ff')], [8, 6 * 8, 6 * 8], 'the link outlines only the front face; ran and step outline every face');
   const white = [...rich.values()].find((b) => b.texture === 'solid:#ffffff')!;
-  assert.equal(white.overlay, true);
-  assert.equal(white.positions.length / 9, 6 * 8, 'a frame of four strips on each of the six faces');
+  assert.ok(!white.overlay);
+  assert.equal(white.positions.length / 9, 3 * 8, 'only the three faces toward the camera have strips');
 });
 
 test('number labels appear only for blocks that are big enough on screen, in front of the block', () => {

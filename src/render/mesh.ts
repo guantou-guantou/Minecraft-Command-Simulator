@@ -172,16 +172,20 @@ export function crossBatches(cell: Vec3, texture: string, out: Batches, tint?: [
   }
 }
 
-/** The twelve edges of a box as thin strips (a frame on each of its six faces), drawn on top of the scene when `overlay` is set. */
-export function boxFrame(out: Batches, lo: Vec3, hi: Vec3, texture: string, width = 0.04, overlay = true): void {
-  const b = batch(out, texture, undefined, undefined, overlay);
-  const e = 0.004;
-  const l: Vec3 = [lo[0] - e, lo[1] - e, lo[2] - e];
-  const h: Vec3 = [hi[0] + e, hi[1] + e, hi[2] + e];
-  const w = Math.min(width, (h[0] - l[0]) / 3, (h[1] - l[1]) / 3, (h[2] - l[2]) / 3);
-  const corners = faceCorners(l, h);
-  for (const f of Object.keys(corners) as FaceName[]) {
+// Draw only camera-facing strips, even for hollow models and translucent blocks.
+// Lift each face along its normal to avoid z-fighting without widening the box
+// into adjacent cells. The ordinary depth test handles foreground occluders.
+export function boxFrame(out: Batches, lo: Vec3, hi: Vec3, texture: string, eye: Vec3, width = 0.04): void {
+  const b = batch(out, texture);
+  const w = Math.min(width, (hi[0]-lo[0])/3, (hi[1]-lo[1])/3, (hi[2]-lo[2])/3);
+  const corners = faceCorners(lo, hi);
+  const faces: [FaceName, number, number][] = [
+    ['west',0,-1], ['east',0,1], ['down',1,-1], ['up',1,1], ['north',2,-1], ['south',2,1],
+  ];
+  for (const [f, axis, sign] of faces) {
     const c = corners[f];
+    if ((eye[axis] - c[0][axis]) * sign <= 0) continue;
+    for (const p of c) p[axis] += sign * 0.004;
     const mid: Vec3 = [0, 1, 2].map((i) => (c[0][i] + c[1][i] + c[2][i] + c[3][i]) / 4) as Vec3;
     const inner = c.map((p) => [0, 1, 2].map((i) => p[i] + Math.sign(mid[i] - p[i]) * (Math.abs(mid[i] - p[i]) > 1e-9 ? w : 0)) as Vec3);
     for (let i = 0; i < 4; i++) {

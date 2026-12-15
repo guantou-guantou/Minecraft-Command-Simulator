@@ -91,11 +91,11 @@ test('picking: the first block along the ray, through the boxes of its shape; ai
 
 test('batch bounds and the selection frame', () => {
   const out: Batches = new Map();
-  boxFrame(out, [1, 2, 3], [2, 4, 6], 'solid:#ffffff');
+  boxFrame(out, [1, 2, 3], [2, 4, 6], 'solid:#ffffff', [10,10,10]);
   const b = batchBounds(out)!;
   assert.ok(b.lo.every((v, i) => Math.abs(v - [1, 2, 3][i]) < 0.01) && b.hi.every((v, i) => Math.abs(v - [2, 4, 6][i]) < 0.01));
-  assert.equal([...out.values()][0].overlay, true);
-  assert.equal([...out.values()][0].positions.length / 9, 6 * 4 * 2);
+  assert.ok(![...out.values()][0].overlay);
+  assert.equal([...out.values()][0].positions.length / 9, 3 * 4 * 2);
   assert.equal(batchBounds(new Map()), null);
 });
 
@@ -132,4 +132,20 @@ test('the chunked scene can leave out chunks that are outside the view', async (
   scene.update(w, pack);
   const planes = frustumPlanes(viewProjection({ target: [0.5, 0.5, 0.5], yaw: 0, pitch: 0, distance: 6 }, Math.tan(Math.PI / 8), 4 / 3));
   assert.deepEqual([scene.batches.length, scene.visibleBatches(planes).length], [2, 1]);
+});
+
+test('selection follows the eye without drawing the back of a hollow or translucent box', () => {
+  for (const axis of [0,1,2]) for (const sign of [-1,1]) {
+    const out:Batches = new Map();
+    const eye:[number,number,number] = [0.5,0.5,0.5];
+    eye[axis] += sign*5;
+    boxFrame(out,[0,0,0],[1,1,1],'solid:#ffffff',eye);
+    const [frame] = out.values();
+    assert.ok(!frame.overlay);
+    assert.equal(frame.positions.length/9,8);
+    frame.positions.forEach((x,i)=>{
+      if (i%3===axis) assert.ok(sign>0 ? x>1 : x<0);
+      else assert.ok(x>=0 && x<=1);
+    });
+  }
 });

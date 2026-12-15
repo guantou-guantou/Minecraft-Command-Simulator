@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../language/types.ts';
 import { cameraAxes, eyeOf, rayBox, rayThrough, toScreen, type Orbit } from '../../render/camera.ts';
-import { batch, quad, quadUv, type Batches } from '../../render/mesh.ts';
+import { batch, boxFrame, quad, quadUv, type Batches } from '../../render/mesh.ts';
 import { blockFaces, type BlockInfo, type Link } from './model.ts';
 import { KINDS, type Kind } from './textures.ts';
 
@@ -11,7 +11,7 @@ export const numberTexture = (n: number) => `num:${n}`;
 export interface ChainSceneOptions {
   links: Link[] | null;
   ran: Set<string> | null;
-  selected: string | null;
+  selected: {key: string; eye: Vec3} | null;
   step: string | null;
   /** False to draw only the outlines (on top of blocks that something else draws). */
   cubes?: boolean;
@@ -24,10 +24,10 @@ const mid = (c: Vec3[]): Vec3 => [0, 1, 2].map((i) => c.reduce((s, p) => s + p[i
 
 /** A frame (four strips) lying just above a face, `width` blocks wide and inset by `inset` from its edge. */
 /** An outline ring on a face: `edge` is how far out it starts (1 = the face edge), `width` its thickness; rings of different kinds use different `edge` so they sit side by side. */
-function frame(out: Batches, corners: Vec3[], normal: Vec3, color: string, width: number, overlay = false, edge = 0.9): void {
-  const b = batch(out, solidTexture(color), undefined, undefined, overlay);
+function frame(out: Batches, corners: Vec3[], normal: Vec3, color: string, width: number, edge: number): void {
+  const b = batch(out, solidTexture(color));
   const c = mid(corners);
-  const lift = overlay ? 0.01 : 0.006;
+  const lift = 0.006;
   const shrink = (p: Vec3, k: number): Vec3 => add(add(c, sub(p, c), k), normal, lift);
   const outer = corners.map((p) => shrink(p, edge));
   const inner = corners.map((p) => shrink(p, edge - width));
@@ -49,10 +49,13 @@ export function chainBatches(blocks: BlockInfo[], o: ChainSceneOptions): Batches
         quadUv(b, f.corners, f.uv.map(([u, v]) => [u / 16, v / 16] as [number, number]));
       }
       const kind = f.role === 'front' ? linkOf.get(blk.key) : undefined;
-      if (kind) frame(out, f.corners, f.normal, LINK[kind], 0.06, false, 0.96);
-      if (o.ran?.has(blk.key)) frame(out, f.corners, f.normal, '#ffd34a', 0.06, false, 0.89);
-      if (o.step === blk.key) frame(out, f.corners, f.normal, '#4aa3ff', 0.06, false, 0.82);
-      if (o.selected === blk.key) frame(out, f.corners, f.normal, '#ffffff', 0.1, true);
+      if (kind) frame(out, f.corners, f.normal, LINK[kind], 0.06, 0.96);
+      if (o.ran?.has(blk.key)) frame(out, f.corners, f.normal, '#ffd34a', 0.06, 0.89);
+      if (o.step === blk.key) frame(out, f.corners, f.normal, '#4aa3ff', 0.06, 0.82);
+    }
+    if (o.selected?.key === blk.key) {
+      // Leave room for the link, execution and step rings inside the selection.
+      boxFrame(out, blk.pos, add(blk.pos,[1,1,1]), solidTexture('#ffffff'), o.selected.eye, 0.02);
     }
   });
   return out;

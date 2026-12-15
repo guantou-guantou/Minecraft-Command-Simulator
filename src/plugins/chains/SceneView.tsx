@@ -5,7 +5,7 @@ import type { PackState } from '../../ui/usePack.ts';
 import { choosePack, packImage } from '../../ui/usePack.ts';
 import { useT } from '../../ui/I18n.tsx';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { dragOrbit, panOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
+import { eyeOf, dragOrbit, panOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
 import { ChunkedScene } from '../../render/chunks.ts';
 import { batchBounds, pickBlockRay } from '../../render/pick.ts';
 import { frustumPlanes, rayBox, rayThrough, viewProjection } from '../../render/camera.ts';
@@ -151,7 +151,7 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
 
   const sel = selectionBox();
   const extra: Batches = new Map();
-  if (sel) boxFrame(extra, sel.lo, sel.hi, SOLID_WHITE);
+  if (sel) boxFrame(extra, sel.lo, sel.hi, SOLID_WHITE, eyeOf(cam));
   if (marks) {
     const cbs = collectBlocks(ctx.sim, dim);
     if (cbs.length) {
