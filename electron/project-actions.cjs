@@ -157,6 +157,18 @@ function register(ipcMain, roots, target, snapshot) {
     if (op === 'clean' && out===name) { api.publish(root,out,new Map()); return ''; }
     const key = name.slice(out.length+1);
     if (!name.startsWith(out+'/') || !receipt || !Object.hasOwn(receipt.files,key)) throw Error('Not a build output');
+    if (op === 'scene') {
+      const scene = receipt.scenes.find(s => key === 'scene.' + s.target);
+      if (!scene || !/^scene\.(bdx|mcstructure)$/.test(key)) throw Error('Unknown structure');
+      const { Worker } = require('node:worker_threads');
+      const preview = {file, digest:receipt.files[key], scene};
+      return new Promise((resolve,reject) => {
+        const worker = new Worker(path.join(__dirname,'project-worker.cjs'),{workerData:{preview},execArgv:[]});
+        worker.once('message',resolve);
+        worker.once('error',reject);
+        worker.once('exit',code=>reject(Error('Preview worker exited '+code)));
+      });
+    }
     const size = fs.statSync(file).size;
     if (op === 'copyFile') { clipboard.writeText(file); return ''; }
     if (/\.(bdx|mcstructure)$/.test(name)) return size+' bytes\n'+JSON.stringify(receipt.scenes.find(s=>name.endsWith('.'+s.target)),null,2);

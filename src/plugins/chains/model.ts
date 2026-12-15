@@ -35,22 +35,26 @@ const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+export function commandInfo(pos: Vec3, data: import('../../engine/types.ts').BlockData, d?: {chain:string; index:number}): BlockInfo | null {
+  const mode = COMMAND_BLOCK_MODE[data.id];
+  if (!mode) return null;
+  const key = keyOf(pos);
+  const facing = DIRS.find((d) => DIR_ID[d] === data.states.facing_direction) ?? 'east';
+  return {
+    key, pos, kind: KIND_OF_MODE[mode], facing, conditional: data.states.conditional_bit === true,
+    command: data.cb?.command ?? '', delay: data.cb?.delay ?? 0, power: data.cb?.power ?? 'needs_redstone', line: data.cb?.line ?? 0,
+    chain: d?.chain ?? null, index: d?.index ?? -1,
+  };
+}
+
 /** Every command block in the world, with the chain that declared it. */
 export function collectBlocks(sim: Simulation, dim: Dimension = 'overworld'): BlockInfo[] {
   const declared = new Map<string, { chain: string; index: number }>();
   for (const c of sim.program.chains) if ((c.dm ?? 'overworld') === dim) c.nodes.forEach((n, index) => n.pos && declared.set(keyOf(n.pos), { chain: c.name, index }));
   const out: BlockInfo[] = [];
   for (const [key, data] of sim.world.dimension(dim).blocks) {
-    const mode = COMMAND_BLOCK_MODE[data.id];
-    if (!mode) continue;
-    const pos = key.split(',').map(Number) as Vec3;
-    const facing = DIRS.find((d) => DIR_ID[d] === data.states.facing_direction) ?? 'east';
-    const d = declared.get(key);
-    out.push({
-      key, pos, kind: KIND_OF_MODE[mode], facing, conditional: data.states.conditional_bit === true,
-      command: data.cb?.command ?? '', delay: data.cb?.delay ?? 0, power: data.cb?.power ?? 'needs_redstone', line: data.cb?.line ?? 0,
-      chain: d?.chain ?? null, index: d?.index ?? -1,
-    });
+    const info = commandInfo(key.split(',').map(Number) as Vec3, data, declared.get(key));
+    if (info) out.push(info);
   }
   return out.sort((a, b) => a.pos[1] - b.pos[1] || a.pos[2] - b.pos[2] || a.pos[0] - b.pos[0]);
 }

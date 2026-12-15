@@ -1,3 +1,4 @@
+import { OutputPreview } from './OutputPreview.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { EditorView, Decoration, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -55,9 +56,9 @@ export function ProjectDialog({g}:{g:ProjectView}) {
   const error = o.config ? checkConfig(text, g.folder.files, zh) : '';
   const conflict = o.config && g.folder.raw !== o.before;
   const close=()=>g.setOverlay(undefined);
-  return <dialog ref={ref} className="projectdialog" onCancel={close}>
+  return <dialog ref={ref} className={o.scene?'projectdialog sceneDialog':'projectdialog'} onCancel={close}>
     <header>{o.title}<button onClick={close}>×</button></header>
-    {o.config?<ConfigEditor g={g} change={setText}/>:<pre>{text}</pre>}
+    {o.scene?<OutputPreview scene={o.scene} zh={zh}/>:o.config?<ConfigEditor g={g} change={setText}/>:<pre>{text}</pre>}
     {o.config&&<footer>
       <span className={error?'buildfail':'muted'}>{conflict ? (zh?'磁盘配置已更改，请先复制草稿':'Configuration changed. Copy the draft first.') : error|| (zh?'配置有效':'Valid configuration')}</span>
       <button onClick={close}>{zh?'取消':'Cancel'}</button>
@@ -236,7 +237,7 @@ export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
         </div>
         <div className="buildfiles">
           {Object.keys(r.files).map(n=><div key={n}>
-            <button disabled={historical} onClick={()=>void g.command('preview',dir+'/'+n)}>{n}</button>
+            <button disabled={historical} onClick={()=>void g.command('preview',dir+'/'+n)}>{n}{/\.(bdx|mcstructure)$/.test(n)&&!historical?'  ·  3D':''}</button>
             <small>{fileSize(r.sizes?.[n])}</small>
             {!historical && <>
               <button onClick={()=>void g.command('copyFile',dir+'/'+n)}>{t('复制路径','Copy path')}</button>

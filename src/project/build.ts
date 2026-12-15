@@ -150,9 +150,12 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
     result.receipt = publish(root,outDir,files,{sizes:Object.fromEntries([...files].map(([name,data])=>[name,data.byteLength])),entry:config.entry,targets,inputs,chains:program.chains.length,blocks,scenes});
     result.ok = true;
   } catch (e) {
-    report(e instanceof SceneExportError ? e.line ?? 0 : 0,(e as Error).message);
+    const message = (e as Error).message;
+    report(e instanceof SceneExportError ? e.line ?? 0 : 0, e instanceof SceneExportError && message === 'There is nothing to export'
+      ? '当前维度没有可导出的结构。请添加命令、方块或实体，或在构建目标中取消结构文件。' : message);
   } finally { result.ms = Date.now()-start; }
   return result;
 }
 export { publish, readReceipt, safeJoin, hash } from './output.ts';
+export { previewOutput } from './preview.ts';
 export { configOf } from './project.ts';

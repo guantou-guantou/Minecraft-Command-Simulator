@@ -88,7 +88,7 @@ function register({ ipcMain, dialog, window, tr, remember, recent }) {
         entry = path.relative(root, picked).split(path.sep).join('/');
         target(root, entry);
       } else {
-        if (!fs.existsSync(target(root, 'main.mcsim'))) create(root, 'main.mcsim', 'chain start:\n    /say Hello\n');
+        if (!fs.existsSync(target(root, 'main.mcsim'))) create(root, 'main.mcsim');
         const build = kind === 'new' ? { targets: ['bdx', 'commands', 'functions'] } : undefined;
         create(root, 'mcsim.json', JSON.stringify({ version: 1, name: path.basename(root), entry: 'main.mcsim', tests: [], build }, null, 2) + '\n');
       }

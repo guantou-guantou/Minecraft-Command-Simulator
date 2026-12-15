@@ -1,3 +1,5 @@
+import { previewOutput } from "../src/project/preview.ts";
+import { outputMesh } from "../src/ui/outputMesh.ts";
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -171,4 +173,36 @@ test('build events follow actual work; declining publication never modifies prev
   const failed = buildProject(root, undefined, e=>{ phases.push(e.phase); });
   assert.ok(!failed.ok && !failed.cancelled);
   assert.deepEqual(phases,['load','check','tests']);
+});
+
+test('defaults build a self-cleaning BDX, preview keeps negative button offsets and rejects modified bytes', t=>{
+  const {root,file,write}=fixture(t);
+  write('mcsim.json',JSON.stringify({version:1,entry:'main.mcsim'}));
+  write('main.mcsim','');
+  assert.match(buildProject(root).problems[0].message,/没有可导出的结构/);
+  write('main.mcsim','c = ent(type=cow, pos=(1.5, 0.0, 1.5))');
+  const r=buildProject(root).receipt!;
+  assert.deepEqual(r.targets,['bdx','commands','functions']);
+  assert.deepEqual(Object.keys(r.files).sort(),['commands.txt','scene.bdx']);
+  const load=()=>previewOutput(file('build/scene.bdx'),r.files['scene.bdx'],r.scenes[0]);
+  const preview=load();
+  assert.ok(preview.scene.helper?.clearTo);
+  const mesh=outputMesh(preview);
+  assert.equal(mesh.commands,2);
+  assert.equal(mesh.markers.find(m=>m.title.endsWith('stone_button'))!.pos[0],-1);
+  assert.ok(mesh.markers.some(m=>m.command?.command.startsWith('summon cow')));
+  write('build/scene.bdx','edited');
+  assert.throws(load,/修改/);
+});
+
+test('MCStructure preview shows native entities and matches command offsets in the BDX preview', t=>{
+  const {root,file,write}=fixture(t);
+  write('mcsim.json',JSON.stringify({version:1,entry:'main.mcsim',build:{targets:['mcstructure','bdx']}}));
+  write('main.mcsim','c = ent(type=cow, pos=(1.5, 0.0, 1.5))\nchain demo(pos=(0,0,0)):\n    /say preview');
+  const r=buildProject(root).receipt!;
+  const [mc,bdx]=r.scenes.map(s=>previewOutput(file('build/scene.'+s.target),r.files['scene.'+s.target],s));
+  assert.equal(mc.entities[0].type,'minecraft:cow');
+  assert.equal(bdx.entities.length,0);
+  const command=(s:typeof mc)=>outputMesh(s).markers.find(m=>m.command?.command==='say preview')!;
+  assert.deepEqual(command(mc).pos,command(bdx).pos);
 });

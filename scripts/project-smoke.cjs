@@ -51,6 +51,7 @@ app.whenReady().then(async () => {
   const arena = root;
   root = fs.mkdtempSync(path.join(profile,'empty-'));
   await menu('newProject');
+  assert.equal(fs.readFileSync(path.join(root,'main.mcsim'),'utf8'),'');
   assert.equal(JSON.parse(fs.readFileSync(path.join(root,'mcsim.json'),'utf8')).entry,'main.mcsim');
   assert.ok(await js('!!document.querySelector(\'[data-file="mcsim.json"]\')'));
   await click('.bottomtabs [data-tab=console]');
@@ -136,6 +137,18 @@ app.whenReady().then(async () => {
   const receipt=JSON.parse(fs.readFileSync(path.join(root,'dist/demo/.mcsim-build.json'),'utf8'));
   assert.equal(receipt.entry,'cow.mcsim');
   assert.equal(receipt.scenes[0].helper.commandBlocks,1);
+  const openScene = async suffix => {
+    await js(`[...document.querySelectorAll('.buildfiles button')].find(b=>b.textContent.startsWith('scene.'+${JSON.stringify(suffix)})).click()`);
+    for (let i=0;i<40 && !await js('!!document.querySelector(".outputPreview canvas")');i++) await wait(100);
+    await wait(350);
+    assert.ok(await js('document.querySelector(".outputPreview canvas").width>300'));
+    assert.doesNotMatch(await js('document.querySelector(".outputViewport small").innerText'), /error|WebGL/i);
+  };
+  await openScene('bdx');
+  await click('.outputPreview aside button');
+  assert.match(await js('document.querySelector(".outputPreview aside").innerText'), /stone_button/);
+  if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'helper.png'),(await win.webContents.capturePage()).toPNG());
+  await click('.projectdialog header button');
   await menu('closeTab');
   await menu('new');
   assert.equal(await js('document.querySelector(".activitybar button").dataset.cat'),'script');
@@ -197,6 +210,18 @@ app.whenReady().then(async () => {
   await click('.buildfiles button');
   assert.ok(await js('!!document.querySelector(".projectdialog pre")'));
   await click('.projectdialog header button');
+  for (const suffix of ['bdx','mcstructure']) {
+    await openScene(suffix);
+    const center=await js(`(() => {
+      const r=document.querySelector('.outputPreview canvas').getBoundingClientRect();
+      return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+    })()`);
+    for (const type of ['mouseDown','mouseUp']) win.webContents.sendInputEvent({type,...center,button:'left',clickCount:1});
+    await wait(150);
+    assert.ok(await js('document.querySelector(".outputPreview code")?.innerText.length>0'));
+    if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,suffix+'.png'),(await win.webContents.capturePage()).toPNG());
+    await click('.projectdialog header button');
+  }
   // Keep the worker computing until the renderer clicks Stop, then leave the log.
   const bdxPath = path.join(root,'build/scene.bdx');
   const bytes = fs.readFileSync(bdxPath);

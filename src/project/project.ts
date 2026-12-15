@@ -9,7 +9,7 @@ import { parseDimension } from '../language/dimension.ts';
 
 export const TARGETS = ['commands','manifest','functions','bdx','mcstructure'] as const;
 export type Target = typeof TARGETS[number];
-export const DEFAULT_TARGETS: Target[] = ['commands', 'manifest', 'functions'];
+export const DEFAULT_TARGETS: Target[] = ['bdx', 'commands', 'functions'];
 export interface Config {
   build?: { outDir?: string; targets?: Target[]; requireTests?: boolean; dimension?: string; bdx?: BdxEntityOptions };
   version: 1;

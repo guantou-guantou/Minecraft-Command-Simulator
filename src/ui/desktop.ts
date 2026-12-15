@@ -135,6 +135,7 @@ export type FileChange = {kind:'mkdir';name:string} | {kind:'trash';names:string
   kind: 'rename'; moves: import('../project/rename.ts').Move[]; copy:boolean; from: string; to: string; edits: { name: string; before: string; after: string }[];
 };
 export interface DesktopApi {
+  projectCommand(root:string, action:'scene', name:string):Promise<import('../project/preview.ts').OutputScene>;
   projectCommand(root:string, action:'reveal'|'preview'|'clean'|'copyPath'|'copyFile', name:string):Promise<string>;
   cancelBuild(root: string, id: string): Promise<boolean>;
   onBuildProgress(cb: (event: {id: string; progress: import('../project/build.ts').BuildProgress}) => void): () => void;

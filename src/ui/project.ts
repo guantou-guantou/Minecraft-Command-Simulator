@@ -122,7 +122,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     return () => { off(); window.removeEventListener('focus', check); };
   }, [folder]);
 
-  const [overlay, setOverlay] = useState<{title:string; text:string; config?:boolean; before?:string|null}>();
+  const [overlay, setOverlay] = useState<{scene?:import('../project/preview.ts').OutputScene; title:string; text:string; config?:boolean; before?:string|null}>();
   const history = useBuildHistory(api);
   const build = history.head?.result;
   async function stopBuild() {
@@ -253,6 +253,11 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     if (!folder) return;
     try {
       if (op==='clean' && await api.choose('只清理清单内未被修改的产物？',['清理','取消'])!==0) return;
+      if (op==='preview' && /\.(bdx|mcstructure)$/.test(name)) {
+        const scene=await api.projectCommand(folder.root,'scene',name);
+        setOverlay({title:name,text:'',scene});
+        return;
+      }
       const text=await api.projectCommand(folder.root,op,name);
       if (op==='preview') setOverlay({title:name,text});
       if (op==='clean') { history.reset(); await refresh(); }
