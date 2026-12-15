@@ -94,6 +94,7 @@ const highlighter = ViewPlugin.fromClass(
 );
 
 interface Marks {
+  execution?:number;
   err: Set<number>;
   cur: number;
   spans: { from: number; to: number }[];
@@ -123,11 +124,12 @@ const errMarker = new ClassMarker('cm-err-num');
 const curMarker = new ClassMarker('cm-cur-num');
 
 const markDecorations = EditorView.decorations.compute([marksField, 'doc'], (state) => {
-  const { err, spans } = state.field(marksField);
+  const { err, spans, execution } = state.field(marksField);
   const info = analysisOf(state);
   const ranges = [];
   for (let n = 1; n <= state.doc.lines; n++) {
     const i = info[n - 1];
+    if (n===execution) ranges.push(Decoration.line({ class:'cm-debugLine' }).range(state.doc.line(n).from));
     if (err.has(i.logical) && !i.continued) ranges.push(Decoration.line({ class: 'cm-errline' }).range(state.doc.line(n).from));
   }
   for (const s of spans) {
@@ -143,7 +145,7 @@ const markGutter = gutterLineClass.compute([marksField, 'doc'], (state) => {
   for (let n = 1; n <= state.doc.lines; n++) {
     const i = info[n - 1];
     if (i.continued) continue;
-    const m = err.has(i.logical) ? errMarker : i.logical === cur ? curMarker : null;
+    const m = n===state.field(marksField).execution ? new ClassMarker('cm-debugArrow') : err.has(i.logical) ? errMarker : i.logical === cur ? curMarker : null;
     if (m) ranges.push(m.range(state.doc.line(n).from));
   }
   return RangeSet.of(ranges);
@@ -348,8 +350,8 @@ export function CodeEditor({ bp, value, onChange, onCursor, errLines, spans = NO
   },[bp?.dots,value,editorRef]);
 
   useEffect(() => {
-    editorRef.current?.view?.dispatch({ effects: setMarks.of({ err: errLines, cur: curLine, spans }) });
-  }, [errLines, spans, curLine, value, editorRef]);
+    editorRef.current?.view?.dispatch({ effects: setMarks.of({ execution:bp?.execution, err: errLines, cur: curLine, spans }) });
+  }, [errLines, spans, curLine, value, editorRef,bp?.execution]);
 
   useEffect(() => {
     editorRef.current?.view?.dispatch({ effects: wrapC.current.reconfigure(wrap ? EditorView.lineWrapping : []) });

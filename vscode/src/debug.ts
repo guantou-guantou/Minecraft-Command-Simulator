@@ -1,3 +1,4 @@
+import { DebugController } from '../../src/debug/controller.ts';
 import { readFileSync } from 'node:fs';
 import { Simulation } from '../../src/engine/simulation.ts';
 import { snapshot } from '../../src/engine/snapshot.ts';
@@ -29,6 +30,7 @@ export class DebugSession {
   private sim: Simulation | null = null;
   private path = '';
   private text = '';
+  private driver?: DebugController;
   private ticks = 20;
   private stopOnEntry: boolean | 'auto' = 'auto';
   /** Logical script lines that have a breakpoint. */
@@ -128,6 +130,7 @@ export class DebugSession {
     const unknown = names.filter((n) => !program.chains.some((c) => c.name === n));
     if (unknown.length) return fail(`No such chain: ${unknown.join(', ')}`);
     this.sim = new Simulation(program);
+    this.driver = new DebugController(this.sim, this.ticks, { steps: LIMIT, ticks: 10000 });
     for (const n of names) this.sim.activate(n);
     const earlier = this.bpRequests.get(this.path);
     if (earlier) this.setBreakpoints(this.path, earlier);
@@ -178,29 +181,15 @@ export class DebugSession {
     if (!sim || this.finished) return;
     this.refs.clear();
     this.nextRef = 1;
-    let first = mode !== 'entry';
-    let stepped = false;
-    for (let n = 0; n < LIMIT; n++) {
-      const nx = sim.nextStep();
-      if (!nx) {
-        sim.step();
-        this.flush();
-        if (sim.tick >= this.ticks) return this.end();
-        continue;
-      }
-      if (!first && (mode === 'entry' || (mode === 'next' && stepped) || (mode === 'continue' && this.breakpoints.has(nx.line)))) {
-        this.paused = nx;
-        this.flush();
-        return this.event('stopped', { reason: mode === 'continue' ? 'breakpoint' : mode === 'entry' ? 'entry' : 'step', threadId: THREAD, allThreadsStopped: true });
-      }
-      first = false;
-      sim.step();
-      stepped = true;
-    }
-    this.paused = sim.nextStep();
+    const driver = this.driver!;
+    driver.resume(mode);
+    while (!driver.advance(this.breakpoints)) { /* DAP runs in its own process */ }
+    this.paused = driver.candidate;
     this.flush();
-    this.output(`Stopped: ${LIMIT} command blocks ran without reaching a breakpoint.`, 'stderr');
-    this.event('stopped', { reason: 'pause', threadId: THREAD, allThreadsStopped: true });
+    if (driver.reason === 'end') return this.end();
+    const limited = driver.reason === 'steps' || driver.reason === 'ticks';
+    if (limited) this.output('Execution budget reached. Continue to resume.', 'stderr');
+    this.event('stopped', { reason: limited ? 'pause' : driver.reason, threadId: THREAD, allThreadsStopped: true });
   }
 
   private end(): void {
@@ -227,8 +216,8 @@ export class DebugSession {
     const frame = {
       id: 1,
       name: `${p.chain ?? 'block'}[${p.index + 1}] /${shorten(p.command)}`,
-      source: { name: this.path.split(/[\\/]/).pop(), path: this.path },
-      line: physicalLine(this.text, p.line) + 1,
+      source: p.line > 0 ? { name: this.path.split(/[\\/]/).pop(), path: this.path } : undefined,
+      line: p.line > 0 ? physicalLine(this.text, p.line) + 1 : 0,
       column: 1,
     };
     return { stackFrames: [frame], totalFrames: 1 };
@@ -244,7 +233,7 @@ export class DebugSession {
       this.refs.set(ref, build);
       return ref;
     };
-    const last = sim.lastStep;
+    const last = this.driver?.last;
     const lastStep = group(() => list(last
       ? [['tick', last.tick], ['chain', last.chain ?? '-'], ['block', last.index + 1], ['command', `/${last.command}`], ['result', last.skipped ? 'skipped' : last.ok ? 'ok' : 'failed']]
       : [['', 'no block has run yet']]));

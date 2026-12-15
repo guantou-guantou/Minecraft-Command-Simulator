@@ -1,3 +1,4 @@
+import { DebugInspector, BlockActions } from './Debugger.tsx';
 import type { Dimension } from '../language/dimension.ts';
 import { useState } from 'react';
 import { useT } from './I18n.tsx';
@@ -61,7 +62,11 @@ function Props({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const fmtPos = (p: number[]) => p.map((n) => +n.toFixed(2)).join(', ');
 
-export function Inspector({ sim, sel, program, jump, label: sourceLabel, stale }: { label?: (line: number) => string; stale?: boolean; sim: Simulation; sel: Selection; program: Program; jump: (line: number) => void }) {
+export function Inspector(props:Parameters<typeof SelectionInfo>[0]) {
+  return <><DebugInspector/><SelectionInfo {...props}/></>;
+}
+
+function SelectionInfo({ sim, sel, program, jump, label: sourceLabel, stale }: { label?: (line: number) => string; stale?: boolean; sim: Simulation; sel: Selection; program: Program; jump: (line: number) => void }) {
   const t = useT();
   if (!sel) return <div className="muted">{t('insp.hint')}</div>;
   if (sel.kind === 'entity') {
@@ -139,7 +144,8 @@ export function Inspector({ sim, sel, program, jump, label: sourceLabel, stale }
           ]} />
         </div>
       )}
-      {src && <button disabled={stale} className="srcjump" onClick={() => jump(src.line)}>{sourceLabel?.(src.line) ?? t(src.kind === 'chain' ? 'insp.toSource' : 'insp.toDecl', { n: src.line })}</button>}
+      {b.cb && <BlockActions dim={dm} cell={cell}/>}
+      {src && !b.cb && <button disabled={stale} className="srcjump" onClick={() => jump(src.line)}>{sourceLabel?.(src.line) ?? t(src.kind === 'chain' ? 'insp.toSource' : 'insp.toDecl', { n: src.line })}</button>}
       {size !== undefined ? (
         <Grid title={t('insp.container')} inv={b.items ?? {}} slot="slot.container" size={size} cols={size === 5 ? 5 : size === 9 ? 3 : 9} />
       ) : null}

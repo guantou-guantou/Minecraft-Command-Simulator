@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { DebugContext } from '../Debugger.tsx';
+import { useContext, useState } from 'react';
 import type { SimEvent } from '../../engine/types.ts';
 import type { Diagnostic } from '../../language/types.ts';
 import { Icon, type IconName } from '../Icon.tsx';
@@ -24,6 +25,7 @@ interface Props {
 
 export function LogPane({ s, diagnostics, jump }: Props) {
   const t = useT();
+  const debug=useContext(DebugContext);
   const { sim, logFrom, setLogFrom } = s;
   const [logShow, setLogShow] = useState({ trace: true, change: true, effect: true });
   const [failedOnly, setFailedOnly] = useState(false);
@@ -36,6 +38,7 @@ export function LogPane({ s, diagnostics, jump }: Props) {
     .reverse();
   return (
     <>
+      {debug?.driver && <div className="dbgStatus">{debug.status} · {sim.tick} {debug.location}</div>}
       <div className="bottombar">
         {(['trace', 'change', 'effect'] as const).map((k) => (
           <label key={k}>

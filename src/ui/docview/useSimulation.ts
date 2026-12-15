@@ -32,9 +32,12 @@ export function useSimulation(text: string, host: PluginHost, active: boolean, p
     ? { project, sim: create() } : session);
   if (world && world !== session) setSession(world);
   if (!project && session) setSession(undefined);
-  const sim = world?.sim ?? independent!;
-  const stale = !!world && touched.current && world.project.version !== project?.version;
-  const blocked = stale || invalid;
+  const [debugging, setDebugging] = useState(false);
+  const [pinned, pin] = useState<{sim: Simulation; version: string}>();
+  const version = project?.version ?? text;
+  const sim = pinned?.sim ?? world?.sim ?? independent!;
+  const stale = pinned ? pinned.version !== version : !!world && touched.current && world.project.version !== project?.version;
+  const blocked = stale || invalid || debugging;
   const checked = useMemo(() => program.chains.filter((c) => !unchecked.has(c.name)), [program, unchecked]);
   const runChecked = (f: (name: string) => void) => () => checked.forEach((c) => f(c.name));
 
@@ -67,7 +70,9 @@ export function useSimulation(text: string, host: PluginHost, active: boolean, p
     if (invalid) return;
     setPlaying(false);
     setLogFrom(0);
-    const target = project ? create() : sim;
+    setDebugging(false);
+    pin(undefined);
+    const target = project ? create() : independent!;
     if (project) setSession({ project, sim: target });
     else target.reset();
     if (run) for (const c of checked) target.runChain(c.name);
@@ -75,9 +80,26 @@ export function useSimulation(text: string, host: PluginHost, active: boolean, p
     bump((n) => n + 1);
   };
   const reset = () => restart(false);
-  const run = () => stale ? restart(true) : act(runChecked((n) => sim.runChain(n)))();
+  const startDebug = () => {
+    const target = project ? create() : independent!;
+    if (project) setSession({project,sim:target});
+    else target.reset();
+    setPlaying(false);
+    setLogFrom(0);
+    setDebugging(true);
+    pin({sim: target, version});
+    for (const c of checked) target.activate(c.name);
+    refresh();
+    return target;
+  };
+  const stopDebug = () => {
+    setDebugging(false);
+    if (!stale || project) pin(undefined);
+    refresh();
+  };
+  const run = () => debugging ? undefined : stale ? restart(true) : act(runChecked((n) => sim.runChain(n)))();
 
-  return { run, blocked, invalid, stale, project, running: world?.project, unchecked, setUnchecked, playing, setPlaying, tps, setTps, rev, refresh, logFrom, setLogFrom, program, library, sim, checked, runChecked, act, reset };
+  return { startDebug, stopDebug, debugging, run, blocked, invalid, stale, project, running: world?.project, unchecked, setUnchecked, playing, setPlaying, tps, setTps, rev, refresh, logFrom, setLogFrom, program, library, sim, checked, runChecked, act, reset };
 }
 
 export type SimState = ReturnType<typeof useSimulation>;

@@ -49,11 +49,13 @@ export function commandInfo(pos: Vec3, data: import('../../engine/types.ts').Blo
 
 /** Every command block in the world, with the chain that declared it. */
 export function collectBlocks(sim: Simulation, dim: Dimension = 'overworld'): BlockInfo[] {
-  const declared = new Map<string, { chain: string; index: number }>();
-  for (const c of sim.program.chains) if ((c.dm ?? 'overworld') === dim) c.nodes.forEach((n, index) => n.pos && declared.set(keyOf(n.pos), { chain: c.name, index }));
   const out: BlockInfo[] = [];
   for (const [key, data] of sim.world.dimension(dim).blocks) {
-    const info = commandInfo(key.split(',').map(Number) as Vec3, data, declared.get(key));
+    if (!COMMAND_BLOCK_MODE[data.id]) continue;
+    const pos=key.split(',').map(Number) as Vec3;
+    const source=sim.sourceAt(pos,dim);
+    const info = commandInfo(pos, data, source);
+    if (info && !source) info.line=0;
     if (info) out.push(info);
   }
   return out.sort((a, b) => a.pos[1] - b.pos[1] || a.pos[2] - b.pos[2] || a.pos[0] - b.pos[0]);

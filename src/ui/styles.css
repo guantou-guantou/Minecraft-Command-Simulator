@@ -518,3 +518,21 @@ tr { vertical-align: top; }
 .bpRow button:first-of-type { text-align: left; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bpRow button:hover { background: var(--bg-hover); }
 .bpNotice { order: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-dim); font-size: 12px; }
+
+/* Debugging: keep the next instruction distinct from the cursor and errors. */
+.toolbar .debugStart { color: #52cdb6; border-color: #327266; }
+.dbgStatus,.debugInfo > b { color: #f7cd6b; }
+.dbgSource { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-editor .cm-line.cm-debugLine { background-color: rgba(236,181,46,.18); box-shadow: inset 2px 0 #ffca52; }
+.cm-lineNumbers .cm-debugArrow { color: #ffcd58; font-weight: bold; position: relative; }
+.cm-editor .cm-lineNumbers .cm-debugArrow { padding-left: 14px; }
+.cm-lineNumbers .cm-debugArrow::before { content: ''; position: absolute; left: 2px; top: calc(.5lh - 5px); border: 5px solid transparent; border-left: 8px solid #ffcd58; }
+.debugInfo { border-bottom: 1px solid #484848; padding-bottom: 10px; margin-bottom: 12px; overflow-wrap: anywhere; line-height: 1.65; }
+.debugInfo code { display:block; font-size: .96em; white-space: pre-wrap; color: #c4dff7; }
+.dbgLast { margin-top: 5px; color: #aaa; }
+.blockActions,.watches { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin: 8px 0; }
+.watches { padding: 7px; min-width: 0; border: 1px solid #484848; border-radius: 4px; }
+.watches input,.watches select { flex:1 1 70px; width: 80px; min-width: 0; max-width: 100%; }
+.watches > div { width: 100%; }
+.watches strong { margin-left: 8px; color: #59cbb8; }
+.watches > div button { float:right; border:none; background:none; }

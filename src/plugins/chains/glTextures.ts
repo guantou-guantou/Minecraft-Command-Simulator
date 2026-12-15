@@ -22,6 +22,26 @@ export function textureCanvas(key: string): HTMLCanvasElement | null {
     g.fillRect(0, 0, 1, 1);
     return canvas;
   }
+  if(type==='debug'){
+    canvas.width=96;
+    canvas.height=64;
+    const g=canvas.getContext('2d')!;
+    const both=a!=='none' && b==='next';
+    if(a!=='none'){
+      g.beginPath();
+      g.arc(both?25:48,32,19,0,Math.PI*2);
+      g.strokeStyle='#27161a';g.lineWidth=11;g.stroke();
+      g.strokeStyle=g.fillStyle='#ff5359';g.lineWidth=6;g.stroke();
+      if(a==='on')g.fill();
+    }
+    if(b==='next'){
+      g.translate(both?71:48,32);
+      g.beginPath();g.moveTo(-17,-23);g.lineTo(19,0);g.lineTo(-17,23);g.closePath();
+      g.strokeStyle='#332815';g.lineWidth=7;g.stroke();
+      g.fillStyle='#ffcf54';g.fill();
+    }
+    return canvas;
+  }
   if (type === 'num') {
     canvas.width = 80;
     canvas.height = 40;

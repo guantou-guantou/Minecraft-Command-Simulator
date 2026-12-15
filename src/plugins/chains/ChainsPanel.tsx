@@ -1,6 +1,7 @@
 import type { Dimension } from '../../language/dimension.ts';
 import { DimensionPicker } from './DimensionPicker.tsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { DebugContext } from '../../ui/Debugger.tsx';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
@@ -32,6 +33,7 @@ interface Saved {
   /** Where the camera looks (panned); null means the middle of the shown blocks. */
   focus?: Vec3 | null;
   dim?: Dimension;
+  follow?: boolean;
 }
 
 /** The command blocks of the world as textured cubes you can turn: arrows, kinds, chains and what ran in the last tick. */
@@ -75,6 +77,12 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
   };
 
   const dim = s.dim ?? (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
+  const context=useContext(DebugContext);
+  const debug=context?.s.sim===ctx.sim ? context : null;
+  const next=debug?.next;
+  useEffect(()=>{
+    if(s.follow && next?.pos) patch({dim:next.dim,focus:next.pos.map(v=>v+.5) as Vec3,chain:'',layer:null,selected:null});
+  },[s.follow,next]);
   const all = collectBlocks(ctx.sim, dim);
   const ranKeys = new Set(cellsIn(ctx.sim.ranLastTick(), dim));
   const ranOrder = cellsIn(ctx.sim.ranOrderLastTick(), dim);
@@ -110,8 +118,15 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
     const v = glView.current;
     if (!v) return;
     const order = s.numbers ? new Map(ranOrder.map((k, i) => [k, i + 1])) : null;
-    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ranKeys : null, selected: selected ? {key:selected.key, eye:eyeOf(orbit)} : null, step: ctx.sim.lastStep?.pos?.join(',') ?? null });
-    if (order) numberBatches(blocks, order, orbit, tanHalf, W, H, batches);
+    const batches = chainBatches(blocks, { links: s.arrows ? linksOf(all) : null, ran: s.ran ? ranKeys : null, selected: selected ? {key:selected.key, eye:eyeOf(orbit)} : null, step: ctx.sim.lastStep?.dim===dim ? ctx.sim.lastStep.pos?.join(',') ?? null : null });
+    const badges=new Map<string,string>();
+    if(debug && !debug.stale) for(const b of blocks){
+      const source=ctx.sim.sourceAt(b.pos,dim);
+      const bp=source && debug.bp.bound.get(source.line);
+      const current=next?.dim===dim && next.pos?.join(',')===b.key;
+      if(current||bp) badges.set(b.key,'debug:'+(bp?(bp.enabled?'on':'off'):'none')+(current?':next':''));
+    }
+    if (order || badges.size) numberBatches(blocks, order??new Map(), orbit, tanHalf, W, H, batches,badges);
     for (const b of batches.values()) {
       if (v.hasTexture(b.texture)) continue;
       const c = textureCanvas(b.texture);
@@ -184,6 +199,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
           <option value="">{t('ch.layerAll')}</option>
           {layers.map((y) => <option key={y} value={y}>{t('ch.layer', { y })}</option>)}
         </select>
+        {debug&&<label><input type="checkbox" checked={!!s.follow} onChange={e=>patch({follow:e.target.checked})}/>{debug.zh?'跟随调试':'Follow debug'}</label>}
         <label><input type="checkbox" checked={s.arrows} onChange={(e) => patch({ arrows: e.target.checked })} /> {t('ch.links')}</label>
         <label><input type="checkbox" checked={s.ran} onChange={(e) => patch({ ran: e.target.checked })} /> {t('ch.ran')}</label>
         <label><input type="checkbox" checked={s.numbers} onChange={(e) => patch({ numbers: e.target.checked })} /> {t('ch.order')}</label>
@@ -235,6 +251,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
             drag.current = null;
             if (!d || d.moved > 4) return;
             const hit = pickAt(e);
+            if(hit!==null && e.button===0) debug?.select((dim==='overworld'?'':dim+'|')+blocks[hit].key);
             patch({ selected: hit === null ? null : blocks[hit].key });
           }}
           onPointerCancel={() => void (drag.current = null)}
@@ -247,7 +264,7 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
           {info}
           <div>{selected!.command ? `/${selected!.command}` : 'pass'}</div>
           {selected!.line > 0 && <div>{statText}</div>}
-          {selected!.line > 0 && <button disabled={ctx.worldStale} onClick={() => ctx.jump(selected!.line)}>{ctx.sourceLabel?.(selected!.line) ?? t('ch.jump', { line: selected!.line })}</button>}
+          {selected!.line > 0 && ctx.sim.sourceAt(selected!.pos,dim) && <button disabled={ctx.worldStale} onClick={() => ctx.jump(selected!.line)}>{ctx.sourceLabel?.(selected!.line) ?? t('ch.jump', { line: selected!.line })}</button>}
         </div>
       )}
       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{t('ch.legend')}</div>

@@ -245,9 +245,10 @@ const inRegion = (p: Vec3, r: { min: Vec3; max: Vec3 }) => p.every((v, i) => v >
 function validateLayout(prog: Program, diag: (line: number, message: string) => void): void {
   const region = prog.region ?? DEFAULT_REGION;
   const taken = new Map<string, string>();
+  const cell = (pos: Vec3, dm = 'overworld') => dm + '|' + key3(pos);
   for (const b of prog.blocks) {
     if (!inRegion(b.position, region)) diag(b.line, `block(...) at (${b.position.join(', ')}) is outside the simulated region`);
-    taken.set(key3(b.position), `block(...) declared on line ${b.line}`);
+    taken.set(cell(b.position, b.dm), `block(...) declared on line ${b.line}`);
   }
   for (const f of prog.fills) {
     if (!inRegion(f.from, region) || !inRegion(f.to, region)) diag(f.line, `fill(...) from (${f.from.join(', ')}) to (${f.to.join(', ')}) is outside the simulated region`);
@@ -255,12 +256,12 @@ function validateLayout(prog: Program, diag: (line: number, message: string) => 
   for (const c of prog.chains) {
     for (const n of c.nodes) {
       if (!n.pos) continue;
-      const fill = prog.fills.find((f) => n.pos!.every((v, i) => v >= f.from[i] && v <= f.to[i]));
+      const fill = prog.fills.find((f) => (f.dm ?? 'overworld') === (c.dm ?? 'overworld') && n.pos!.every((v, i) => v >= f.from[i] && v <= f.to[i]));
       if (fill) diag(n.line, `Command block at (${n.pos.join(', ')}) is inside the fill(...) on line ${fill.line}`);
       if (!inRegion(n.pos, region)) diag(n.line, `Command block at (${n.pos.join(', ')}) is outside the simulated region`);
-      const other = taken.get(key3(n.pos));
+      const other = taken.get(cell(n.pos, c.dm));
       if (other) diag(n.line, `Command block at (${n.pos.join(', ')}) overlaps ${other}`);
-      else taken.set(key3(n.pos), `a command block of chain "${c.name}" (line ${n.line})`);
+      else taken.set(cell(n.pos, c.dm), `a command block of chain "${c.name}" (line ${n.line})`);
     }
   }
 }

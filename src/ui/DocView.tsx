@@ -1,3 +1,4 @@
+import { DebugContext, useDebugger } from './Debugger.tsx';
 import { BreakpointContext, useBreakpoints } from './Breakpoints.tsx';
 import { ImportTransfer } from './importTransfer.ts';
 import type { ImportArtifact } from '../project/preview.ts';
@@ -38,6 +39,9 @@ export interface ViewActions {
   run(): void;
   tick(): void;
   tick20(): void;
+  debug(): void;
+  debugStep(): void;
+  debugStop(): void;
   breakpoint(): void;
   reset(): void;
 }
@@ -149,7 +153,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   useEffect(() => {
     if (active) editor.current?.view?.focus();
   }, []);
-  const { program, sim, library, refresh, act, reset } = s;
+  const { program, sim, library, refresh, act } = s;
   const commandLint = useCommandLint(project ? '' : text);
   const diagnostics = useMemo(() => project?.diagnostics ?? mergeDiagnostics(program.diagnostics, lintProgram(program), commandLint), [program, project, commandLint]);
   const local = project ? project.diagnostics.filter((d) => d.source.file === name)
@@ -200,16 +204,42 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   };
 
   const bp=useBreakpoints(doc,group,program,project,jump);
+  // Revealing a paused instruction must not persistently change a view-only layout.
+  const [reveal,setReveal]=useState(false);
+  const panes=reveal && s.debugging && layout.panes==='b'?'ab':layout.panes;
+  const ps = paneState(panes, layout.share, centerWidth);
+  useEffect(()=>{if(!s.debugging)setReveal(false);},[s.debugging]);
+  const debug=useDebugger(s,bp,active,s.invalid||!!diagnostics.length,text,name,line=>{
+    if(s.debugging && !ps.editor){
+      setReveal(true);
+      const target=project?.locate(line);
+      if(group && target) group.visit(target.file,target);
+      else if(!target || target.file===name) setTimeout(()=>jumpNow(target?.logical??line,target),340);
+      else jump(line);
+    } else jump(line);
+  },line=>{
+    if(line && ps.editor) jump(line);
+    if(benchWidth<1120){
+      setSelSeq(n=>n+1);
+      if(!layout.bottomOpen) setLayout({...layout,bottomOpen:true});
+    }
+  },key=>{
+    setSel({kind:'block',key});
+    if(benchWidth>=1120 && !layout.inspectorOpen) setLayout({...layout,inspectorOpen:true});
+  });
   register(doc.id, {
+    debug:()=>debug.start('continue'),
+    debugStep:()=>{if(!debug.driver || (!debug.stale && debug.driver.reason!=='end'))debug.start('next');},
+    debugStop:()=>{if(debug.driver) debug.stop();},
     breakpoint:()=>{
       const view=editor.current?.view;
       if (view) bp.toggle(view.state.doc.lineAt(view.state.selection.main.head).number);
     },
-    pause: () => s.setPlaying(false),
+    pause: () => {s.setPlaying(false);debug.pause();},
     run: s.run,
-    tick: act(() => sim.advance(1)),
+    tick: s.debugging ? ()=>{if(!debug.stale && debug.driver?.reason!=='end')debug.start('tick');} : act(() => sim.advance(1)),
     tick20: act(() => sim.advance(20)),
-    reset,
+    reset: debug.reset,
   });
 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
@@ -220,7 +250,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     if (instantTimer.current) clearTimeout(instantTimer.current);
     instantTimer.current = setTimeout(() => setInstant(false), 160);
   };
-  const ps = paneState(layout.panes, layout.share, centerWidth);
   const [sceneMounted, setSceneMounted] = useState(ps.scene);
   const [editorVisible, setEditorVisible] = useState(ps.editor);
   useEffect(() => {
@@ -301,6 +330,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     sourceVersion: code, testsBlocked: s.invalid, worldStale: s.stale, sourceLabel: s.running?.label, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump: runtimeJump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
 
   return (
+    <DebugContext.Provider value={debug}>
     <BreakpointContext.Provider value={bp}>
     <ImportTransfer.Provider value={{pending,finish:()=>setPending(undefined),send:artifact=>{
       setPending(artifact);
@@ -315,6 +345,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
               <button onClick={() => group.visit(group.folder.files.find((f) => f.path === group.conflict?.path)!.name)}>{zh ? '查看本地编辑' : 'Show edits'}</button>
               <button onClick={group.compare}>{zh?'比较':'Compare'}</button>
               <button onClick={group.reload}>{zh ? '重新加载' : 'Reload'}</button></>
+            : s.debugging && s.stale ? (zh?'已暂停，按 F8 从新源码重新调试。':'Paused. Press F8 to restart from the updated source.')
             : needsPath && !doc.path ? (zh ? '使用 include 前请先保存脚本' : 'Save the script before using include')
             : (zh ? '源码已更新，当前世界来自上次运行。重新运行或重置以应用更改。' : 'Source changed. Run or reset to rebuild the world.'))}
         </div>
@@ -367,13 +398,13 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
         <div className="centercol" ref={centerRef}>
           <div className="centerbar">
             {bp.notice&&<span className="bpNotice" role="status">{bp.notice}</span>}
-            <PaneToggle value={layout.panes} onChange={(panes) => setLayout({ ...layout, panes })} />
+            <PaneToggle value={panes} onChange={(panes) => {setReveal(false);setLayout({ ...layout, panes });}} />
           </div>
           <div className={`stage${instant ? ' instant' : ''}`}>
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
               {(group?.members ?? [doc]).map((file) => (
                 <div key={file.id} style={{ display: file === doc ? 'contents' : 'none' }}>
-                  <EditorPane bp={file===doc?bp:undefined} onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
+                  <EditorPane bp={file===doc?{...bp,execution:debug.local}:undefined} onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
                     spans={file === doc ? spans : []} scene={scene} curLine={file === doc ? curLine : 0} editor={refFor(file.id)}
                     navigation={file === doc && group ? { file: group.file, paths: group.folder.files.map((f) => f.name).filter(p=>!group.folder.config.tests?.includes(p) && !p.startsWith(group.out+'/')), definition: group.definition } : undefined} />
                 </div>
@@ -446,5 +477,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     </div>
     </ImportTransfer.Provider>
     </BreakpointContext.Provider>
+    </DebugContext.Provider>
   );
 }

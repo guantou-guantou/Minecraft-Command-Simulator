@@ -137,3 +137,11 @@ test('log lines carry no path: a source and line on the event make them links', 
   assert.equal(exec.body.line, 5);
   assert.match(exec.body.output, /^t0 line 5: /);
 });
+
+test('initial continue checks the very first command before executing it', () => {
+  const d = start();
+  d.req('setBreakpoints', {source:{path:'/p/s.mcsim'},breakpoints:[{line:2}]});
+  assert.equal(d.events(d.req('configurationDone'),'stopped')[0].body.reason,'breakpoint');
+  assert.equal(frameLine(d.req,d.response),2);
+  assert.equal(d.events(d.req('continue'),'terminated').length,1);
+});

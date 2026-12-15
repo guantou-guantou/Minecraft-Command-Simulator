@@ -3,6 +3,7 @@ import { gutter, GutterMarker, type ViewUpdate } from '@codemirror/view';
 
 export type Dot = 'enabled'|'disabled'|'pending';
 export interface BreakpointEditor {
+  execution?:number;
   dots: Map<number,Dot>;
   toggle: (line:number)=>void;
   edit: (update:ViewUpdate)=>void;

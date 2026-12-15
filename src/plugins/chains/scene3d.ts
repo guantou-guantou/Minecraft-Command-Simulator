@@ -65,12 +65,13 @@ export function chainBatches(blocks: BlockInfo[], o: ChainSceneOptions): Batches
  * Number labels floating in front of the blocks (towards the camera), as camera-facing rectangles drawn on top of the scene:
  * a block that another block hides from the camera, or that is too small on screen, gets none.
  */
-export function numberBatches(blocks: BlockInfo[], order: Map<string, number>, cam: Orbit, tanHalf: number, w: number, h: number, out: Batches = new Map()): Batches {
+export function numberBatches(blocks: BlockInfo[], order: Map<string, number>, cam: Orbit, tanHalf: number, w: number, h: number, out: Batches = new Map(), badges?:ReadonlyMap<string,string>): Batches {
   const { right, up } = cameraAxes(cam);
   const eye = eyeOf(cam);
   blocks.forEach((blk, index) => {
     const n = order.get(blk.key);
-    if (n === undefined) return;
+    const badge=badges?.get(blk.key);
+    if (n === undefined && !badge) return;
     const c: Vec3 = [blk.pos[0] + 0.5, blk.pos[1] + 0.5, blk.pos[2] + 0.5];
     const s = toScreen(cam, tanHalf, w, h, c);
     if (s.depth <= 0 || h / (2 * s.depth * tanHalf) < 16) return;
@@ -82,7 +83,13 @@ export function numberBatches(blocks: BlockInfo[], order: Map<string, number>, c
     const half = 0.14;
     const corner = (x: number, y: number): Vec3 => add(add(centre, right, x * half), up, y * half);
     const q: Vec3[] = [corner(-1.6, 1), corner(1.6, 1), corner(1.6, -1), corner(-1.6, -1)];
-    quadUv(batch(out, numberTexture(n), undefined, undefined, true), q, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    if (badge) {
+      const scale=Math.max(1,Math.min(2.5, 48 * 2 * s.depth * tanHalf / h));
+      const x=2.2*scale, y=1.2+2.9*scale;
+      const corners=[corner(-x,y),corner(x,y),corner(x,1.2),corner(-x,1.2)];
+      quadUv(batch(out,badge,undefined,undefined,true),corners,[[0,0],[1,0],[1,1],[0,1]]);
+    }
+    if(n!==undefined) quadUv(batch(out, numberTexture(n), undefined, undefined, true), q, [[0, 0], [1, 0], [1, 1], [0, 1]]);
   });
   return out;
 }

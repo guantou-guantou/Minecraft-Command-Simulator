@@ -133,6 +133,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     run: view('run'),
     tick: view('tick'),
     tick20: view('tick20'),
+    debug: view('debug'), debugStep: view('debugStep'), debugStop: view('debugStop'),
     breakpoint: view('breakpoint'),
     reset: view('reset'),
     resetLayout: () => setLayout({ ...DEFAULT_LAYOUT }),

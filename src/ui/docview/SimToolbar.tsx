@@ -1,3 +1,4 @@
+import { DebugControls } from '../Debugger.tsx';
 import { ChainPicker } from '../ChainPicker.tsx';
 import { Icon } from '../Icon.tsx';
 import { useT } from '../I18n.tsx';
@@ -23,8 +24,12 @@ export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleIns
   const { sim, program, checked, runChecked, act, playing, setPlaying, reset, tps, setTps } = s;
   return (
     <div className="toolbar">
+      {!s.debugging && <>
       <ChainPicker chains={program.chains.map((c) => c.name)} unchecked={s.unchecked} onChange={s.setUnchecked} />
       <button className="primary" disabled={s.invalid || !checked.length} onClick={s.run} title={t('tb.runOnceTip')}><Icon name="play" /> {t('tb.runOnce')}</button>
+      </>}
+      <DebugControls/>
+      {!s.debugging && <>
       <button disabled={s.blocked} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /> {playing ? t('tb.pause') : t('tb.play')}</button>
       <button disabled={s.blocked} title={t('tb.stepTip')} onClick={act(() => { const st = sim.step(); if (st.kind === 'block' && st.line > 0) jump(st.line); })}><Icon name="step" /> {t('tb.step')}</button>
       <button disabled={s.invalid} onClick={reset}><Icon name="reset" /> {t('tb.reset')}</button>
@@ -48,6 +53,7 @@ export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleIns
             : t('tb.stepInfo', { chain: sim.lastStep.chain ?? '-', n: sim.lastStep.index + 1, line: sim.lastStep.line, result: t(sim.lastStep.skipped ? 'tb.stepSkipped' : sim.lastStep.ok ? 'tb.stepOk' : 'tb.stepFailed') })}
         </span>
       )}
+      </>}
       <span className="grow" />
       <button className={aiOpen ? 'on' : ''} onClick={toggleAi}><Icon name="ai" /> {t('ai.title')}</button>
       <button className={`iconbtn${bottomOpen ? ' on' : ''}`} title={t('tb.bottomTip')} aria-label={t('tb.bottomTip')} aria-pressed={bottomOpen} onClick={toggleBottom}><Icon name="console" />{alert ? <span className="alertdot" aria-label="!" /> : null}</button>

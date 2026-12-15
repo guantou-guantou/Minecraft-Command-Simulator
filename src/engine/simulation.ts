@@ -30,6 +30,7 @@ interface BlockRuntime {
 
 /** What one step of the simulation ran: a command block (or the end of the tick). */
 export interface StepInfo {
+  dim: Dimension;
   tick: number;
   kind: 'block' | 'tick';
   line: number;
@@ -88,7 +89,17 @@ export class Simulation {
   private leafCount = 0;
   private tickStart = 0;
   private tickMs = 0;
-  private declared = new Map<string, { chain: string; index: number }>();
+  private declared = new Map<string, { chain: string; index: number; generation: number; line: number }>();
+
+  /** A cloned command can carry the original line. Only bind original, unique cells. */
+  sourceAt(pos: Vec3, dim: Dimension = 'overworld') {
+    const source = this.declared.get(ck(pos, dim));
+    if (!source || source.generation !== this.world.generation(pos, dim)) return;
+    const cb = this.blockAt(pos, dim)?.cb;
+    return cb && cb.line === source.line ? source : undefined;
+  }
+
+  get pendingJobs() { return this.queue.length > 0 || this.world.scheduled.length > 0; }
   /** The result of the last call of step(). */
   lastStep: StepInfo | null = null;
   /** Statistics for the profile panel: per script line and per tick; cleared by reset() and resetProfile(). */
@@ -134,7 +145,12 @@ export class Simulation {
     this.ranOrder = [];
     this.ran.clear();
     this.declared.clear();
-    for (const c of this.program.chains) c.nodes.forEach((n, index) => n.pos && this.declared.set(ck(n.pos, c.dm), { chain: c.name, index }));
+    for (const c of this.program.chains) c.nodes.forEach((n, index) => {
+      if (!n.pos) return;
+      const cell = ck(n.pos, c.dm);
+      const generation = this.declared.has(cell) ? -1 : this.world.generation(n.pos, c.dm);
+      this.declared.set(cell, { chain: c.name, index, generation, line: n.line });
+    });
     this.states.clear();
     this.blockRt.clear();
     for (const c of this.program.chains) this.states.set(c.name, { powered: false, last: c.nodes.map(() => false) });
@@ -343,7 +359,7 @@ export class Simulation {
     if (!this.inTick) this.beginTick();
     const job = this.nextJob();
     if (!job) {
-      const info: StepInfo = { tick: this.tick, kind: 'tick', line: 0, chain: null, index: -1, pos: null, command: '', ok: null, skipped: false };
+      const info: StepInfo = { tick: this.tick, kind: 'tick', dim: 'overworld', line: 0, chain: null, index: -1, pos: null, command: '', ok: null, skipped: false };
       this.finishTick();
       return (this.lastStep = info);
     }
@@ -354,18 +370,19 @@ export class Simulation {
    * The command block step() would run next in the current tick, without running it; null when the tick has no block left (step()
    * would end the tick). Starts the tick when none is under way, like step().
    */
-  nextStep(): { tick: number; line: number; chain: string | null; index: number; pos: Vec3 | null; command: string } | null {
+  nextStep(): Omit<StepInfo, 'kind' | 'ok' | 'skipped'> | null {
     if (!this.inTick) this.beginTick();
+    if (this.jobsDone >= Number(this.world.gamerules.maxcommandchainlength)) return null;
     const job = this.queue.find((j) => j.tick <= this.tick);
     if (!job) return null;
     if ('pos' in job) {
       const data = this.blockAt(job.pos, job.dim);
       const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
-      const d = this.declared.get(ck(job.pos, job.dim));
-      return { tick: this.tick, line: cb?.line ?? 0, chain: d?.chain ?? null, index: d?.index ?? -1, pos: job.pos, command: cb?.command ?? '' };
+      const d = this.sourceAt(job.pos, job.dim);
+      return { tick: this.tick, dim: job.dim ?? 'overworld', line: d?.line ?? 0, chain: d?.chain ?? null, index: d?.index ?? -1, pos: job.pos, command: cb?.command ?? '' };
     }
     const n = job.chain.nodes[job.idx];
-    return { tick: this.tick, line: n.line, chain: job.chain.name, index: job.idx, pos: null, command: n.command };
+    return { tick: this.tick, dim: job.chain.dm ?? 'overworld', line: n.line, chain: job.chain.name, index: job.idx, pos: null, command: n.command };
   }
 
   /** True while a tick is half done (after step() ran some of its blocks). */
@@ -418,15 +435,15 @@ export class Simulation {
     let command = '';
     let ok: boolean | null = null;
     if ('pos' in job) {
-      this.runBlock(job.pos, job.dim);
       const data = this.blockAt(job.pos, job.dim);
       const cb = data && COMMAND_BLOCK_MODE[data.id] ? cbOf(data) : null;
-      const d = this.declared.get(ck(job.pos, job.dim));
+      const d = this.sourceAt(job.pos, job.dim);
       pos = job.pos;
-      line = cb?.line ?? 0;
+      line = d?.line ?? 0;
       command = cb?.command ?? '';
       chain = d?.chain ?? null;
       index = d?.index ?? -1;
+      this.runBlock(job.pos, job.dim);
       ok = this.rt(job.pos, job.dim).last;
     } else {
       this.runVirtual(job.chain, job.idx);
@@ -438,7 +455,7 @@ export class Simulation {
       ok = this.states.get(job.chain.name)!.last[job.idx];
     }
     this.tickMs += performance.now() - t0;
-    return { tick: this.tick, kind: 'block', line, chain, index, pos, command, ok, skipped: this.executed === before };
+    return { tick: this.tick, kind: 'block', dim: ('pos' in job ? job.dim : job.chain.dm) ?? 'overworld', line, chain, index, pos, command, ok, skipped: this.executed === before };
   }
 
   private runScheduled(): void {

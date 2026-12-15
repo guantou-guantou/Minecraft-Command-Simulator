@@ -68,7 +68,7 @@ export function ConsolePane({ s, jump, visible, problems }: Props) {
         )}
       </div>
       {s.blocked && <div className="console-reason" role="status">
-        {s.invalid ? (s.project?.diagnostics.length
+        {s.debugging ? (lang === 'zh' ? '停止调试后可发送命令' : 'Stop debugging to send commands') : s.invalid ? (s.project?.diagnostics.length
           ? <button onClick={problems}>{lang === 'zh' ? '暂不能发送 · 查看项目错误' : 'Cannot send · Show problems'}</button>
           : (lang === 'zh' ? '等待依赖加载或解决项目提示后再发送' : 'Resolve project notices or wait for dependencies'))
           : <>{lang === 'zh' ? '源码已变化，重新运行或重置后可发送。' : 'Source changed. Run or reset to send.'}

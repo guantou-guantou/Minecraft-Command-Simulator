@@ -48,6 +48,11 @@ app.whenReady().then(async () => {
   for (let i = 0; !win && i < 50; i++) { await wait(100); win = BrowserWindow.getAllWindows()[0]; }
   await wait(900);
   win.showInactive();
+  if (process.env.MC_SIM_DEBUG_SMOKE === '1') {
+    await require('./debug-smoke.cjs')({win,root,menu,wait,click,cm,js,current});
+    console.log('DEBUG_SMOKE_OK');
+    return app.exit(0);
+  }
   const arena = root;
   root = fs.mkdtempSync(path.join(profile,'empty-'));
   await menu('newProject');

@@ -96,7 +96,7 @@ export function useBreakpoints(doc:Doc,group:ProjectView|undefined,program:Progr
       return;
     }
     set(old=>[...old,pointAt(file,site,src)]);
-    message(zh?'断点已设置 · F5 普通运行不会暂停':'Breakpoint set · F5 runs without stopping');
+    message(zh?'断点已设置 · F8 启动调试':'Breakpoint set · F8 to debug');
   };
   const edit:BreakpointEditor['edit']=u=>{
     if(!dots.size) return;
@@ -114,7 +114,19 @@ export function useBreakpoints(doc:Doc,group:ProjectView|undefined,program:Progr
     }
     set(old=>old.map(p=>updates.get(p)??p));
   };
-  return {rows,dots,notice,toggle,edit,remove,filename:docName(doc),set,
+  const bound = useMemo(()=>new Map(rows.flatMap(({site,p})=>site?[[site.virtual,p] as const]:[])),[rows]);
+  const canBind=(line:number)=>!project || !!group || project.locate(line)?.file===project.sources.keys().next().value;
+  const toggleSource=(line:number)=>{
+    const existing=bound.get(line);
+    if(existing) return remove(existing);
+    const target=project?.locate(line);
+    const path=group ? target?.file : '';
+    if(path===undefined || (!group && target && target.file!==project?.sources.keys().next().value)) return;
+    const src=index(path);
+    const site=target ? src?.lines.get(target.physical) : [...(src?.lines.values()??[])].find(x=>x.logical===line);
+    if(src && site?.count) set(old=>[...old,pointAt(path,site,src)]);
+  };
+  return {rows,dots,bound,toggleSource,canBind,notice,toggle,edit,remove,filename:docName(doc),set,
     go:(row:typeof rows[number])=>{if(row.site) jump(row.site.virtual);}};
 }
 
