@@ -46,8 +46,9 @@ function Workspace({ d }: { d: DesktopApi }) {
   }, []);
 
   useEffect(() => {
-    void d.setState(dirtyLabel(s));
-  }, [s, d]);
+    const label = dirtyLabel(s);
+    void d.setState(workspace.hasDraft ? {dirty:true, name:label.dirty ? label.name + ' + mcsim.json' : 'mcsim.json'} : label);
+  }, [s, d, workspace.hasDraft]);
 
   const saveDoc = async (id: number, as = false): Promise<boolean> => {
     const doc = sRef.current.docs.find((x) => x.id === id);
@@ -89,6 +90,10 @@ function Workspace({ d }: { d: DesktopApi }) {
     const doc = sRef.current.docs.find((x) => x.id === id);
     if (!doc) return;
     if (isUnsaved(doc) && !(await d.confirmDiscard(docName(doc)))) return;
+    if (group?.members.length === 1 && group.members[0].id === id && workspace.hasDraft) {
+      if (!await workspace.canLeave()) return;
+      workspace.discard();
+    }
     viewActions.current.delete(id);
     closeAcp(id);
     setS((prev) => closeDoc(prev, id));
@@ -124,6 +129,7 @@ function Workspace({ d }: { d: DesktopApi }) {
     closeTab: () => closeTab(activeId()),
     nextTab: () => setS((prev) => cycle(prev, 1)),
     prevTab: () => setS((prev) => cycle(prev, -1)),
+    buildProject: () => { if (group && active === group.selected) return group.runBuild(files); },
     run: view('run'),
     tick: view('tick'),
     tick20: view('tick20'),
@@ -132,8 +138,8 @@ function Workspace({ d }: { d: DesktopApi }) {
     'lang:zh': () => setLang('zh'),
     'lang:en': () => setLang('en'),
   };
-  const latest = useRef({ actions, openExternal, saveDoc, saveChat });
-  latest.current = { actions, openExternal, saveDoc, saveChat };
+  const latest = useRef({ actions, openExternal, saveDoc, saveChat, workspace });
+  latest.current = { actions, openExternal, saveDoc, saveChat, workspace };
 
   useEffect(() => {
     const offs = [
@@ -142,6 +148,8 @@ function Workspace({ d }: { d: DesktopApi }) {
       d.onOpenText((text) => setS((prev) => addScriptDoc(prev, text))),
       d.onOpenExternal((p) => void latest.current.openExternal(p)),
       d.onSaveAndClose(async () => {
+        const w = latest.current.workspace;
+        if (w.hasDraft && !await w.saveSettings()) return;
         for (const doc of sRef.current.docs.filter(isUnsaved)) {
           if (isDirty(doc) && !(await latest.current.saveDoc(doc.id))) return;
           if (isChatDirty(doc) && !(await latest.current.saveChat(doc.id))) return;

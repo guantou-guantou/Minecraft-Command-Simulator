@@ -56,6 +56,16 @@ function register({ ipcMain, dialog, window, tr, remember, recent }) {
   const roots = new Set();
   let watch, timer;
   require('./project-actions.cjs').register(ipcMain, roots, target, snapshot);
+  ipcMain.handle('project:choose-output', async (_event, root) => {
+    if (!roots.has(root) || fs.realpathSync(root) !== root) throw Error('Open the project folder first');
+    const result = await dialog.showOpenDialog(window(), { defaultPath: root, properties: ['openDirectory'] });
+    if (result.canceled) return null;
+    const name = path.relative(root, fs.realpathSync(result.filePaths[0])).split(path.sep).join('/');
+    if (!name || name.startsWith('../') || name === '..' || path.isAbsolute(name))
+      throw Error(tr('outputInside'));
+    target(root, name, false, true);
+    return name;
+  });
   ipcMain.handle('project:open', async (_event, kind, known) => {
     const choose = async (options) => {
       const r = await dialog.showOpenDialog(window(), options);
@@ -79,7 +89,8 @@ function register({ ipcMain, dialog, window, tr, remember, recent }) {
         target(root, entry);
       } else {
         if (!fs.existsSync(target(root, 'main.mcsim'))) create(root, 'main.mcsim', 'chain start:\n    /say Hello\n');
-        create(root, 'mcsim.json', JSON.stringify({ version: 1, name: path.basename(root), entry: 'main.mcsim', tests: [] }, null, 2) + '\n');
+        const build = kind === 'new' ? { targets: ['bdx', 'commands', 'functions'] } : undefined;
+        create(root, 'mcsim.json', JSON.stringify({ version: 1, name: path.basename(root), entry: 'main.mcsim', tests: [], build }, null, 2) + '\n');
       }
     }
     const data = snapshot(root, entry);

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { EditorView, Decoration, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, closeBrackets, type CompletionContext } from '@codemirror/autocomplete';
-import { configOf, TARGETS } from '../../project/project.ts';
+import { checkConfig, type Settings } from '../buildSettings.ts';
+import { Icon } from '../Icon.tsx';
+import { TARGETS, type Target } from '../../project/project.ts';
 import { DIMENSIONS } from '../../language/dimension.ts';
 import type { ProjectView } from '../project.ts';
 import type { FileActions } from '../DocView.tsx';
@@ -37,6 +39,7 @@ function ConfigEditor({g,change}:{g:ProjectView;change:(text:string)=>void}) {
           }));
         }),EditorView.updateListener.of(u=>{if(u.docChanged)change(u.state.doc.toString());})]
     });
+    (view.dom as unknown as {cmView: EditorView}).cmView = view;
     view.focus();
     return ()=>view.destroy();
   },[]);
@@ -49,39 +52,100 @@ export function ProjectDialog({g}:{g:ProjectView}) {
   const [text,setText]=useState(o.text);
   const zh=useLang()[0]==='zh';
   useEffect(()=>{ref.current!.showModal();},[]);
-  let error='';
-  if (o.config) try {
-    const c=configOf(text);
-    for(const file of [c.entry,...(c.tests??[])]) if(!g.folder.files.some(f=>f.name===file)) throw Error('Missing: '+file);
-  } catch(e){error=String(e);}
+  const error = o.config ? checkConfig(text, g.folder.files, zh) : '';
+  const conflict = o.config && g.folder.raw !== o.before;
   const close=()=>g.setOverlay(undefined);
   return <dialog ref={ref} className="projectdialog" onCancel={close}>
     <header>{o.title}<button onClick={close}>×</button></header>
     {o.config?<ConfigEditor g={g} change={setText}/>:<pre>{text}</pre>}
     {o.config&&<footer>
-      <span className={error?'buildfail':'muted'}>{error|| (zh?'配置有效':'Valid configuration')}</span>
+      <span className={error?'buildfail':'muted'}>{conflict ? (zh?'磁盘配置已更改，请先复制草稿':'Configuration changed. Copy the draft first.') : error|| (zh?'配置有效':'Valid configuration')}</span>
       <button onClick={close}>{zh?'取消':'Cancel'}</button>
-      <button className="primary" disabled={!!error} onClick={()=>void g.saveConfig(text)}>{zh?'保存配置':'Save settings'}</button>
+      <button className="primary" disabled={!!error || conflict || g.saving} onClick={()=>void g.saveConfig(text)}>{zh?'保存配置':'Save settings'}</button>
     </footer>}
   </dialog>;
 }
 
 export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
-  const zh=useLang()[0]==='zh';
-  const b=g.folder.config.build;
+  const zh = useLang()[0] === 'zh';
+  const t = (cn: string, en: string) => zh ? cn : en;
+  const s = g.settings;
+  const busy = g.saving || g.building;
+  const invalid = !!g.folder.error;
+  const change = (patch: Partial<Settings>) => g.updateSettings({...s, ...patch});
+  const names: Record<Target,string> = {
+    bdx: t('BDX 结构文件','BDX structure'), mcstructure: t('MCStructure 结构文件','MCStructure'),
+    commands: t('指令文本','Command text'), manifest: t('方块清单','Block manifest'), functions: t('MCFunction 函数','MCFunction files'),
+  };
+  const dimensions: Record<string,string> = {overworld:'主世界', nether:'下界', the_end:'末地'};
+  const toggle = (target: Target) => change({targets: s.targets.includes(target)
+    ? s.targets.filter(x => x !== target) : [...s.targets,target]});
+  const scripts = g.folder.files.filter(f => !g.folder.config.tests?.includes(f.name));
+  const error = g.settingsError || g.folder.error;
   return <div className="buildpane">
-    <h3>{g.folder.config.name??g.folder.config.entry}</h3>
-    <p>{zh?'入口':'Entry'}　{g.folder.config.entry}</p>
-    <p>{zh?'输出':'Output'}　{g.out}/</p>
-    <p>{(b?.targets??['commands','manifest','functions']).join(' · ')}</p>
-    <p>{zh?'初始场景':'Initial scene'} · {b?.dimension??'overworld'}</p>
-    <p>{b?.requireTests?(zh?'要求全部测试通过':'Tests required'):(zh?'跳过测试':'Tests skipped')}</p>
-    <button className="primary" disabled={g.building} onClick={()=>void g.runBuild(files)}>{zh?'构建项目':'Build project'}</button>
-    <button onClick={()=>g.editConfig()}>mcsim.json</button>
-    {g.folder.receipt&&<>
-      <button onClick={()=>void g.command('reveal',g.out)}>{zh?'打开目录':'Show output'}</button>
-      <button onClick={()=>void g.command('clean',g.out)}>{zh?'清理产物':'Clean'}</button>
-    </>}
+    <header>
+      <strong title={g.folder.root}>{g.folder.config.name || g.folder.config.entry}</strong>
+      {g.settingsDirty && <small className="buildwarn">● {t('未保存','Unsaved')}</small>}
+      <button disabled={busy} onClick={()=>g.editConfig()} title={t('编辑配置','Edit configuration')}>{'{ }'} mcsim.json</button>
+    </header>
+    {error && <div className="buildfail" role="alert">{error}</div>}
+    {(!invalid || g.settingsDirty) && <fieldset disabled={busy || g.settingsChanged}>
+      <details open>
+        <summary>{t('基本配置','Settings')}</summary>
+        <label>{t('入口文件','Entry')}
+          <select name="entry" value={s.entry} onChange={e=>change({entry:e.target.value})}>
+            {scripts.map(f=><option key={f.name}>{f.name}</option>)}
+          </select>
+        </label>
+        <div className="outputdir">
+          <label>{t('输出目录','Output')}
+            <input name="outDir" value={s.outDir} spellCheck={false} placeholder="build" onChange={e=>change({outDir:e.target.value})}/>
+          </label>
+          <button type="button" title={t('选择项目内目录','Choose a project subdirectory')} onClick={()=>void g.chooseOutput()}><Icon name="folder" size={16}/></button>
+        </div>
+        <label>{t('构建维度','Dimension')}
+          <select name="dimension" value={s.dimension} onChange={e=>change({dimension:e.target.value})}>
+            {DIMENSIONS.map(d=><option key={d} value={d}>{zh ? dimensions[d] ?? d : d}</option>)}
+          </select>
+        </label>
+      </details>
+      <details open>
+        <summary>{t('构建目标','Targets')} <small>{s.targets.length} / {TARGETS.length}</small></summary>
+        {Object.entries(names).map(([key,label])=>{
+          const target = key as Target;
+          const enabled = s.targets.includes(target);
+          return <div key={target}>
+            <label><input type="checkbox" name={target} checked={enabled} onChange={()=>toggle(target)}/>{label}</label>
+            {target === 'bdx' && enabled && <div className="bdxoptions">
+              <label><input type="checkbox" name="entityCommands" checked={s.entityCommands}
+                onChange={e=>change({entityCommands:e.target.checked})}/>{t('实体转独立命令链','Create entity chain')}</label>
+              <label title={t('激活后清空辅助链所在矩形区域，导入前请核对清理范围','Clears the helper area on activation. Check the bounds before import.')}>
+                <input type="checkbox" name="selfDestruct" checked={s.entityCommands && s.selfDestruct} disabled={!s.entityCommands}
+                  onChange={e=>change({selfDestruct:e.target.checked})}/>{t('执行后自动清理','Clean up after execution')}
+              </label>
+            </div>}
+          </div>;
+        })}
+      </details>
+      <details open>
+        <summary>{t('构建检查','Checks')}</summary>
+        <label><input type="checkbox" name="requireTests" checked={s.requireTests}
+          onChange={e=>change({requireTests:e.target.checked})}/>{t('构建前运行测试','Require passing tests')}</label>
+      </details>
+    </fieldset>}
+    {g.settingsDirty && <div className="buildsave">
+      <button disabled={busy || !!error} onClick={()=>void g.saveSettings()}>{t('保存配置','Save settings')}</button>
+      <button disabled={busy} onClick={g.discard}>{t('放弃修改','Discard')}</button>
+    </div>}
+    {invalid ? <button className="primary" disabled={busy} onClick={()=>g.editConfig()}>{t('修复配置','Repair configuration')}</button>
+      : <button className="primary" disabled={busy || !!error} onClick={()=>void g.runBuild(files)}>
+        <Icon name="deliver" size={15}/>{g.building?t('正在构建…','Building…'):t('构建项目','Build project')}
+        <kbd>{navigator.platform.startsWith('Mac')?'⌘⇧B':'Ctrl+Shift+B'}</kbd>
+      </button>}
+    {g.folder.receipt && <footer>
+      <button disabled={busy} onClick={()=>void g.command('reveal',g.out)}>{t('打开输出目录','Open output')}</button>
+      <button disabled={busy || g.settingsDirty} onClick={()=>void g.command('clean',g.out)}>{t('清理产物','Clean outputs')}</button>
+    </footer>}
   </div>;
 }
 

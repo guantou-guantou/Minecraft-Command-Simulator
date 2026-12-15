@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { checkConfig, settingsOf, withSettings, type Settings } from './buildSettings.ts';
 import { stripComment } from '../language/lines.ts';
 import { INCLUDE, relativePath, configOf, definitionAt, hasInclude, resolvePath, resolveProject, type Config, type Project } from '../project/project.ts';
 import { moved, under, type Move, renameEdits } from '../project/rename.ts';
@@ -25,6 +26,10 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   const [lang] = useLang();
   const zh = lang === 'zh';
   const [folder, setFolder] = useState<Folder>();
+  const [draft, setDraft] = useState<{ base: Folder; value: Settings }>();
+  const [saving, setSaving] = useState(false);
+  const discard = () => setDraft(undefined);
+  const canLeave = async () => !draft || await api.confirmDiscard('mcsim.json');
   const [request, setRequest] = useState<JumpTarget>();
   const [warning, setWarning] = useState('');
   const current = useRef(folder);
@@ -46,9 +51,11 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   const notify = (e: unknown) => api.choose(String(e), ['OK']);
   async function open(kind: 'new' | 'open', known?: string) {
     try {
+      if (building || saving || !await canLeave()) return;
       const data = await api.openProject(kind, known);
       if (!data) return;
       const next = sync(await api.projectFiles(data.root,data.entry));
+      discard();
       setBuild(undefined);
       setBuiltVersion('');
       setOverlay(undefined);
@@ -95,11 +102,11 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       if (current.current !== folder && !change) return;
       if (!change && data.revision===folder.revision && data.outdated===folder.outdated && JSON.stringify(data.receipt)===JSON.stringify(folder.receipt)) {
         setWarning(folder.error ?? '');
-        return true;
+        return folder;
       }
-      sync(data, change);
+      const next = sync(data, change);
       if (change?.kind === 'create') set((prev) => openFile(prev, data.files.find((f) => f.name === change.name)!));
-      return true;
+      return next;
     } catch (e) {
       if (change) await notify(e);
       else setWarning(String(e));
@@ -137,17 +144,51 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       if (child && names.some(n=>under(child,n))) refs.push('mcsim.json → '+child);
     return refs;
   };
-  const editConfig = (next?: Config) => {
+  const changed = !!draft && draft.base.raw !== folder?.raw;
+  const configText = draft && JSON.stringify(withSettings(draft.base.config, draft.value), null, 2) + '\n';
+  const settingsError = useMemo(() => !folder ? '' : changed
+    ? (zh ? '磁盘配置已更改。请复制草稿后放弃修改，重新载入磁盘版本。' : 'Configuration changed on disk. Copy the draft before discarding it.')
+    : checkConfig(configText ?? folder.raw ?? JSON.stringify(folder.config), folder.files, zh), [changed, configText, folder, zh]);
+  function updateSettings(value: Settings) {
+    if (!folder || saving || building) return;
+    const base = draft?.base ?? folder;
+    setDraft(JSON.stringify(value) === JSON.stringify(settingsOf(base.config)) ? undefined : { base, value });
+  }
+  async function chooseOutput() {
     if (!folder) return;
-    setOverlay({title:'mcsim.json', config:true, before:folder.raw,
-      text:next || !folder.raw ? JSON.stringify(next ?? folder.config,null,2)+'\n' : folder.raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')});
+    try {
+      const outDir = await api.chooseOutput(folder.root);
+      if (outDir && current.current?.root === folder.root) updateSettings({...draft?.value ?? settingsOf(folder.config), outDir});
+    } catch (e) { await notify(e); }
+  }
+  const editConfig = (next?: Config) => {
+    if (!folder || saving || building) return;
+    if (draft && next) return void notify(zh ? '请先保存或放弃构建配置草稿' : 'Save or discard build settings first');
+    const text = next ? JSON.stringify(next,null,2)+'\n' : configText ?? folder.raw ?? JSON.stringify(folder.config,null,2)+'\n';
+    setOverlay({title:'mcsim.json', config:true, before:draft ? draft.base.raw : folder.raw,
+      text:text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')});
   };
-  const saveConfig = async (text:string) => {
-    if (!folder || !overlay?.config) return;
-    if (folder.raw !== overlay.before) return notify('mcsim.json 已在外部修改，请先复制草稿后重新打开');
-    const ok = await refresh({kind:'edit',name:'mcsim.json',before:(folder.raw??'').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n'),after:text});
-    if (ok) setOverlay(undefined);
-  };
+  async function persist(text: string, before: string | null | undefined) {
+    if (!folder || saving) return;
+    const error = checkConfig(text, folder.files, zh);
+    if (before !== folder.raw || error) {
+      await notify(before !== folder.raw ? (zh ? '配置已在外部修改，请先保留草稿' : 'Configuration changed externally') : error);
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await refresh({kind:'edit',name:'mcsim.json',before:(folder.raw??'').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n'),after:text});
+      if (saved) {
+        discard();
+        setBuild(undefined);
+        setBuiltVersion('');
+        setOverlay(undefined);
+      }
+      return saved;
+    } finally { setSaving(false); }
+  }
+  const saveConfig = (text:string) => persist(text,overlay?.before);
+  const saveSettings = () => configText && draft ? persist(configText,draft.base.raw) : undefined;
   async function transfer(moves: Move[], copy=false) {
     if (!folder || !moves.length) return;
     try {
@@ -212,19 +253,33 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     } catch(e) { await notify(e); }
   }
   async function runBuild(files: import('./DocView.tsx').FileActions) {
-    if (!folder || !project || building) return;
-    if (!folder.raw || folder.error) return editConfig();
-    if (conflict || warning) return notify('请先处理磁盘冲突或刷新项目');
+    if (!folder || !project || building || saving || overlay) return;
+    if (!draft && (!folder.raw || folder.error)) return editConfig();
+    if (settingsError) return notify(settingsError);
+    if (conflict || warning) return notify(zh ? '请先处理磁盘冲突或刷新项目' : 'Resolve conflicts or refresh the project first');
+    const dirty = members.some(isDirty);
     setBuilding(true);
     try {
-      if (members.some(isDirty)) {
-        if (await api.choose('构建使用磁盘版本。保存全部项目脚本？',['保存并构建','取消'])!==0 || !await files.saveAll()) return;
+      if (draft || dirty) {
+        const what = [draft && (zh?'构建配置':'build settings'), dirty && (zh?'项目脚本':'scripts')].filter(Boolean).join(zh?'和':' and ');
+        if (await api.choose(zh?`保存${what}后构建？`:`Save ${what} before building?`,
+          zh?['保存并构建','取消']:['Save and build','Cancel']) !== 0) return;
       }
-      const expected={raw:folder.raw,files:Object.fromEntries(project.sources)};
-      const result=await api.buildProject(folder.root,expected);
+      const saved = draft ? await saveSettings() : folder;
+      if (!saved || !saved.raw || (dirty && !await files.saveAll())) return;
+      // A new entry can introduce dependencies that weren't in the previous snapshot.
+      const built = draft ? resolveProject(saved.config, name => {
+        const source = buffer.get(name)?.text ?? disk.get(name)?.content;
+        if (source === undefined) throw Error('Missing source ' + name);
+        return source;
+      }) : project;
+      const result = await api.buildProject(folder.root, {raw:saved.raw, files:Object.fromEntries(built.sources)});
       setBuild(result);
-      if (result.ok) setBuiltVersion(version);
-      await refresh();
+      if (result.ok) {
+        setBuiltVersion(JSON.stringify([saved.raw,built.version]));
+      }
+      const data = await api.projectFiles(saved.root, saved.entry);
+      if (current.current?.root === saved.root) sync(data);
     } catch (e) { await notify(e); }
     finally { setBuilding(false); }
   }
@@ -253,6 +308,8 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   }
   const conflict = members.find((d) => isDirty(d) && byPath.get(d.path!)!.content !== d.savedText);
   const view = folder && project && selected && file ? {
+    chooseOutput, settings: draft?.value ?? settingsOf(folder.config), updateSettings, settingsError, saving,
+    settingsDirty: !!draft, settingsChanged: changed, discard, saveSettings,
     build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
     overlay,setOverlay,editConfig,saveConfig,transfer,command,include,trash,references,roots,
     compare: () => { if (conflict) setOverlay({title:'磁盘版本 / 本地编辑',text:byPath.get(conflict.path!)!.content+'\n\n──── 本地编辑 ────\n'+conflict.text}); },
@@ -262,14 +319,14 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       if (await api.choose(zh ? '放弃本地编辑并重新加载？' : 'Discard local edits and reload?', zh ? ['重新加载','取消'] : ['Reload','Cancel']) === 0)
         reload(conflict, byPath.get(conflict.path!)!.content);
     },
-    close: () => setFolder(undefined),
+    close: async () => { if (!building && !saving && await canLeave()) { discard(); setFolder(undefined); } },
     definition: (pos: number) => {
       const loc = definitionAt(project, file, selected.text, pos);
       if (loc) visit(loc.file, loc);
       return !!loc;
     },
   } : undefined;
-  return { view, open, checkSave, saved, refresh, byPath };
+  return { view, open, checkSave, saved, refresh, byPath, hasDraft: !!draft, saveSettings, canLeave, discard };
 }
 
 /** Loose scripts with include use only the named dependencies, never a recursive scan of e.g. Desktop. */

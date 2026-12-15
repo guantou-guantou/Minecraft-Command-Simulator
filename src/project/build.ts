@@ -9,6 +9,7 @@ import { extent3 } from '../engine/extent.ts';
 import { prepareBdxCells } from '../bdx/scene.ts';
 import { buildBdx } from '../bdx/bdx.ts';
 import { parseDimension } from '../language/dimension.ts';
+import { DEFAULT_TARGETS } from './project.ts';
 import { loadProject } from './node.ts';
 import { hash, publish, type Receipt } from './output.ts';
 
@@ -36,7 +37,7 @@ export function buildProject(input: string, expected?: { raw: string; files: Rec
     const { config, project: p } = loadProject(root)!;
     if (fs.readFileSync(configPath,'utf8')!==raw) throw Error('配置已变化，请重试');
     const { program } = p;
-    const { outDir = 'build', targets = ['commands','manifest','functions'], requireTests = false, dimension = 'overworld' } = config.build ?? {};
+    const { outDir = 'build', targets = DEFAULT_TARGETS, requireTests = false, dimension = 'overworld' } = config.build ?? {};
     result.outDir = outDir;
     const dim = parseDimension(dimension)!;
     const inputs: Record<string,string> = { 'mcsim.json': hash(raw) };

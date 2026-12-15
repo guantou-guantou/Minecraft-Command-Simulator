@@ -138,6 +138,7 @@ export interface DesktopApi {
   projectCommand(root:string, action:'reveal'|'preview'|'clean'|'copyPath', name:string):Promise<string>;
   buildProject(root:string, expected:{raw:string; files:Record<string,string>}):Promise<import('../project/build.ts').BuildResult>;
   watchProject(cb:(root:string)=>void):()=>void;
+  chooseOutput(root: string): Promise<string | null>;
   openProject(kind: 'new' | 'open', known?: string): Promise<ProjectFiles | null>;
   projectFiles(root: string, entry?: string, change?: FileChange, revision?:string): Promise<ProjectFiles>;
   dependency(owner: string, relative: string): Promise<FileResult & { name: string }>;

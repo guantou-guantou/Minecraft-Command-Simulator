@@ -9,6 +9,7 @@ const listen = (channel) => (cb) => {
 contextBridge.exposeInMainWorld('desktop', {
   version: () => ipcRenderer.invoke('app:version'),
   openDoc: (name) => ipcRenderer.invoke('app:open-doc', name),
+  chooseOutput: (root) => ipcRenderer.invoke('project:choose-output', root),
   openProject: (kind, known) => ipcRenderer.invoke('project:open', kind, known),
   projectFiles: (root, entry, action, revision) => ipcRenderer.invoke('project:files', root, entry, action, revision),
   projectCommand: (root, action, name) => ipcRenderer.invoke('project:command', root, action, name),

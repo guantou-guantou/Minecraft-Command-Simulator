@@ -8,7 +8,8 @@ import type { BdxEntityOptions } from '../bdx/scene.ts';
 import { parseDimension } from '../language/dimension.ts';
 
 export const TARGETS = ['commands','manifest','functions','bdx','mcstructure'] as const;
-type Target = typeof TARGETS[number];
+export type Target = typeof TARGETS[number];
+export const DEFAULT_TARGETS: Target[] = ['commands', 'manifest', 'functions'];
 export interface Config {
   build?: { outDir?: string; targets?: Target[]; requireTests?: boolean; dimension?: string; bdx?: BdxEntityOptions };
   version: 1;

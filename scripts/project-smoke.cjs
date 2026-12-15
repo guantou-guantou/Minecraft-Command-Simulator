@@ -16,8 +16,10 @@ try {
   console.error('Could not prepare isolated fixture', e);
   process.exit(1);
 }
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] });
+dialog.showOpenDialog = async (_, options) => ({ canceled: false, filePaths: [options.defaultPath === root ? path.join(root,'dist') : root] });
+let saveBuild = false;
 dialog.showMessageBoxSync = (_, options) => {
+  if (saveBuild && /保存并构建|Save and build/.test(options.buttons[0])) return 0;
   if (options.message.includes('mcsim.json') && options.defaultId === 1) return 1;
   if (options.message.includes('→')) return 0;
   console.log('DIALOG', options.message);
@@ -64,23 +66,76 @@ app.whenReady().then(async () => {
   };
   await checkConsole();
   await menu('save');
-  // The new project's default targets remain unchanged. Opt into BDX for this fixture.
   const configPath = path.join(root,'mcsim.json');
-  const config = JSON.parse(fs.readFileSync(configPath,'utf8'));
-  config.build = {targets:['bdx']};
-  fs.writeFileSync(configPath, JSON.stringify(config));
-  fs.appendFileSync(path.join(root,'main.mcsim'),'\nc = ent(type=cow, pos=(1.5, 0.0, 1.5))\n');
+  const config = () => JSON.parse(fs.readFileSync(configPath,'utf8'));
+  assert.deepEqual(config().build.targets,['bdx','commands','functions']);
+  fs.writeFileSync(path.join(root,'cow.mcsim'),'c = ent(type=cow, pos=(1.5, 0.0, 1.5))\n');
   await click('.projecttools button:last-child');
-  await click('.projecttree footer button');
-  for(let i=0;i<60 && !fs.existsSync(path.join(root,'build/scene.bdx'));i++) await wait(100);
+  await click('[data-cat=deliver]');
+  const field = name => '.buildpane [name="'+name+'"]';
+  const setField = async (name, value) => {
+    await js(`(() => {
+      const el = document.querySelector(${JSON.stringify(field(name))});
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(value)});
+      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));
+    })()`);
+    await wait(100);
+  };
+  await click(field('entityCommands'));
+  assert.ok(await js('document.querySelector("[name=selfDestruct]").disabled'));
+  fs.mkdirSync(path.join(root,'dist'));
+  await click('.outputdir button');
+  assert.equal(await js('document.querySelector("[name=outDir]").value'),'dist');
+  await setField('outDir','../escape');
+  assert.ok(await js('document.querySelector(".buildpane .primary").disabled'));
+  await click('.buildsave button:last-child');
+  await click(field('manifest'));
+  await click('[data-cat=project]');
+  await click('[data-cat=deliver]');
+  assert.ok(await js('document.querySelector("[name=manifest]").checked'));
+  fs.writeFileSync(configPath,JSON.stringify({...config(), custom:'keep'}));
+  await wait(800);
+  assert.ok(await js('document.querySelector(".buildsave button").disabled'));
+  await click('.buildsave button:last-child');
+  await click(field('commands'));
+  await click(field('functions'));
+  await click('.buildsave button');
+  assert.deepEqual(config().build.targets,['bdx']);
+  assert.equal(config().custom,'keep');
+  await click('.buildpane header button');
+  await js(`(() => {
+    const v = document.querySelector('.configedit .cm-editor').cmView;
+    const cfg = JSON.parse(v.state.doc.toString());
+    cfg.build.bdx.selfDestruct = false;
+    v.dispatch({changes:{from:0,to:v.state.doc.length,insert:JSON.stringify(cfg,null,2)}});
+  })()`);
+  await click('.projectdialog footer .primary');
+  assert.equal(await js('document.querySelector("[name=selfDestruct]").checked'),false);
+  await setField('dimension','dm20');
+  await click(field('requireTests'));
+  await click('.buildsave button');
+  assert.equal(config().build.dimension,'dm20');
+  assert.equal(config().build.requireTests,true);
+  await setField('dimension','overworld');
+  await click(field('requireTests'));
+  await setField('entry','cow.mcsim');
+  await setField('outDir','dist/demo');
+  const buildItem = require('electron').Menu.getApplicationMenu().items.flatMap(i=>i.submenu?.items??[])
+    .find(i=>i.accelerator==='CmdOrCtrl+Shift+B');
+  assert.ok(buildItem);
+  buildItem.click();
+  await wait(250);
+  assert.equal(config().entry,'main.mcsim');
+  assert.ok(!fs.existsSync(path.join(root,'dist/demo')));
+  saveBuild=true;
+  buildItem.click();
+  for(let i=0;i<60 && !fs.existsSync(path.join(root,'dist/demo/scene.bdx'));i++) await wait(100);
+  saveBuild=false;
   await wait(300);
   assert.match(await js('document.querySelector(".buildlog").innerText'), /石按钮|stone button/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'build/.mcsim-build.json'),'utf8')).scenes[0].helper.entities,1);
-  if (process.env.SHOT_DIR) {
-    await js('document.querySelector(".buildlog").scrollTop = 500');
-    await wait(150);
-    fs.writeFileSync(path.join(process.env.SHOT_DIR,'helper.png'),(await win.webContents.capturePage()).toPNG());
-  }
+  const receipt=JSON.parse(fs.readFileSync(path.join(root,'dist/demo/.mcsim-build.json'),'utf8'));
+  assert.equal(receipt.entry,'cow.mcsim');
+  assert.equal(receipt.scenes[0].helper.commandBlocks,1);
   await menu('closeTab');
   await menu('new');
   assert.equal(await js('document.querySelector(".activitybar button").dataset.cat'),'script');
@@ -126,6 +181,7 @@ app.whenReady().then(async () => {
   assert.ok(await js('!!document.querySelector(".configedit .cm-editor")'));
   await click('.projectdialog header button');
   await click('[data-cat=deliver]');
+  if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'settings.png'),(await win.webContents.capturePage()).toPNG());
   await click('.buildpane .primary');
   for(let i=0;i<60 && !fs.existsSync(path.join(root,'build/scene.bdx'));i++) await wait(100);
   await wait(300);

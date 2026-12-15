@@ -2,6 +2,7 @@ const DICT = {
   en: {
     newProject: 'New project…', openProject: 'Open project…', selectEntry: 'Select entry without saving', createConfig: 'Create mcsim.json', noConfig: 'No mcsim.json. Choose an entry or create a configuration using main.mcsim (created only if missing).',
     file: '&File', newTab: '&New Tab', open: '&Open...', recent: 'Open &Recent', save: '&Save', saveAs: 'Save &As...', closeTab: '&Close Tab', exit: 'E&xit',
+    buildProject: 'Build project', outputInside: 'Choose a subdirectory of this project.',
     edit: '&Edit', run: '&Run', runOnce: 'Run chain once', tick1: 'Tick +1', tick20: 'Tick +20', reset: 'Reset simulation',
     tabs: '&Tabs', nextTab: '&Next Tab', prevTab: '&Previous Tab', view: '&View', resetLayout: 'Restore Default &Layout', language: '&Language', help: '&Help', about: 'About',
     aboutDetail: 'Version {v}\nAn offline simulator for Minecraft Bedrock commands.',
@@ -13,6 +14,7 @@ const DICT = {
   zh: {
     newProject: '新建项目…', openProject: '打开项目…', selectEntry: '选择入口（不写入）', createConfig: '创建配置', noConfig: '此目录没有 mcsim.json。可临时选择入口，或创建配置并使用 main.mcsim（不存在时新建）。',
     file: '文件(&F)', newTab: '新建标签页(&N)', open: '打开(&O)...', recent: '最近打开(&R)', save: '保存(&S)', saveAs: '另存为(&A)...', closeTab: '关闭标签页(&C)', exit: '退出(&X)',
+    buildProject: '构建项目', outputInside: '请选择项目内的子目录。',
     edit: '编辑(&E)', run: '运行(&R)', runOnce: '运行当前链一次', tick1: '前进 1 刻', tick20: '前进 20 刻', reset: '重置模拟',
     tabs: '标签页(&T)', nextTab: '下一个标签页(&N)', prevTab: '上一个标签页(&P)', view: '视图(&V)', resetLayout: '恢复默认布局(&L)', language: '语言 Language(&G)', help: '帮助(&H)', about: '关于',
     aboutDetail: '版本 {v}\nMinecraft 基岩版指令离线模拟器。',
