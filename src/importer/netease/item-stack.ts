@@ -116,6 +116,17 @@ export class StackRequest {
     return out.end();
   }
 
+  /** 单条 `ItemStackRequest` 本体：`request_id | actions | custom_names | cause`（不含 147 包头、不含数组计数）。 */
+  buildObject(): Uint8Array {
+    const w = new Writer();
+    w.zigzag(this.requestId);
+    w.varint(this.actions);
+    w.bytes(this.w.end());
+    w.varint(0);
+    w.u32le(this.cause >>> 0);
+    return w.end();
+  }
+
   build(): Uint8Array {
     const body = this.w.end();
     const out = new Writer();

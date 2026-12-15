@@ -94,6 +94,11 @@ export interface AuthInputState {
    */
   transaction?: Uint8Array;
   /**
+   * `input_data.item_stack_request`（第 36 位）为真时，紧随 transaction 之后的一整个
+   * `ItemStackRequest`（单条，不是带 `requests` 数组的 147 号包）。
+   */
+  itemStackRequest?: Uint8Array;
+  /**
    * `input_data` 的编码：
    *  - `list`（默认，网易实测）：个数 + 每个 flag 的 zigzag id；
    *  - `varint`：1.21.93 协议定义里的 `InputFlag = bitflags(varint128, big)`，即 LEB128 位图。
@@ -192,6 +197,7 @@ export function buildPlayerAuthInput(state: AuthInputState, idOverride?: number)
   // 四个可选分支由 input_data 的**位**控制，位为 0 时一个字节都不写
   // （不是「每个字段先写一个 present 标志」那种形式）。
   if (state.transaction) w.bytes(state.transaction);
+  if (state.itemStackRequest) w.bytes(state.itemStackRequest);
   vec2(w, state.analogueMove ?? [0, 0]);
   vec3(w, state.cameraOrientation ?? [0, 0, 1]);
   vec2(w, state.rawMoveVector ?? [0, 0]);

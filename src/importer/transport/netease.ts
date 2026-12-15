@@ -457,6 +457,26 @@ export class NeteaseTransport implements Transport {
     const req = process.env.NC_STACK_NOACTION === '1'
       ? new StackRequest(1)   // 只有头部：request_id + actions=0 + custom_names + cause
       : new StackRequest(1).destroy(1, { container: SlotType.inventory, slot: 0, stackId: 0 });
+    if (process.env.NC_STACK_VIA_AUTH === '1') {
+      const padN = Number(process.env.NC_STACK_PAD2 ?? 0);
+      const obj = req.buildObject();
+      const withCount = new Uint8Array(1 + obj.length + padN);
+      withCount[0] = 1; withCount.set(obj, 1);
+      this.authTick += 1n;
+      this.link.send(buildPlayerAuthInput({
+        pitch: this.selfPitch,
+        yaw: this.selfYaw,
+        position: this.selfPos,
+        tick: this.authTick,
+        inputData: (1n << 42n) | (1n << 36n),
+        bitsetStyle: 'varint',
+        itemStackRequest: withCount,
+        ...(padN > 0 ? { _padAfter: padN } : {}),
+      } as never));
+      await this.link.flush();
+      await new Promise((r) => setTimeout(r, 800));
+      return { ok: true, detail: 'sent ItemStackRequest via PlayerAuthInput (pad ' + padN + ')' };
+    }
     this.link.send(req.build());
     await this.link.flush();
     await new Promise((r) => setTimeout(r, 800));
