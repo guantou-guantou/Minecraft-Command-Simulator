@@ -13,7 +13,7 @@ import { Writer } from '../src/importer/net/bytes.ts';
 import { SessionCipher, b64url, generateIdentityKey, newSalt, signJwt, type KeyPair } from '../src/importer/net/crypto.ts';
 import { PacketId } from '../src/importer/net/login.ts';
 import type { RawChannel } from '../src/importer/net/link.ts';
-import { NeteaseTransport, NeteaseLink, readEntityUniqueId, uidFromChain } from '../src/importer/transport/netease.ts';
+import { NeteaseTransport, NeteaseLink, readEntityUniqueId, uidFromChain, clientInfo236 } from '../src/importer/transport/netease.ts';
 import { LocalChainAuth } from '../src/importer/auth/netease.ts';
 import { decodePyRpc, encodePyRpc } from '../src/importer/netease/frame.ts';
 import { joinSequence } from '../src/importer/netease/join.ts';
@@ -197,4 +197,14 @@ test('netease transport: sendBatch does not wait after a batch unless asked to (
   await transport.sendBatch(['say hi'], { lingerMs: 300 });
   assert.ok(Date.now() - t1 >= 280);
   await transport.close();
+});
+
+test('client info uses the current account and never falls back to a captured UID', () => {
+  for (const uid of ['12345', '1000000001', '123456789012']) {
+    const bytes = clientInfo236(uid)!;
+    assert.equal(bytes[21], uid.length);
+    assert.equal(Buffer.from(bytes.slice(22, 22 + uid.length)).toString(), uid);
+    assert.equal(bytes.length, 87 + uid.length);
+  }
+  for (const invalid of ['', 'bad', '1'.repeat(21)]) assert.equal(clientInfo236(invalid), undefined);
 });
