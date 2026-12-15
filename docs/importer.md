@@ -88,7 +88,7 @@ on Windows the protection is `safeStorage`/DPAPI) and **encrypted with `safeStor
 | file | content | notes |
 |---|---|---|
 | `importer-settings.json` | account / phone (and password when stored), `enabled`, `consent` | the secret part is encrypted; `consent.version` is `CONSENT_VERSION` in `importer-core.cjs` |
-| `importer-session.bin` | `{ uid, token, displayName, savedAt }` | reused by later runs; treated as expired after **1 hour** |
+| `importer-session.bin` | `{ uid, token, displayName, savedAt, sdkuid?, mpayToken? }` | reused by later runs. Without the mpay session it is treated as expired after **1 hour**; with `sdkuid` + `mpayToken` it stays loadable and the GUI refreshes the game token with `refreshGameToken`, then writes the newer session back |
 | `importer-key.bin` | the EC P-384 session key (PEM) | the chain must end at this key. An old plaintext `importer-key.pem` is moved into this file and deleted on first read |
 | `importer-device.bin` | the device mpay registered for this install | see "Device" |
 | `importer-link-key.bin` | the private key of the link handshake | the user imports it; see "Link handshake key" |
@@ -100,6 +100,11 @@ Rules:
 - The renderer never receives a password, a token, a key or a device. The child's `session`, `device` and `key` events are
   kept by the main process (`importerKeep` in `main.cjs`); the renderer only gets the session event with an empty token.
 - **Signing in and importing are two actions.** SMS codes are needed once, for sign-in; the import itself always runs from the stored session.
+  The main process forwards `sdkuid` and `mpayToken` to the child. Reused sessions probe the game token with
+  `pe-user-detail`; when it is stale and the mpay session is present, the GUI calls `refreshGameToken`
+  (same device) and emits the refreshed session for the main process to store encrypted, so no SMS code
+  is needed. A reused, still-valid session from an older main process (which passed only `uid`/`token`)
+  is not written back by the GUI, so the stored mpay fields are not overwritten with a partial session.
 - The importer is **off by default**: `status().enabled` and `consented` gate the panel; `start`, `login`, `send-sms`, `save-credentials`
   and `import-link-key` call `requireConsent`. Change the text the user accepts -> bump `CONSENT_VERSION`.
 - The child gets `NC_STATE_DIR=<userData>`; without it (command line) it uses `~/.mcsim-importer`. Never write a machine-specific path.

@@ -10,11 +10,11 @@
  *   {"type":"error","kind":"risk|auth|network|plan|internal","message":string}
  */
 import './runtime.ts';
-import { acquireChain, enterLobbyGame, enterLobbyRoom, enterServer, searchServer } from './naccount/api.ts';
+import { acquireChain, enterLobbyGame, enterLobbyRoom, enterServer, realDisplayName, searchServer } from './naccount/api.ts';
 import { RiskControlError, type Device } from './naccount/mpay.ts';
 import { ensureDevice, isDevice } from './naccount/device.ts';
 import { recordRiskHit, riskRemainingMs } from './state.ts';
-import { loginWithPassword, loginWithSms } from './naccount/login.ts';
+import { loginWithPassword, loginWithSms, refreshGameToken } from './naccount/login.ts';
 import { inlineIdentity, keyFromPem } from './identity.ts';
 import { generateIdentityKey } from './net/crypto.ts';
 import { loadStructureFile } from './load.ts';
@@ -31,7 +31,7 @@ export interface GuiConfig {
    * 主进程把 token 用 safeStorage 存着，启动时探活，失效了才回落到 password / sms。
    */
   login:
-    | { kind: 'session'; uid: string; token: string; displayName?: string }
+    | { kind: 'session'; uid: string; token: string; displayName?: string; sdkuid?: string; mpayToken?: string }
     | { kind: 'password'; account: string; password: string }
     | { kind: 'sms'; mobile: string; code: string; upstream?: string };
   /**
@@ -255,23 +255,54 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
   try {
     stage('login', 'start');
     const reused = config.login.kind === 'session';
-    const dev = reused ? null : await ensureDevice(config.device);
-    if (dev?.created) emit({ type: 'device', device: dev.device });
-    const auth = reused
-      ? { uid: (config.login as { uid: string }).uid, token: (config.login as { token: string }).token, displayName: (config.login as { displayName?: string }).displayName ?? '' }
-      : config.login.kind === 'password'
-        ? await loginWithPassword((config.login as { account: string }).account, (config.login as { password: string }).password, dev!.device)
-        : await loginWithSms((config.login as { mobile: string }).mobile, (config.login as { code: string }).code, dev!.device, (config.login as { upstream?: string }).upstream);
-    // 把 token 交回主进程（加密保存）；复用的那份也回传，主进程可以刷新时间戳
-    emit({
-      type: 'session',
-      uid: auth.uid,
-      token: auth.token,
-      displayName: auth.displayName || config.displayName || '',
-      reused,
-      // mpay 会话：gameToken 过期时用它续期，避免每次都要短信
-      ...(('sdkuid' in auth && auth.sdkuid) ? { sdkuid: auth.sdkuid, mpayToken: (auth as { mpayToken?: string }).mpayToken } : {}),
-    });
+    let auth: { uid: string; token: string; displayName: string; sdkuid?: string; mpayToken?: string };
+    if (reused) {
+      const saved = config.login as { uid: string; token: string; displayName?: string; sdkuid?: string; mpayToken?: string };
+      auth = {
+        uid: saved.uid,
+        token: saved.token,
+        displayName: saved.displayName ?? '',
+        ...(saved.sdkuid ? { sdkuid: saved.sdkuid } : {}),
+        ...(saved.mpayToken ? { mpayToken: saved.mpayToken } : {}),
+      };
+      const probe = await realDisplayName(auth.uid, auth.token).catch(() => '');
+      if (probe) {
+        auth.displayName = probe;
+      } else if (auth.sdkuid && auth.mpayToken) {
+        emit({ type: 'log', level: 'info', message: '登录态已过期，用 mpay 会话续期…' });
+        const dev = await ensureDevice(config.device);
+        const fresh = await refreshGameToken(auth.sdkuid, auth.mpayToken, dev.device);
+        auth = {
+          uid: fresh.uid,
+          token: fresh.token,
+          displayName: fresh.displayName || auth.displayName || '',
+          sdkuid: fresh.sdkuid,
+          mpayToken: fresh.mpayToken,
+        };
+      } else {
+        throw new Error('登录态已过期，请重新登录一次');
+      }
+    } else {
+      const dev = await ensureDevice(config.device);
+      if (dev.created) emit({ type: 'device', device: dev.device });
+      auth = config.login.kind === 'password'
+        ? await loginWithPassword((config.login as { account: string }).account, (config.login as { password: string }).password, dev.device)
+        : await loginWithSms((config.login as { mobile: string }).mobile, (config.login as { code: string }).code, dev.device, (config.login as { upstream?: string }).upstream);
+    }
+    // 新登录、刷新成功，或主进程把 mpay 会话一起传来了，才回写 session。
+    // 旧主进程只传 uid/token 时不要回写，否则会把它自己存的 sdkuid/mpayToken 覆盖掉。
+    const savedToken = reused ? (config.login as { token: string }).token : '';
+    if (!reused || auth.token !== savedToken || Boolean(auth.sdkuid && auth.mpayToken)) {
+      emit({
+        type: 'session',
+        uid: auth.uid,
+        token: auth.token,
+        displayName: auth.displayName || config.displayName || '',
+        reused,
+        // mpay 会话：gameToken 过期时用它续期，避免每次都要短信
+        ...(('sdkuid' in auth && auth.sdkuid) ? { sdkuid: auth.sdkuid, mpayToken: (auth as { mpayToken?: string }).mpayToken } : {}),
+      });
+    }
     stage('login', 'done', `${reused ? '复用登录态' : '已登录'} uid ${auth.uid}`);
 
     if (config.loginOnly) {

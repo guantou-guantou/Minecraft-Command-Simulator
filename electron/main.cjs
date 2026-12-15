@@ -512,7 +512,7 @@ function registerIpc() {
     const kind = session ? 'session' : req?.kind === 'sms' ? 'sms' : 'password';
     const login =
       kind === 'session'
-        ? { kind: 'session', uid: session.uid, token: session.token, displayName: session.displayName || '' }
+        ? { kind: 'session', uid: session.uid, token: session.token, displayName: session.displayName || '', ...(session.sdkuid ? { sdkuid: session.sdkuid } : {}), ...(session.mpayToken ? { mpayToken: session.mpayToken } : {}) }
         : kind === 'sms'
           ? { kind: 'sms', mobile: stored.mobile || '', code: String(req?.code || ''), ...(req?.upstream ? { upstream: String(req.upstream) } : {}) }
           : { kind: 'password', account: stored.account || '', password: stored.password || '' };

@@ -244,6 +244,30 @@ test('登录态存盘：写入后能读回，过期（>1 小时）读回 null，
   }
 });
 
+test('旧的 user-token 只要带 mpay 会话就仍可读回，供子进程静默续期', () => {
+  const { mkdtempSync, rmSync, writeFileSync } = require('node:fs') as typeof import('node:fs');
+  const { tmpdir } = require('node:os') as typeof import('node:os');
+  const { join } = require('node:path') as typeof import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'importer-session-stale-'));
+  const cryptoStub = { isAvailable: () => true, encrypt: (s: string) => Buffer.from(`enc:${s}`), decrypt: (b: Buffer) => String(b).replace(/^enc:/, '') };
+  const ctx = { userData: dir, crypto: cryptoStub, appRoot: '/app' };
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const write = (extra: Record<string, unknown>) => writeFileSync(join(dir, 'importer-session.bin'), cryptoStub.encrypt(JSON.stringify({
+    uid: '1000000001', token: 'OLD', displayName: '土豆', savedAt: old, ...extra,
+  })));
+  try {
+    write({});
+    assert.equal(bridge.loadSession(ctx), null);
+    write({ sdkuid: 'sdk', mpayToken: 'mpay' });
+    const got = bridge.loadSession(ctx) as { uid?: string; sdkuid?: string; mpayToken?: string } | null;
+    assert.equal(got?.uid, '1000000001');
+    assert.equal(got?.sdkuid, 'sdk');
+    assert.equal(got?.mpayToken, 'mpay');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('loginOnly：只登录时不必提供 import，缺 import 的普通导入仍报错', () => {
   const base = { login: { kind: 'sms', mobile: '13800138000', code: '123456' }, server: { number: '12345678' }, keyPath: '/tmp/k.pem' };
   const cfg = validateConfig({ ...base, loginOnly: true });

@@ -100,9 +100,9 @@ const loadSession = ({ userData, crypto: crypt }) => {
     const raw = fs.readFileSync(sessionFile(userData));
     const s = JSON.parse(crypt.decrypt(raw));
     if (!s?.uid || !s?.token) return null;
-    // 一小时以上的 token 基本都失效了，与其拿它去撞网关不如让用户重新登录
+    // 一小时以上的 user-token 基本都失效了；但如果还有 mpay 会话，子进程可以静默续期，不能直接丢掉。
     const age = Date.now() - Date.parse(String(s.savedAt || 0));
-    if (!Number.isFinite(age) || age > 60 * 60 * 1000) return null;
+    if (!Number.isFinite(age) || (age > 60 * 60 * 1000 && !(s.sdkuid && s.mpayToken))) return null;
     return s;
   } catch {
     return null;
