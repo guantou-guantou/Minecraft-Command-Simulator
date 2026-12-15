@@ -30,7 +30,7 @@ import { compareSignText, setSignText, signSides, signTextSnapshot } from '../ne
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
 import { joinSequence } from '../netease/join.ts';
-import { buildConsoleCommands, cleanupConsoleCommands, cloneCommand, makeConsoleLayout } from '../netease/console.ts';
+import { buildConsoleCommands, cleanupConsoleCommands, cloneCommand, CONSOLE_FLOOR_BLOCK, makeConsoleLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
@@ -453,6 +453,16 @@ export class NeteaseTransport implements Transport {
       const pos = process.env.NC_READ_CHEST_AT.split(',').map(Number);
       if (pos.length !== 3 || !pos.every(Number.isFinite)) return { ok: false, detail: 'NC_READ_CHEST_AT 需要 x,y,z' };
       return this.readChestAt(pos as [number, number, number], process.env.NC_EXPECT_CHEST_NAME);
+    }
+    if (process.env.NC_READ_SIGN_AT) {
+      const pos = process.env.NC_READ_SIGN_AT.split(',').map(Number);
+      if (pos.length !== 3 || !pos.every(Number.isFinite)) return { ok: false, detail: 'NC_READ_SIGN_AT 需要 x,y,z' };
+      const r = await this.syncSign({
+        pos: pos as [number, number, number],
+        front: process.env.NC_EXPECT_SIGN_FRONT ?? '',
+        back: process.env.NC_EXPECT_SIGN_BACK ?? '',
+      }, 'verify');
+      return { ok: r.status === 'match', detail: `readSign ${r.status} ${r.detail}` };
     }
     if (process.env.NC_CONSOLE_DEMO === '1') {
       const t = (process.env.NC_CONSOLE_TARGET ?? '6,105,52').split(',').map(Number) as [number, number, number];
@@ -1126,7 +1136,14 @@ export class NeteaseTransport implements Transport {
     const initialInv = this.invSlots.slice();
     const layout = makeConsoleLayout(target, target);
     const [cx, cy, cz] = layout.container;
-    await this.sendBatch(buildConsoleCommands(layout), { lingerMs: 150 }).catch(() => undefined);
+    const floorBlock = process.env.NC_CONSOLE_FLOOR ?? CONSOLE_FLOOR_BLOCK;
+    let buildCommands: string[];
+    try {
+      buildCommands = buildConsoleCommands(layout, floorBlock);
+    } catch (error) {
+      return { ok: false, detail: 'console: ' + (error instanceof Error ? error.message : String(error)) };
+    }
+    await this.sendBatch(buildCommands, { lingerMs: 150 }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 300));
     // 强制一次方块变更以触发 UpdateBlock（同方块 setblock 会被拒、没有更新）
     this.blockRids.delete([cx, cy, cz].join(','));
@@ -1141,6 +1158,16 @@ export class NeteaseTransport implements Transport {
     // 传到工作台中央（站在平台地板上）：远端区块不会加载，铁砧/箱子也点不到。
     const landed = await this.moveTo([layout.anvil[0] + 2, cy, layout.anvil[2]]);
     if (!landed) return { ok: false, detail: 'console: 没能传送到工作台' };
+    // 平台自检：地板、铁砧正下方的支撑、铁砧本身都要在位；铁砧少一格支撑就会往下掉。
+    const platformChecks = await this.sendBatch([
+      `testforblock ${layout.anvil.join(' ')} minecraft:anvil`,
+      `testforblock ${layout.anvil[0]} ${layout.anvil[1] - 1} ${layout.anvil[2]} ${floorBlock}`,
+    ], { lingerMs: 100 }).catch(() => null);
+    const platformSummary = platformChecks?.map((r) => r.outcome).join(',') ?? 'no-receipt';
+    if (process.env.NC_DEBUG) process.stderr.write(`[console] platform floor=${floorBlock} checks=${platformSummary}\n`);
+    if (!platformChecks || platformChecks[0]?.outcome !== 'ok' || platformChecks[1]?.outcome !== 'ok') {
+      return { ok: false, detail: `console: 平台自检失败 floor=${floorBlock} checks=${platformSummary}` };
+    }
     await this.sendBatch([`replaceitem block ${cx} ${cy} ${cz} slot.container 0 ${itemId} 1 0`], { lingerMs: 120 }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 250));
     // 固定用热键栏最后一个槽（清空后放物品）——点击事务需要手持物品与选中槽一致
@@ -1620,6 +1647,22 @@ export class NeteaseTransport implements Transport {
         this.containerOpen = null;
         if (process.env.NC_DEBUG) process.stderr.write(`[container] close win=${win} type=${type} server=${server}\n`);
       }
+      if (id === 51) {
+        // OpenSignEditor：玩家放置告示牌（手里拿着牌子点方块）后由服务端下发。
+        let pos: [number, number, number] | null = null;
+        let isFront: boolean | null = null;
+        try {
+          const r = new Reader(packet);
+          r.varint();                         // packet id
+          const x = r.zigzag();
+          const y = r.varint();               // UBlockPos
+          const z = r.zigzag();
+          pos = [x, y, z];
+          if (r.remaining > 0) isFront = r.bool();
+        } catch { /* 记录到 id 也算收到，坐标解析失败由调用方处理 */ }
+        this.signEditorOpen = { pos, isFront, at: Date.now() };
+        process.stderr.write(`[sign] OpenSignEditor pos=${pos ? pos.join(',') : '?'} front=${isFront} len=${packet.length}\n`);
+      }
       if (id === 0x31) {
         // InventoryContent：window 0 的 ItemStacks = 每个槽位先看 1 字节——
         // 0x01 表示空槽（只有 1 字节），否则直接是 Item（network_id varint / count lu16 /
@@ -1953,6 +1996,9 @@ export class NeteaseTransport implements Transport {
     return this.blockRids.get(key) ?? null;
   }
 
+  /** 最近一次 OpenSignEditor(51)，用于判断“放置告示牌 → 编辑会话”是否真的成立。 */
+  private signEditorOpen: { pos: [number, number, number] | null; isFront: boolean | null; at: number } | null = null;
+
   private signWait?: { key: string; resolve: (raw?: Uint8Array) => void };
 
   /** 每个坐标最近一次收到的 56 里的网络 NBT 原文，供 NC_SIGN_SPLICE 原样回发。 */
@@ -2018,6 +2064,99 @@ export class NeteaseTransport implements Transport {
     } catch (error) {
       return result(this.joined ? 'error' : 'disconnected', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /**
+   * 实验：手里拿着真正的 oak_sign 点支撑方块，把告示牌**放置**出来，再发 BlockActorData(56)。
+   *
+   * 实测放置成功但服务端不推 OpenSignEditor(51)；不等 51 直接发 56，服务端接受，
+   * 随后回读一致，并在重连后仍能读到。关键是要用物品栈快照里的真实 oak_sign
+   * （network id / extra 不能编）。只用于专项实验，不接 runner。
+   */
+  async trySignPlaceWrite(pos: [number, number, number], front: string, back: string): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    const who = this.identity?.displayName;
+    if (!who) return { ok: false, detail: 'no display name' };
+    const [x, y, z] = pos;
+    const support: [number, number, number] = [x, y - 1, z];
+    const standX = x + 1;
+    const standZ = z;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const step = async (cmd: string, ms = 220) => {
+      await this.sendBatch([cmd], { lingerMs: 0 }).catch(() => undefined);
+      await wait(ms);
+    };
+    for (let t = 0; t < 3000 && !this.invSlots.length; t += 100) await wait(100);
+    const initialInv = this.invSlots.slice();
+    const forcedSlot = Number(process.env.NC_SIGN_ITEM_SLOT);
+    const signSlot = Number.isInteger(forcedSlot) && forcedSlot >= 0 && forcedSlot < 9
+      ? forcedSlot
+      : Array.from({ length: 9 }, (_, s) => s).find((s) => !initialInv.some((v) => v.slot === s));
+    if (signSlot === undefined) return { ok: false, detail: 'sign place: 没有空的热键栏槽' };
+
+    // 先把区块带起来，再垫一个可站立的 2 格平台（支撑牌的那格 + 站的那格）。
+    // 先清成空气再放石头：重复 setblock 同一方块会被服务端判为无变化，不推 UpdateBlock，
+    // 那样就拿不到支撑方块的 runtime id。
+    await this.moveTo([standX, y + 1, standZ]);
+    await step(`setblock ${x} ${y} ${z} air`, 120);
+    await step(`setblock ${standX} ${y} ${standZ} air`, 120);
+    await step(`setblock ${support.join(' ')} air`, 120);
+    await step(`setblock ${standX} ${y - 1} ${standZ} air`, 120);
+    await step(`setblock ${support.join(' ')} ${CONSOLE_FLOOR_BLOCK}`, 180);
+    await step(`setblock ${standX} ${y - 1} ${standZ} ${CONSOLE_FLOOR_BLOCK}`, 180);
+    const arrived = await this.moveTo([standX, y, standZ]);
+    if (!arrived) return { ok: false, detail: 'sign place: 没传送到牌子旁边' };
+    const rid = await this.waitBlockRid(support, 2500) ?? 0;
+    if (!rid) return { ok: false, detail: 'sign place: 拿不到支撑方块的 runtime id' };
+
+    // 热键栏里已经有 oak_sign 时直接用进服时的快照；否则 replaceitem 后再等新的物品快照。
+    const oakSignId = Number(process.env.NC_SIGN_ITEM_ID ?? 391);
+    let held = initialInv.find((v) => v.slot === signSlot && v.netId === oakSignId);
+    if (!held) {
+      await step(`replaceitem entity @s slot.hotbar ${signSlot} minecraft:oak_sign 1 0`, 250);
+      held = this.invSlots.find((v) => v.slot === signSlot && v.netId === oakSignId);
+      for (let t = 0; t < 2000 && !held; t += 100) {
+        await wait(100);
+        held = this.invSlots.find((v) => v.slot === signSlot && v.netId === oakSignId);
+      }
+    }
+    if (!held) return { ok: false, detail: 'sign place: 拿不到 oak_sign 的物品快照' };
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] place held net=${held.netId} extra=${held.extra.length} slot=${signSlot} rid=${rid}\n`);
+
+    const eye = this.selfPos;
+    const point: [number, number, number] = [x + 0.5, y, z + 0.5];
+    const dx = point[0] - eye[0]; const dy = point[1] - eye[1]; const dz = point[2] - eye[2];
+    this.selfYaw = Math.atan2(-dx, dz) * 180 / Math.PI;
+    this.selfPitch = Math.atan2(-dy, Math.hypot(dx, dz)) * 180 / Math.PI;
+    await wait(200);
+    const ridBig = BigInt(this.runtimeEntityId ?? '0');
+    {
+      const mw = new Writer();
+      mw.varint(0x1f); mw.varint64(ridBig);
+      mw.zigzag(held.netId); mw.u16le(held.count); mw.varint(0); mw.u8(0); mw.zigzag(held.blockRt);
+      mw.varint(held.extra.length); mw.bytes(held.extra);
+      mw.u8(signSlot); mw.u8(signSlot); mw.u8(0);
+      this.link.send(mw.end()); await this.link.flush();
+      await wait(150);
+    }
+    this.signEditorOpen = null;
+    this.link.send(buildClickBlock(support, rid, eye, 1, held.netId, [0.5, 1, 0.5], signSlot, held.count, held.blockRt, held.extra));
+    await this.link.flush();
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] place sent InventoryTransaction click on support ${support.join(',')} face=1\n`);
+    for (let t = 0; t < 1800 && !this.signEditorOpen; t += 50) await wait(50);
+    // 实测放置已经成功（服务端回 BlockActorData 56），但没有收到 51；即使如此，紧接着发 56
+    // 仍被接受并把文字写进去了（随后回读一致）。所以默认不再等 51，直接发 56。
+    const editor = this.signEditorOpen as unknown as { pos: [number, number, number] | null } | null;
+    if (!editor && process.env.NC_SIGN_REQUIRE_EDITOR === '1') {
+      return { ok: false, detail: `sign place: 点击后没有 OpenSignEditor (support=${support.join(',')})` };
+    }
+    const editorPos = editor?.pos ? editor.pos.join(',') : 'no-51';
+    if (process.env.NC_DEBUG) process.stderr.write(`[sign] editor open at ${editorPos}; sending 56\n`);
+    const owner = this.identity?.xuid ?? '';
+    this.link.send(buildBlockEntityData(pos, buildSignNbtClientOrder(pos, front, back, this.signLock(), owner)));
+    await this.link.flush();
+    await wait(900);
+    return { ok: true, detail: `sign placed; OpenSignEditor at ${editorPos}; sent 56 slot=${signSlot} net=${held.netId}` };
   }
 
   /**
@@ -2117,6 +2256,7 @@ export class NeteaseTransport implements Transport {
       await new Promise((r) => setTimeout(r, pre));
     }
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (process.env.NC_SIGN_PLACE === '1') return this.trySignPlaceWrite(pos, front, back);
     if (process.env.NC_SIGN_OFFICIAL !== '0') return this.writeSignOfficial(pos, front, back);
     // 方块"没有变化"时这个服不推 UpdateBlock（`setblock` 是幂等的），而 `ClickBlock` 的
     // BlockRuntimeID 实测不被校验，所以等不到就用 0 继续——在第二遍导入里放弃才是错的。

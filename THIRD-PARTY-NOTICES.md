@@ -25,6 +25,7 @@ order, constants, defaults) is theirs; the TypeScript is ours.
 | `src/importer/plan.ts` (tile size, command rate, fill limits) | `ncbuilder` → `cmd/a/load1.go`, `cmdspeed.go` (measured values) | MIT |
 | `src/importer/auth/verify-server.ts` (token shape) | `ncbuilder` → `internal/auth/server.go` | MIT |
 | `src/importer/netease/challenge.ts` (the 16 AES keys of the post-join challenge, already XORed with `0x7c`) | `ncbuilder` → `internal/netease/challenge.go` | MIT |
+| `src/importer/transport/netease.ts` (face selection and container/sign interaction sequence) | `acacia-bot` — <https://github.com/acacia-rs/acacia> | MIT |
 
 ## License texts that must travel with the ported code
 
@@ -38,6 +39,36 @@ files marked "ncbuilder" in the table above.
 MIT License
 
 Copyright (c) 2026 ncbuilder contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### acacia-bot
+
+Acacia — <https://github.com/acacia-rs/acacia>, MIT. The packaged `acacia-bot` 0.1.0 declares MIT in
+its `Cargo.toml` and README. Its container/sign interaction facts and face-selection logic informed
+the corresponding TypeScript code; the implementation here is this project's own.
+
+```
+MIT License
+
+Copyright (c) Acacia contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -16,6 +16,9 @@
 
 export type Vec3 = [number, number, number];
 
+/** 平台默认材质：非重力方块，且铁砧会稳稳落在它上面。 */
+export const CONSOLE_FLOOR_BLOCK = 'minecraft:stone';
+
 export interface ConsoleLayout {
   /** 平台地板所在 y（方块落在 y-1，操作面在 y） */
   floorY: number;
@@ -53,12 +56,16 @@ export function makeConsoleLayout(targetMin: Vec3, targetMax: Vec3, height = 16)
 }
 
 /** 搭建平台的命令（地板 + 清空上方 + 铁砧 + 空容器位）。 */
-export function buildConsoleCommands(l: ConsoleLayout): string[] {
+export function buildConsoleCommands(l: ConsoleLayout, floorBlock = CONSOLE_FLOOR_BLOCK): string[] {
+  if (!/^[a-z0-9_:.-]+$/.test(floorBlock)) throw new Error('控制台地板材质必须是单个方块 id');
   const cmds: string[] = [];
   // 平台地板
-  cmds.push(`fill ${l.minX} ${l.floorY} ${l.minZ} ${l.maxX} ${l.floorY} ${l.maxZ} stone`);
+  cmds.push(`fill ${l.minX} ${l.floorY} ${l.minZ} ${l.maxX} ${l.floorY} ${l.maxZ} ${floorBlock}`);
   // 清空操作面及其上方（避免旧方块干扰）
   cmds.push(`fill ${l.minX} ${l.floorY + 1} ${l.minZ} ${l.maxX} ${l.floorY + 2} ${l.maxZ} air`);
+  // 铁砧和箱子正下方各再补一块支撑，避免 fill 的某一段没生效时铁砧因重力下落。
+  cmds.push(`setblock ${l.anvil[0]} ${l.anvil[1] - 1} ${l.anvil[2]} ${floorBlock}`);
+  cmds.push(`setblock ${l.container[0]} ${l.container[1] - 1} ${l.container[2]} ${floorBlock}`);
   // 铁砧位
   cmds.push(`setblock ${l.anvil.join(' ')} anvil`);
   // 容器位

@@ -39,9 +39,20 @@ test('console：铁砧与容器分开，平台建在目标上方', () => {
 test('console：搭建、克隆和清理命令的形状', () => {
   const layout = makeConsoleLayout([0, 100, 0], [0, 100, 0], 16);
   const cmds = buildConsoleCommands(layout);
-  assert.ok(cmds.some((cmd) => cmd.startsWith('fill ')));
+  assert.ok(cmds.includes(`fill ${layout.minX} ${layout.floorY} ${layout.minZ} ${layout.maxX} ${layout.floorY} ${layout.maxZ} minecraft:stone`));
+  // 铁砧和箱子正下方各有一块独立支撑，不依赖 fill 覆盖整个平台。
+  assert.ok(cmds.includes(`setblock ${layout.anvil[0]} ${layout.anvil[1] - 1} ${layout.anvil[2]} minecraft:stone`));
+  assert.ok(cmds.includes(`setblock ${layout.container[0]} ${layout.container[1] - 1} ${layout.container[2]} minecraft:stone`));
   assert.ok(cmds.includes(`setblock ${layout.anvil.join(' ')} anvil`));
   assert.ok(cmds.includes(`setblock ${layout.container.join(' ')} chest`));
   assert.equal(cloneCommand(layout.container, [0, 100, 0]), `clone ${layout.container.join(' ')} ${layout.container.join(' ')} 0 100 0 masked move`);
   assert.equal(cleanupConsoleCommands(layout).length, 1);
+});
+
+test('console：平台材质可切换，非法 id 不生成命令', () => {
+  const layout = makeConsoleLayout([0, 100, 0], [0, 100, 0], 16);
+  const cmds = buildConsoleCommands(layout, 'minecraft:obsidian');
+  assert.ok(cmds.every((cmd) => !cmd.endsWith(' stone')));
+  assert.ok(cmds.includes(`setblock ${layout.anvil[0]} ${layout.anvil[1] - 1} ${layout.anvil[2]} minecraft:obsidian`));
+  assert.throws(() => buildConsoleCommands(layout, 'minecraft:stone; say hi'), /单个方块 id/);
 });

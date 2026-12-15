@@ -256,7 +256,10 @@ Sign text defaults to `skip`. The desktop selector and `--sign-mode` on the CLI 
 - `verify` uses the same structure file and original paste coordinates after rejoining. The bot can move to signs. It sends no placement commands, item changes, command block updates or sign edits. No readable source signs is an error.
 
 Preview locally with `import --file FILE --at "0 80 0" --dry-run --sign-mode verify`. Live CLI sign tasks require the NetEase `auth --connect --import-file FILE --import-at "0 80 0"` path. A plain command export cannot carry sign edits.
-Writing has not been observed to work on any server so far — see the first entry under *Still open* — so treat `write` as an experiment and confirm the text in the game afterwards; `verify` is unaffected.
+The probe path in `auth --sign` with `NC_SIGN_PLACE=1` now writes signs on the live rental server
+(see "Sign placement probe" below). The `sign-mode=write` used by the importer/runner still takes
+the older click-the-existing-sign path and has not been switched over, so treat it as experimental
+and confirm the text in the game afterwards; `verify` is unaffected.
 The result counts edits sent and signs matching on both sides separately. A missing reply, mismatched text, invalid target or skipped edit prevents a complete result. The offline fake link in `tests/importer-sign-sync.test.ts` exercises the production packet codec. Check the sign again in a separate session to test persistence.
 
 ## Content planning and reporting
@@ -376,9 +379,17 @@ Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LIN
 `NC_AUTH_DEBUG`, `NC_OUT_DEBUG`, `NC_BATCH_DUMP`, `NC_INFLATE_DUMP`, `NC_INV_DUMP`.
 
 Item-stack probes: `NC_CONSOLE_DEMO=1` with `NC_CONSOLE_TARGET=x,y,z` and `NC_ANVIL_NAME=<name>`
-renames one item and clones the chest to the target; `NC_READ_CHEST_AT=x,y,z` with
-`NC_EXPECT_CHEST_NAME=<name>` opens an existing chest, reads its slots, and checks that the item
-NBT buffer contains the expected name. Both still use `--stack-probe` as their entry point.
+renames one item and clones the chest to the target (`NC_CONSOLE_FLOOR` selects the floor material,
+default `minecraft:stone`); `NC_READ_CHEST_AT=x,y,z` with `NC_EXPECT_CHEST_NAME=<name>` opens an
+existing chest, reads its slots, and checks that the item NBT buffer contains the expected name.
+Both still use `--stack-probe` as their entry point.
+
+Sign probes: `NC_SIGN_PLACE=1` with `auth --sign "x y z" --sign-text ... --sign-back ...` places the
+sign with a held oak_sign and writes it. `NC_SIGN_ITEM_SLOT` and `NC_SIGN_ITEM_ID` (network id,
+default 391) override the inventory item used for the trial; `NC_SIGN_REQUIRE_EDITOR=1` makes the
+flow fail unless `OpenSignEditor` is actually received (the server does not send it in practice).
+`NC_READ_SIGN_AT=x,y,z` with `NC_EXPECT_SIGN_FRONT` / `NC_EXPECT_SIGN_BACK` (and `--stack-probe`)
+re-reads a sign and requires both faces to match.
 
 ## Troubleshooting
 
@@ -564,11 +575,30 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
 `NeteaseTransport.anvilRename` / `consoleImportDemo`. The 148-response selection helper has
 offline tests in `tests/importer-item-stack.test.ts`.
 
+## Console floor and sign placement probe (measured 2026-12-15)
+
+- The console workbench floor is configurable with `NC_CONSOLE_FLOOR` (default
+  `minecraft:stone`). `buildConsoleCommands` fills the floor and writes an explicit support block
+  under both the anvil and the chest, so a partially applied `fill` cannot leave the anvil in mid-air.
+  `consoleImportDemo` checks the anvil and its support with `testforblock` and stops if either is
+  missing. A live run reported `checks=ok,ok` and still completed the import.
+- A sign can now be written by genuinely placing it. With `NC_SIGN_PLACE=1` on `auth --sign`, the
+  bot holds a real `minecraft:oak_sign` (taken from the inventory snapshot; network id 391 on this
+  server), clicks the top face of a temporary support block, waits for the sign to exist, and sends
+  `BlockActorData(56)`. The server did **not** send `OpenSignEditor(51)`, but the 56 sent right
+  after placement was accepted: the same-session read-back matched, and a new session after reconnect
+  read back the same front/back text. The 56 uses the client field order, `LockedForEditingBy = -1`,
+  and `TextOwner` set to the player's XUID.
+- This is still a probe: the runner's `sign-mode=write` path has not been switched to placement, and
+  the in-game client has not been checked visually. The temporary stone supports remain at the test
+  coordinates.
+
 ## Still open
 
-1. **Block-entity NBT (signs).** Reading works; **writing has never been observed to work**, and
-   the reason is no longer the packet. The official client's own save packet was read (the method is
-   kept in private notes), which settled the remaining questions about its contents:
+1. **Block-entity NBT (signs).** Reading works, and the **placement probe** above now writes signs;
+   the runner's older click-after-`setblock` sign write has not been switched over yet. The history
+   below records why that click-only path failed. The official client's own save packet was read
+   (the method is kept in private notes), which settled the remaining questions about its contents:
 
    - the client's `BlockActorData` is **349 bytes**, field order `BackText`, `FrontText`, `IsWaxed`,
      `LockedForEditingBy`, `id`, `isMovable`, `x`, `y`, `z`;
@@ -617,7 +647,8 @@ offline tests in `tests/importer-item-stack.test.ts`.
 
    So the join does not appear to be missing packets. What remains is either a field inside one of
    them or server-side accounting tied to the client instance — and telling those apart needs the
-   a way to read the client's send path before encryption. Sign writing is unsupported for now.
+   a way to read the client's send path before encryption. That click-only path is still what
+   `sign-mode=write` uses; the placement probe above is the path that now works.
 
    Three bugs found on the way are worth remembering, because each of them made the earlier tests
    meaningless: the CLI replaced the target block with a blank sign before writing (so "readback is
