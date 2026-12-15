@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { StructurePreview } from './StructurePreview.tsx';
+import { ImportTransfer } from '../../ui/importTransfer.ts';
+import type { ImportArtifact } from '../../project/preview.ts';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { desktop, type ImporterEvent, type ImporterPlanSummary, type ImporterStatus } from '../../ui/desktop.ts';
-import { useT } from '../../ui/I18n.tsx';
+import { useLang, useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 import type { Dimension } from '../../language/dimension.ts';
 import { SceneExportError } from '../../engine/scene-export.ts';
@@ -34,7 +37,12 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [serverId, setServerId] = useState('');
   const [serverPassword, setServerPassword] = useState('');
   const [signMode, setSignMode] = useState<'skip' | 'write' | 'verify'>('skip');
-  const [file, setFile] = useState('');
+  const [file, updateFile] = useState('');
+  const [artifact,setArtifact]=useState<ImportArtifact>();
+  const transfer=useContext(ImportTransfer);
+  const zh=useLang()[0]==='zh';
+  const fileSection=useRef<HTMLDivElement>(null);
+  const setFile=(path:string)=>{setArtifact(undefined); updateFile(path);};
   const [at, setAt] = useState<[string, string, string]>(['0', '64', '0']);
   const [saved, setSaved] = useState('');
   const [sms, setSms] = useState('');
@@ -126,11 +134,56 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     termRef.current?.scrollTo({ top: termRef.current.scrollHeight });
   }, [term]);
 
+  const pending=transfer?.pending;
+  useEffect(()=>{
+    if (!pending || !transfer || !api) return;
+    transfer.finish();
+    if (running || confirm) {
+      void api.choose(zh?'请先结束当前导入或退出确认页，再发送构建产物。':'Finish the current import or close confirmation first.', ['OK']);
+      return;
+    }
+    updateFile(pending.file);
+    setArtifact(pending);
+    requestAnimationFrame(()=>fileSection.current?.scrollIntoView({block:'center'}));
+  },[pending]);
+
   if (!api) return <div className="muted">Desktop only</div>;
+
+  const pickFile = async () => {
+    const path = await api.importerPickFile();
+    if (path) setFile(path);
+  };
+
+  const structureFields=<div className="importStructure" ref={fileSection}>
+      <h4>{t('importer.file')}</h4>
+      <label>
+        <span className="row">
+          <input title={file} value={file} onChange={(e) => setFile(e.target.value)} placeholder="*.bdx / *.mcstructure" />
+          <button onClick={pickFile}>{t('importer.choose')}</button>
+        </span>
+      </label>
+      <label>
+        {t(signMode === 'verify' ? 'importer.verifyAt' : 'importer.at')}
+        <span className="row">
+          {[0, 1, 2].map((i) => (
+            <input
+              key={i} aria-label={'XYZ'[i]}
+              style={{ width: 72 }}
+              value={at[i]}
+              onChange={(e) => setAt((old) => (old.map((v, k) => (k === i ? e.target.value : v)) as [string, string, string]))}
+            />
+          ))}
+        </span>
+      </label>
+
+      <StructurePreview key={JSON.stringify([file,at,artifact?.digest])} file={file} at={at} artifact={artifact} disabled={running}/>
+    </div>;
+
 
   if (status && (!status.enabled || !status.consented)) {
     return (
       <div className="nx">
+        {structureFields}
         <div className="nxhead">{t('importer.consentTitle')}</div>
         <div className="muted">{t('importer.consentIntro')}</div>
         <ol className="muted">
@@ -189,11 +242,6 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       setSms(r.ok ? t('importer.sent') : r.message);
       if (r.ok) setCooldown(60);
     }
-  };
-
-  const pickFile = async () => {
-    const path = await api.importerPickFile();
-    if (path) setFile(path);
   };
 
   const serverReq = () => ({
@@ -385,27 +433,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         <input type="password" value={serverPassword} onChange={(e) => setServerPassword(e.target.value)} autoComplete="off" />
       </label>
 
-      <h4>{t('importer.file')}</h4>
-      <label>
-        <span className="row">
-          <input value={file} onChange={(e) => setFile(e.target.value)} placeholder="*.bdx / *.mcstructure" />
-          <button onClick={pickFile}>{t('importer.choose')}</button>
-        </span>
-      </label>
-      <label>
-        {t(signMode === 'verify' ? 'importer.verifyAt' : 'importer.at')}
-        <span className="row">
-          {[0, 1, 2].map((i) => (
-            <input
-              key={i}
-              style={{ width: 72 }}
-              value={at[i]}
-              onChange={(e) => setAt((old) => (old.map((v, k) => (k === i ? e.target.value : v)) as [string, string, string]))}
-            />
-          ))}
-        </span>
-      </label>
-
+      {structureFields}
       <label>
         {t('importer.signMode')}
         <select disabled={running} value={signMode} onChange={e => setSignMode(e.target.value as typeof signMode)}>

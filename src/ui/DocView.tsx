@@ -1,3 +1,5 @@
+import { ImportTransfer } from './importTransfer.ts';
+import type { ImportArtifact } from '../project/preview.ts';
 import { Icon } from './Icon.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLang, useT } from './I18n.tsx';
@@ -76,6 +78,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   const [testRun, setTestRun] = useState<{ results: Record<string, TestResult>; text: string }>({ results: {}, text: '' });
   const [curLine, setCurLine] = useState(0);
   const [sel, setSel] = useState<Selection>(null);
+  const [pending,setPending] = useState<ImportArtifact>();
   const [cat, setCat] = useState<Cat>(group ? 'project' : 'script');
   const editors = useRef(new Map<number, {current: EditorHandle | null}>());
   const refFor = (id: number) => {
@@ -291,6 +294,11 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     sourceVersion: code, testsBlocked: s.invalid, worldStale: s.stale, sourceLabel: s.running?.label, testRun: { ...testRun, set: (results, at) => setTestRun({ results, text: at }) }, jump: runtimeJump, testSelection: { unchecked: uncheckedTests, set: setUncheckedTests }, openAsNewDocument: files.newDocWithText, panelState: panelState.current, newSim: () => { const ns = new Simulation(program); ns.library = library.current; host.apply(ns); return ns; }, insertText: (x) => setText(`${text.replace(/\s*$/, '')}\n${x}\n`) };
 
   return (
+    <ImportTransfer.Provider value={{pending,finish:()=>setPending(undefined),send:artifact=>{
+      setPending(artifact);
+      setCat('deliver');
+      if (!layout.sideOpen) setLayout({...layout,sideOpen:true});
+    }}}>
     <div className="docview" ref={docRef} style={{ display: active ? 'flex' : 'none' }}>
       {(s.stale || (needsPath && !doc.path) || group?.warning || group?.conflict) && (
         <div className="projectnotice">
@@ -427,5 +435,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
         <span ref={cursor}/>
       </footer>
     </div>
+    </ImportTransfer.Provider>
   );
 }

@@ -106,6 +106,20 @@ function register(ipcMain, roots, target, snapshot) {
   const check = root => {
     if (!roots.has(root) || fs.realpathSync(root)!==root) throw Error('Open the project folder first');
   };
+  function previewFile(preview) {
+    const { Worker } = require('node:worker_threads');
+    return new Promise((resolve,reject) => {
+      const worker = new Worker(path.join(__dirname,'project-worker.cjs'),{workerData:{preview},execArgv:[]});
+      worker.once('message',resolve);
+      worker.once('error',reject);
+      worker.once('exit',code=>reject(Error('Preview worker exited '+code)));
+    });
+  }
+  ipcMain.handle('structure:preview', (_,file,digest) => {
+    if (typeof file!=='string' || !path.isAbsolute(file) || !/\.(bdx|mcstructure)$/i.test(file))
+      throw Error('请选择 BDX 或 MCStructure 文件的完整路径');
+    return previewFile({file,digest});
+  });
   const busy = new Set();
   const jobs = new Map();
   ipcMain.handle('project:cancel', (event, root, id) => {
@@ -157,17 +171,18 @@ function register(ipcMain, roots, target, snapshot) {
     if (op === 'clean' && out===name) { api.publish(root,out,new Map()); return ''; }
     const key = name.slice(out.length+1);
     if (!name.startsWith(out+'/') || !receipt || !Object.hasOwn(receipt.files,key)) throw Error('Not a build output');
-    if (op === 'scene') {
+    if (op === 'scene' || op === 'handoff') {
       const scene = receipt.scenes.find(s => key === 'scene.' + s.target);
       if (!scene || !/^scene\.(bdx|mcstructure)$/.test(key)) throw Error('Unknown structure');
-      const { Worker } = require('node:worker_threads');
-      const preview = {file, digest:receipt.files[key], scene};
-      return new Promise((resolve,reject) => {
-        const worker = new Worker(path.join(__dirname,'project-worker.cjs'),{workerData:{preview},execArgv:[]});
-        worker.once('message',resolve);
-        worker.once('error',reject);
-        worker.once('exit',code=>reject(Error('Preview worker exited '+code)));
-      });
+      if (op === 'handoff') {
+        const digest = receipt.files[key];
+        if (!fs.statSync(file).isFile()) throw Error('结构文件不可用');
+        const hash = require('node:crypto').createHash('sha256');
+        for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+        if (hash.digest('hex') !== digest) throw Error('构建产物已修改，请重新构建');
+        return {file,digest,scene};
+      }
+      return previewFile({file,digest:receipt.files[key],scene});
     }
     const size = fs.statSync(file).size;
     if (op === 'copyFile') { clipboard.writeText(file); return ''; }

@@ -1,7 +1,9 @@
+import type { Vec3 } from '../../language/types.ts';
+import { translated } from '../importPosition.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OutputScene } from '../../project/preview.ts';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { eyeOf, frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
+import { toScreen, eyeOf, frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { textureCanvas } from '../../plugins/chains/glTextures.ts';
 import { choosePack, packImage, usePack } from '../usePack.ts';
@@ -20,7 +22,15 @@ function readMode():PreviewMode {
   return 'pack';
 }
 
-export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
+function ImportBounds({scene,at,zh}:{scene:OutputScene['scene'];at:Vec3;zh:boolean}) {
+  return <section className="importBounds">
+    <strong>{zh?'导入原点':'Import origin'} · {at.join(', ')}</strong>
+    {scene.minOffset && scene.maxOffset && <p>{zh?'预计占用范围':'Estimated extent'}<br/>
+      {translated(at,scene.minOffset)} → {translated(at,scene.maxOffset)}</p>}
+  </section>;
+}
+
+export function OutputPreview({scene:data,zh,at}:{scene:OutputScene; zh:boolean; at?:Vec3}) {
   const t = (cn:string,en:string)=>zh?cn:en;
   const pack = usePack();
   const [preferred,choose] = useState(readMode);
@@ -40,6 +50,10 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
   if (!result?.model) return <div className="previewEmpty">
     <strong>{hasChains || result?.error ? t('预览不可用','Preview unavailable') : t('此结构没有命令方块','No command blocks in this structure')}</strong>
     <p>{result?.error || (pack.loading ? unavailable : t('请选择资源包以查看方块和实体。','Choose a resource pack to view blocks and entities.'))}</p>
+    {at&&<>
+      <p>{data.scene.size.join(' × ')} · {data.cells.length} {t('方块','blocks')} · {data.entities.length} {t('实体','entities')}</p>
+      <ImportBounds scene={data.scene} at={at} zh={zh}/>
+    </>}
     {!pack.loading && <button className="primary" onClick={()=>void choosePack()}>{t('选择资源包…','Choose resource pack…')}</button>}
     {pack.error && <p>{pack.error}</p>}
   </div>;
@@ -53,12 +67,12 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
         }}>{m==='pack'?t('资源包','Resource pack'):t('指令链','Chains')}</button>;
     })}
   </div>;
-  return <PreviewCanvas key={result.mode} data={data} zh={zh} model={result.model} mode={result.mode}
+  return <PreviewCanvas at={at} key={result.mode} data={data} zh={zh} model={result.model} mode={result.mode}
     controls={controls} canChoose={!pack.data&&!pack.loading} notice={result.error || (requested==='pack'&&!pack.data ? unavailable : '')}/>;
 }
 
-function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
-  data:OutputScene; zh:boolean; model:ReturnType<typeof outputMesh>; mode:PreviewMode;
+function PreviewCanvas({at,data,zh,model,mode,controls,canChoose,notice}:{
+  at?:Vec3; data:OutputScene; zh:boolean; model:ReturnType<typeof outputMesh>; mode:PreviewMode;
   controls:React.ReactNode; canChoose:boolean; notice:string;
 }) {
   const t = (cn:string,en:string)=>zh?cn:en;
@@ -134,6 +148,7 @@ function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
   };
   const button = model.markers.find(m=>m.pos.join(',')===helper?.button.join(','));
   const info = picked?.command;
+  const anchor=at && toScreen(cam,fov,size.width,size.height,[0,0,0]);
   return <div className="outputPreview">
     <div className="outputViewport">
       <canvas ref={canvas} aria-label={t('结构三维预览','3D structure preview')}
@@ -172,8 +187,15 @@ function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
           }
           pick(hit);
         }}/>
+      {anchor && anchor.depth>0 && anchor.x>=0 && anchor.x<size.width && anchor.y>=0 && anchor.y<size.height &&
+        <span className="originPin" style={{left:anchor.x/size.width*100+'%',top:anchor.y/size.height*100+'%'}}>
+          {t('原点','Origin')}
+        </span>}
       <div className="outputTools">
         {controls}
+        {at&&<button className="focusOrigin" title={t('坐标轴交点是导入原点','The axes meet at the import origin')} onClick={()=>{
+          setOrbit({target:[0,0,0],yaw:-2.4,pitch:.5,distance:6}); pick(undefined);
+        }}>{t('定位原点','Find origin')}</button>}
         <button onClick={()=>{setOrbit(undefined);pick(undefined);}}>{t('重置视角','Reset')}</button>
         <button onClick={()=>setOrbit({target:model.center,yaw:0,pitch:1.55,distance})}>{t('俯视','Top')}</button>
       </div>
@@ -182,23 +204,25 @@ function PreviewCanvas({data,zh,model,mode,controls,canChoose,notice}:{
     <aside>
       <strong>{scene.target.toUpperCase()} · {t('只读预览','Read only')}</strong>
       <dl>{[
-        [t('维度','Dimension'),scene.dimension],
+        ...(scene.dimension?[[t('维度','Dimension'),scene.dimension]]:[]),
         [t('尺寸','Size'),scene.size.join(' × ')],
-        [t('原点','Origin'),scene.origin.join(', ')],
+        ...(at?[]:[[t('原点','Origin'),scene.origin.join(', ')]]),
         [t('方块','Blocks'),cells.length],
         [t('命令方块','Command blocks'),model.commands],
         [t('实体','Entities'),entities.length]
       ].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {at&&<ImportBounds scene={scene} at={at} zh={zh}/>}
       {helper && <section>
         <strong>{t('实体辅助链','Entity chain')}</strong>
         <p>{helper.entities} {t('个实体','entities')} · {helper.commandBlocks} {t('个命令方块','command blocks')}</p>
-        {button&&<button onClick={()=>focus(button)}>{t('定位按钮','Find button')} ({helper.button.join(', ')})</button>}
-        {helper.clearTo&&<p>{t('激活后清理至','Clears through')} ({helper.clearTo.join(', ')})</p>}
+        {button&&<button onClick={()=>focus(button)}>{t('定位按钮','Find button')} ({at?translated(at,helper.button):helper.button.join(', ')})</button>}
+        {helper.clearTo&&<p>{t('激活后清理至','Clears through')} ({at?translated(at,helper.clearTo):helper.clearTo.join(', ')})</p>}
       </section>}
       <section>
         <strong>{t('选中内容','Selection')}</strong>
         {picked?<><p>{picked.title}</p>
           <button onClick={()=>focus(picked)}>{t('相对位置','Offset')} ({picked.pos.join(', ')})</button>
+          {at&&<p className="importPosition">{t('预计坐标','Target position')} · {translated(at,picked.pos)}</p>}
           {info&&<><p>{info.facing} · {info.delay} ticks · {info.conditional?t('有条件','Conditional'):t('无条件','Unconditional')}</p>
             <code>{info.command}</code></>}</>:<p>{t('点击方块查看坐标与指令','Click a block for its position and command')}</p>}
       </section>

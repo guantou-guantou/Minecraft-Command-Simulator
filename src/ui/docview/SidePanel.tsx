@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { ImportTransfer } from '../importTransfer.ts';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PanelSpec, PluginContext, PluginHost } from '../../plugins/host.ts';
 import type { Program } from '../../language/types.ts';
 import type { Simulation } from '../../engine/simulation.ts';
@@ -49,6 +50,10 @@ export function SidePanel({ group, text, cat, hidden, width, host, s, program, s
   const zh = useLang()[0] === 'zh';
   const [whole, setWhole] = useState(false);
   const [subs, setSubs] = useState<Record<string, string>>({});
+  const pending = useContext(ImportTransfer)?.pending;
+  useEffect(()=>{
+    if (pending) setSubs(old=>({...old,deliver:'importer:panel'}));
+  },[pending]);
   const visited = useRef(new Set<string>());
   const panel = (id: string): PanelSpec | undefined => host.panels.find((p) => p.id === id);
   const panelTab = (p: PanelSpec): Tab => ({ id: p.id, label: PANEL_KEYS[p.title] ? t(PANEL_KEYS[p.title]) : p.title, render: () => p.render(ctx), keepAlive: p.keepAlive });

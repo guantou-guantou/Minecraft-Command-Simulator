@@ -254,6 +254,17 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       return d.text===content?setText(s,d.id,next):s;
     });
   }
+  async function handoff(name:string,digest:string,stale:boolean) {
+    if (!folder || building) return;
+    try {
+      if (stale && await api.choose(zh?'这是上次成功构建的文件，可能不含最新修改。仍发送到导入器？':'This output may be stale. Send it to the importer?',
+        zh?['发送旧产物','取消']:['Send previous output','Cancel'])!==0) return;
+      const artifact=await api.projectCommand(folder.root,'handoff',name);
+      if (current.current?.root!==folder.root) return;
+      if (artifact.digest!==digest) throw Error(zh?'产物已更新，请刷新构建结果':'Output changed. Refresh the build results.');
+      return artifact;
+    } catch(e) { await notify(e); }
+  }
   async function command(op: 'reveal'|'preview'|'clean'|'copyPath'|'copyFile', name:string) {
     if (!folder) return;
     try {
@@ -327,7 +338,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     chooseOutput, settings: draft?.value ?? settingsOf(folder.config), updateSettings, settingsError, saving,
     settingsDirty: !!draft, settingsChanged: changed, discard, saveSettings,
     history, stopBuild, build, building, runBuild, out, staleBuild: !!folder.receipt && (folder.outdated || !!folder.error || !!warning || build?.ok===false || (builtVersion ? builtVersion!==version : members.some(isDirty))),
-    overlay,setOverlay,openSettings,editConfig,saveConfig,transfer,command,include,trash,references,roots,
+    overlay,setOverlay,openSettings,editConfig,saveConfig,transfer,command,handoff,include,trash,references,roots,
     compare: () => { if (conflict) setOverlay({title:'磁盘版本 / 本地编辑',text:byPath.get(conflict.path!)!.content+'\n\n──── 本地编辑 ────\n'+conflict.text}); },
     folder, file, project, selected, members, buffer, request, visit, changeFile, refresh: () => void refresh(), warning, conflict,
     reload: async () => {

@@ -261,6 +261,59 @@ app.whenReady().then(async () => {
     if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,suffix+'.png'),(await win.webContents.capturePage()).toPNG());
     await click('.projectdialog header button');
   }
+  // Local handoff and 3D inspection must work without enabling the importer.
+  assert.equal(await js('document.querySelectorAll(".buildfiles .sendArtifact").length'),2);
+  const setInput=async(selector,value)=>{
+    await js(`(() => {
+      const el=document.querySelector(${JSON.stringify(selector)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await wait(80);
+  };
+  for (const suffix of ['bdx','mcstructure']) {
+    const file=path.join(root,'build/scene.'+suffix);
+    await js(`[...document.querySelectorAll('.buildfiles > div')].find(d=>d.innerText.includes('scene.'+${JSON.stringify(suffix)})).querySelector('.sendArtifact').click()`);
+    for(let i=0;i<50 && await js('document.querySelector(".importStructure input")?.value')!==file;i++) await wait(70);
+    assert.equal(await js('document.querySelector(".importStructure input")?.value'),file);
+    assert.equal(await js('document.querySelector(".activitybar .on").dataset.cat'),'deliver');
+    if (suffix==='bdx') {
+      await setInput('.importStructure [aria-label=X]','');
+      assert.ok(await js('document.querySelector(".offlinePreview button").disabled'));
+      await setInput('.importStructure [aria-label=X]','-100');
+    }
+    assert.equal(await js('document.querySelector(".importStructure [aria-label=X]").value'),'-100');
+    if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'handoff.png'),(await win.webContents.capturePage()).toPNG());
+    await click('.offlinePreview button');
+    for(let i=0;i<40 && !await js('!!document.querySelector(".importBounds")');i++) await wait(80);
+    assert.match(await js('document.querySelector(".importBounds").innerText'),/-100, 64, 0.*→ -98, 64, 0/s);
+    const center=await js(`(() => {
+      const r=document.querySelector('.outputPreview canvas').getBoundingClientRect();
+      return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+    })()`);
+    for(const type of ['mouseDown','mouseUp']) win.webContents.sendInputEvent({type,...center,button:'left',clickCount:1});
+    await wait(250);
+    assert.match(await js('document.querySelector(".importPosition").innerText'),/-99, 64, 0/);
+    if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'offline-'+suffix+'.png'),(await win.webContents.capturePage()).toPNG());
+    await click('.focusOrigin');
+    assert.ok(await js('!!document.querySelector(".originPin")'));
+    await click('.projectdialog header button');
+  }
+  const published=path.join(root,'build/scene.bdx');
+  const savedBytes=fs.readFileSync(published);
+  try {
+    fs.appendFileSync(published,'changed');
+    const rejected=await js(`window.desktop.projectCommand(${JSON.stringify(root)},'handoff','build/scene.bdx').then(()=>false,()=>true)`);
+    assert.equal(rejected,true);
+  } finally { fs.writeFileSync(published,savedBytes); }
+  const external=path.join(profile,'external.bdx');
+  fs.copyFileSync(path.join(root,'build/scene.bdx'),external);
+  await setInput('.importStructure input',external);
+  await click('.offlinePreview button');
+  for(let i=0;i<40 && !await js('!!document.querySelector(".importBounds")');i++) await wait(80);
+  assert.match(await js('document.querySelector(".importBounds").innerText'),/-98, 64, 0/);
+  await click('.projectdialog header button');
+  await click('[data-cat=project]');
   // Keep the worker computing until the renderer clicks Stop, then leave the log.
   const bdxPath = path.join(root,'build/scene.bdx');
   const bytes = fs.readFileSync(bdxPath);
@@ -468,4 +521,4 @@ app.whenReady().then(async () => {
   if (win && !win.isDestroyed()) console.log(await js('document.body.innerText.slice(0,800)').catch(String));
   app.exit(1);
 });
-setTimeout(() => app.exit(2), 40000);
+setTimeout(() => app.exit(2), 60000);

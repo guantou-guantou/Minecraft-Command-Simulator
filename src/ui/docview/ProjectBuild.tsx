@@ -1,5 +1,6 @@
+import { ImportTransfer } from '../importTransfer.ts';
 import { OutputPreview } from './OutputPreview.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { EditorView, Decoration, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, closeBrackets, type CompletionContext } from '@codemirror/autocomplete';
@@ -201,6 +202,8 @@ function fileSize(bytes?: number) {
 export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
   const zh = useLang()[0] === 'zh';
   const t = (cn:string, en:string) => zh ? cn : en;
+  const transfer=useContext(ImportTransfer);
+  const [sending,setSending]=useState(false);
   const [selection, select] = useState('');
   const [copied, setCopied] = useState('');
   const {runs, head} = g.history;
@@ -282,6 +285,14 @@ export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
             <button disabled={historical} onClick={()=>void g.command('preview',dir+'/'+n)}>{n}{/\.(bdx|mcstructure)$/.test(n)&&!historical?'  ·  3D':''}</button>
             <small>{fileSize(r.sizes?.[n])}</small>
             {!historical && <>
+              {transfer && /\.(bdx|mcstructure)$/.test(n) && <button className="sendArtifact"
+                disabled={sending||g.building||!!transfer.pending} onClick={async()=>{
+                  setSending(true);
+                  try {
+                    const artifact=await g.handoff(dir+'/'+n,r.files[n],g.staleBuild||g.settingsDirty);
+                    if (artifact) transfer.send(artifact);
+                  } finally { setSending(false); }
+                }}>{t('发送到导入器','Send to importer')}</button>}
               <button onClick={()=>void g.command('copyFile',dir+'/'+n)}>{t('复制路径','Copy path')}</button>
               <button title={t('在文件管理器中显示','Reveal file')} onClick={()=>void g.command('reveal',dir+'/'+n)}><Icon name="folder" size={14}/></button>
             </>}
