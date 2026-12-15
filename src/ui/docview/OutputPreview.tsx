@@ -1,18 +1,64 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OutputScene } from '../../project/preview.ts';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
+import { frustumPlanes, viewProjection, dragOrbit, panOrbit, rayBox, rayThrough, type Orbit } from '../../render/camera.ts';
 import { boxFrame, type Batches } from '../../render/mesh.ts';
 import { textureCanvas } from '../../plugins/chains/glTextures.ts';
-import { outputMesh, type Marker } from '../outputMesh.ts';
+import { packImage, usePack } from '../usePack.ts';
+import { COMMAND_BLOCK_MODE } from '../../engine/world.ts';
+import { pickBlockRay } from '../../render/pick.ts';
+import { outputMesh, type PreviewMode, type Marker } from '../outputMesh.ts';
 
 const fov = Math.tan(Math.PI/8);
 
+const preference = 'mcsim.preview.mode';
+function readMode():PreviewMode {
+  try {
+    const mode=localStorage.getItem(preference);
+    if (mode==='simple'||mode==='chains') return mode;
+  } catch { /* Storage unavailable. */ }
+  return 'pack';
+}
+
 export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
+  const t = (cn:string,en:string)=>zh?cn:en;
+  const pack = usePack();
+  const [preferred,choose] = useState(readMode);
+  const hasChains = useMemo(()=>data.cells.some(c=>COMMAND_BLOCK_MODE[c.id]),[data]);
+  const requested = preferred==='chains' && !hasChains ? 'pack' : preferred;
+  const mode = requested==='pack' && !pack.data ? 'simple' : requested;
+  const result = useMemo(()=>{
+    try { return {model:outputMesh(data,mode,pack.data),mode}; }
+    catch(e) {
+      if (mode!=='pack') throw e;
+      return {model:outputMesh(data),mode:'simple' as const,error:String(e)};
+    }
+  },[data,mode,mode==='pack'?pack.data:null]);
+  const unavailable = pack.loading ? t('正在加载资源包…','Loading resource pack…') :
+    pack.error || t('未配置可用的资源包','No usable resource pack');
+  const controls = <div className="previewModes" role="group" aria-label={t('渲染模式','Rendering mode')}>
+    {(['pack','simple','chains'] as const).map(m=>{
+      const reason = m==='pack'&&!pack.data ? unavailable : m==='chains'&&!hasChains ? t('没有命令方块','No command blocks') : '';
+      return <button key={m} data-mode={m} aria-pressed={result.mode===m} disabled={!!reason} title={reason}
+        onClick={()=>{
+          choose(m);
+          try { localStorage.setItem(preference,m); } catch { /* Session only. */ }
+        }}>{m==='pack'?t('资源包','Resource pack'):m==='simple'?t('简化','Simple'):t('指令链','Chains')}</button>;
+    })}
+  </div>;
+  return <PreviewCanvas key={result.mode} data={data} zh={zh} model={result.model} mode={result.mode}
+    controls={controls} notice={result.error || (requested==='pack'&&!pack.data ? unavailable : '')}/>;
+}
+
+function PreviewCanvas({data,zh,model,mode,controls,notice}:{
+  data:OutputScene; zh:boolean; model:ReturnType<typeof outputMesh>; mode:PreviewMode;
+  controls:React.ReactNode; notice:string;
+}) {
   const t = (cn:string,en:string)=>zh?cn:en;
   const {scene,cells,entities} = data;
   const helper = scene.helper;
-  const model = useMemo(()=>outputMesh(data),[data]);
+  const [missing,setMissing] = useState(0);
+  const [,redraw] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<GlView|null>(null);
   const drag = useRef<{x:number;y:number;pan:boolean;travel:number} | null>(null);
@@ -38,6 +84,26 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
     return ()=>{resize.disconnect(); view.current?.dispose(); view.current=null;};
   },[]);
   useEffect(()=>{
+    const v=view.current;
+    if (!v || !model.chunks) return;
+    const keys=new Set([...model.chunks.batches,...model.models].map(b=>b.texture));
+    let active=true, frame=0, failed=0;
+    const refresh=()=>{
+      if (frame) return;
+      frame=requestAnimationFrame(()=>{frame=0; setMissing(failed); redraw(n=>n+1);});
+    };
+    for (const key of keys) {
+      if (key.endsWith('__missing__')) {failed++; refresh(); continue;}
+      void packImage(key).then(image=>{
+        if (!active) return;
+        if (image) v.setTexture(key,image);
+        else failed++;
+        refresh();
+      }).catch(()=>{ if (active) {failed++; refresh();} });
+    }
+    return ()=>{active=false; cancelAnimationFrame(frame);};
+  },[model]);
+  useEffect(()=>{
     const v = view.current;
     if (!v) return;
     const overlay:Batches = new Map();
@@ -46,6 +112,11 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
     for (const {texture} of batches) if (!v.hasTexture(texture)) {
       const img = textureCanvas(texture);
       if (img) v.setTexture(texture,img);
+    }
+    if (model.chunks) {
+      const planes=frustumPlanes(viewProjection(cam,fov,size.width/size.height));
+      for (const batch of model.chunks.visibleBatches(planes)) batches.push(batch);
+      for (const batch of model.models) batches.push(batch);
     }
     v.draw(cam,batches,gridAndAxes(Math.floor(cam.target[0]),model.floor,Math.floor(cam.target[2]),
       [0,0,0],Math.min(64,Math.ceil(model.span)+3)),[.064,.082,.11],fov);
@@ -81,13 +152,21 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
           const r=e.currentTarget.getBoundingClientRect();
           const {origin,dir}=rayThrough(cam,fov,r.width,r.height,e.clientX-r.left,e.clientY-r.top);
           let hit:Marker|undefined, best=Infinity;
-          for (const m of model.markers) {
+          if (model.world) {
+            const block = pickBlockRay(model.world,origin,dir,cam.distance+model.span);
+            if (block) {
+              const marker=model.markers.find(m=>m.pos.join(',')===block.pos.join(','));
+              if (marker) { hit={...marker,lo:block.lo,hi:block.hi}; best=block.t; }
+            }
+          }
+          for (const m of model.world?model.entityMarkers:model.markers) {
             const depth=rayBox(origin,dir,m.lo,m.hi);
             if (depth!==null && depth<best) {hit=m;best=depth;}
           }
           pick(hit);
         }}/>
       <div className="outputTools">
+        {controls}
         <button onClick={()=>{setOrbit(undefined);pick(undefined);}}>{t('重置视角','Reset')}</button>
         <button onClick={()=>setOrbit({target:model.center,yaw:0,pitch:1.55,distance})}>{t('俯视','Top')}</button>
       </div>
@@ -116,7 +195,12 @@ export function OutputPreview({scene:data,zh}:{scene:OutputScene; zh:boolean}) {
           {info&&<><p>{info.facing} · {info.delay} ticks · {info.conditional?t('有条件','Conditional'):t('无条件','Unconditional')}</p>
             <code>{info.command}</code></>}</>:<p>{t('点击方块查看坐标与指令','Click a block for its position and command')}</p>}
       </section>
-      <small>{t('普通方块用色块表示，实体用绿色标记。预览不会执行指令。','Solid colors represent blocks, green markers represent entities. No commands run.')}</small>
+      {notice&&<p>{notice}</p>}
+      {missing>0&&<p>{t('部分贴图缺失，已用棋盘格标记','Missing textures use a checkerboard')}</p>}
+      {model.missingModels>0&&<p>{model.missingModels} {t('个实体缺少模型，已用绿色标记','entities use green markers for missing models')}</p>}
+      <small>{mode==='simple'?t('普通方块用色块表示，实体用绿色标记。','Blocks use solid colors and entities use green markers. '):
+        mode==='chains'?t('仅显示命令方块和辅助链按钮。','Only command blocks and the helper button are visible. '):''}
+        {t('预览不会执行指令。','No commands run.')}</small>
       {data.warnings.map((w,i)=><p key={i}>{w}</p>)}
     </aside>
   </div>;

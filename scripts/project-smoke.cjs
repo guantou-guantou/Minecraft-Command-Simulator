@@ -145,6 +145,13 @@ app.whenReady().then(async () => {
     assert.doesNotMatch(await js('document.querySelector(".outputViewport small").innerText'), /error|WebGL/i);
   };
   await openScene('bdx');
+  const activeMode = () => js('document.querySelector(".previewModes [aria-pressed=true]").dataset.mode');
+  const hasPack = fs.existsSync(path.join(profile,'resource-pack.json'));
+  if (hasPack) for (let i=0;i<100 && await activeMode()!=='pack';i++) await wait(100);
+  assert.equal(await activeMode(),hasPack?'pack':'simple');
+  assert.equal(await js('document.querySelector("[data-mode=pack]").disabled'),!hasPack);
+  await click('[data-mode=chains]');
+  assert.equal(await activeMode(),'chains');
   await click('.outputPreview aside button');
   assert.match(await js('document.querySelector(".outputPreview aside").innerText'), /stone_button/);
   if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR,'helper.png'),(await win.webContents.capturePage()).toPNG());
@@ -212,6 +219,14 @@ app.whenReady().then(async () => {
   await click('.projectdialog header button');
   for (const suffix of ['bdx','mcstructure']) {
     await openScene(suffix);
+    if (suffix==='bdx') {
+      assert.equal(await activeMode(),'chains');
+      await click('[data-mode=simple]');
+      assert.equal(await activeMode(),'simple');
+      if (hasPack) await click('[data-mode=pack]');
+    }
+    assert.equal(await activeMode(),hasPack?'pack':'simple');
+    await wait(250);
     const center=await js(`(() => {
       const r=document.querySelector('.outputPreview canvas').getBoundingClientRect();
       return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};

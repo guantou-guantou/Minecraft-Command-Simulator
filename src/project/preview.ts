@@ -17,9 +17,11 @@ export function previewOutput(file: string, digest: string, scene: Scene) {
   if (!template && bytes.toString('ascii',0,3) !== 'BD@') throw Error('Invalid build BDX');
   const {cells,warnings} = template ? {cells:templateCells(template),warnings:[]} :
     bdxToCells(parseBdx(brotliDecompressSync(bytes.subarray(3), {maxOutputLength:limit})));
-  const entities = template?.entities.map(({type,name,pos})=>({type,name,pos})) ?? [];
+  const entities = template?.entities.map(({type,name,pos,rot})=>({type,name,pos,rot})) ?? [];
   if (!cells.length && !entities.length) throw Error('结构中没有可预览的方块或实体');
   // Cap the mesh before sending data to the renderer. Never silently crop the structure.
   if (cells.length + entities.length > 30000) throw Error('结构超过 30,000 个方块和实体，无法预览');
-  return {scene, warnings, entities, cells:cells.map(({pos,block:{id,states,cb}})=>({pos,id,states,cb}))};
+  return {scene, warnings, entities, cells:cells.map(({pos,block:{id,states,cb,entityNbt}})=>({
+    pos,id,states,cb,entityNbt:id === 'minecraft:bed' ? entityNbt : undefined,
+  }))};
 }
