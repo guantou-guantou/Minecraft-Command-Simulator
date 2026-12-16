@@ -2,7 +2,7 @@ import type { BlockData } from '../engine/types.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 import type { Vec3 } from '../language/types.ts';
 import type { Cube, Bone, FaceName, Geometry } from '../resources/geometry.ts';
-import { mul, scale } from '../resources/mat4.ts';
+import { IDENTITY, mul, mulAll, rotX, rotZ, scale, translate } from '../resources/mat4.ts';
 import type { PackData } from '../resources/pack.ts';
 import { boneMatrices, entityMatrix } from '../resources/skeleton.ts';
 import { geometryBatches, type Batches } from './mesh.ts';
@@ -54,7 +54,18 @@ function bedHalf(head: boolean): Geometry {
 }
 
 const BED_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'silver', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
-const BED_ALIASES: Record<string, string> = { silver: 'light_gray', light_gray: 'silver' };
+const DYE_ALIASES: Record<string, string> = { silver: 'light_gray', light_gray: 'silver' };
+
+// Closed shell on the 64x64 Bedrock atlas. The lid and base interlock
+// through their alpha cutouts. The mob's head is absent from a box.
+const SHULKER = geo(64, 64, cube([-8, 4, -8], [16, 12, 16], [0, 0]), cube([-8, 0, -8], [16, 8, 16], [0, 28]));
+const SHELL_ROTATIONS = [rotX(180), IDENTITY, rotX(-90), rotX(90), rotZ(90), rotZ(-90)];
+
+export function shulkerFacing(block: BlockData): number {
+  const tag = block.entityNbt?.t === 'compound' ? block.entityNbt.v.facing : undefined;
+  const facing = tag?.t === 'byte' || tag?.t === 'int' || tag?.t === 'short' ? tag.v : Number(block.states.facing_direction);
+  return Number.isInteger(facing) && facing >= 0 && facing <= 5 ? facing : 1;
+}
 
 const COPPER: Record<string, string> = { exposed: 'copper_exposed', weathered: 'copper_weathered', oxidized: 'copper_oxidized' };
 
@@ -73,6 +84,15 @@ export function blockModelBatches(block: BlockData, cell: Vec3, pack: PackData, 
   const name = bare(block.id);
   const pos: Vec3 = [cell[0] + 0.5, cell[1], cell[2] + 0.5];
   const s = block.states;
+  if (/(^|_)shulker_box$/.test(name)) {
+    const color = name === 'shulker_box' ? String(s.color ?? 'white') : name.slice(0, -'_shulker_box'.length);
+    const file = [color, DYE_ALIASES[color]].find((c) => c && pack.shulkerFiles.has('shulker_' + c));
+    if (!file) return false;
+    const center: Vec3 = [pos[0], pos[1] + 0.5, pos[2]];
+    const matrix = mulAll(translate(center), SHELL_ROTATIONS[shulkerFacing(block)], entityMatrix([0, -0.5, 0], 180));
+    geometryBatches(SHULKER, boneMatrices(SHULKER, new Map()), matrix, `textures/entity/shulker/shulker_${file}`, new Set(), out);
+    return true;
+  }
   if (/(^|_)chest$/.test(name) && !/minecart/.test(name)) {
     const copper = /copper_chest$/.test(name);
     const kind = name.includes('ender') ? 'ender' : name.includes('trapped') ? 'trapped' : copper ? COPPER[name.replace(/^waxed_/, '').split('_')[0]] ?? 'copper_default' : 'normal';
@@ -91,7 +111,7 @@ export function blockModelBatches(block: BlockData, cell: Vec3, pack: PackData, 
   }
   if (name === 'bed') {
     const color = BED_COLORS[colorOf(block.entityNbt)] ?? 'red';
-    const file = [color, BED_ALIASES[color], 'red'].find((f) => f && pack.bedFiles.has(f));
+    const file = [color, DYE_ALIASES[color], 'red'].find((f) => f && pack.bedFiles.has(f));
     if (!file) return false;
     draw(bedHalf(s.head_piece_bit === true || s.head_piece_bit === 1), `textures/entity/bed/${file}`, pos, (Number(s.direction ?? 0) & 3) * 90, out);
     return true;

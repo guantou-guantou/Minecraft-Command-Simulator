@@ -120,11 +120,12 @@ export class PackData {
   entityFiles = new Set<string>();
   bedFiles = new Set<string>();
   chestFiles = new Set<string>();
+  shulkerFiles = new Set<string>();
 
   static async load(r: PackReader): Promise<PackData> {
     const p = new PackData();
     const mobs = await json(r, 'models/mobs.json');
-    const [geos, anims, ents, rcs, acs, blocks, terrain, items, itemFiles, flips, entityFiles, bedFiles, chestFiles] = await Promise.all([
+    const [geos, anims, ents, rcs, acs, blocks, terrain, items, itemFiles, flips, entityFiles, bedFiles, chestFiles, shulkerFiles] = await Promise.all([
       eachJson(r, 'models/entity'), eachJson(r, 'animations'), eachJson(r, 'entity'), eachJson(r, 'render_controllers'), eachJson(r, 'animation_controllers'),
       json(r, 'blocks.json'), json(r, 'textures/terrain_texture.json'), json(r, 'textures/item_texture.json'),
       r.list('textures/items'),
@@ -132,6 +133,7 @@ export class PackData {
       r.list('textures/entity'),
       r.list('textures/entity/bed'),
       r.list('textures/entity/chest'),
+      r.list('textures/entity/shulker'),
     ]);
     for (const f of Array.isArray(flips) ? flips : []) {
       if (!isObj(f) || typeof f.flipbook_texture !== 'string') continue;
@@ -142,6 +144,7 @@ export class PackData {
     p.entityFiles = png(entityFiles);
     p.bedFiles = png(bedFiles);
     p.chestFiles = png(chestFiles);
+    p.shulkerFiles = png(shulkerFiles);
     p.itemFiles = new Set(itemFiles.filter((n) => n.endsWith('.png')).map((n) => n.slice(0, -4)));
     for (const g of [mobs, ...geos]) for (const [k, v] of parseGeometryFile(g, p.geometries)) p.geometries.set(k, v);
     for (const a of anims) for (const [k, v] of parseAnimationFile(a)) p.animations.set(k, v);

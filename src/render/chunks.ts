@@ -3,6 +3,7 @@ import type { PackData } from '../resources/pack.ts';
 import type { Batch, Batches } from './mesh.ts';
 import type { Vec3 } from '../language/types.ts';
 import { boxInFrustum } from './camera.ts';
+import { shulkerFacing } from './blockModels.ts';
 import { sceneBatches } from './scene.ts';
 
 export const CHUNK = 16;
@@ -68,7 +69,8 @@ export class ChunkedScene {
       if (!c) fresh.set(ck, (c = { sig: 0, keys: [] }));
       c.keys.push(key);
       const states = Object.keys(b.states).length ? JSON.stringify(b.states) : '';
-      c.sig = (c.sig + hash(`${key}|${b.id}|${states}`)) >>> 0;
+      const facing = b.id.endsWith('shulker_box') ? shulkerFacing(b) : '';
+      c.sig = (c.sig + hash(`${key}|${b.id}|${states}|${facing}`)) >>> 0;
     }
     const dirty = new Set<string>();
     const mark = (ck: string) => {

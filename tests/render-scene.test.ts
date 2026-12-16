@@ -5,6 +5,8 @@ import path from 'node:path';
 import { PackData, type PackReader } from '../src/resources/pack.ts';
 import { sceneBatches } from '../src/render/scene.ts';
 import { orientFaces, orientFront, shapeOf, type Shape } from '../src/render/shapes.ts';
+import { byte, compound } from '../src/nbt/nbt.ts';
+import { ChunkedScene } from '../src/render/chunks.ts';
 import { World } from '../src/engine/world.ts';
 
 const MINI = path.join(import.meta.dirname, 'fixtures', 'mini-pack');
@@ -195,5 +197,35 @@ test('hopper: recessed floor, open rim and five outlet directions', () => {
     const out = containerMesh('hopper', facing);
     assert.equal(out.get('rim')!.positions.length, 4 * 18);
     assert.ok(out.get('inside')!.positions.every((v, i) => i % 3 !== 1 || v === 11 / 16));
+  }
+});
+
+test('shulker boxes use separate lid, side and underside UVs and follow NBT facing changes', async () => {
+  const pack = await PackData.load({ ...reader, list: async d => d === 'textures/entity/shulker'
+    ? ['shulker_red.png', 'shulker_undyed.png', 'shulker_silver.png'] : reader.list(d) });
+  for (const [color, file] of [['red', 'red'], ['undyed', 'undyed'], ['light_gray', 'silver']]) {
+    const w = world([[0, 0, 0, color + '_shulker_box']]);
+    const scene = new ChunkedScene();
+    for (const [facing, axis] of [1, 1, 2, 2, 0, 0].entries()) {
+      w.setBlock([0, 0, 0], 'minecraft:' + color + '_shulker_box');
+      w.blocks.get('0,0,0')!.entityNbt = compound({ facing: byte(facing) });
+
+      assert.equal(scene.update(w, pack).rebuilt, 1);
+      const b = scene.batches[0];
+      assert.equal(b.texture, 'textures/entity/shulker/shulker_' + file);
+      const sides = new Set<number>();
+      let caps = 0;
+      for (let i = 0; i < b.positions.length; i += 18) {
+        const coords = b.positions.slice(i, i + 18).filter((_, j) => j % 3 === axis);
+        const uv = b.uvs.slice(i / 3 * 2, i / 3 * 2 + 12).map(v => v * 64);
+        const u = Math.min(...uv.filter((_, j) => j % 2 === 0));
+        const v = Math.min(...uv.filter((_, j) => j % 2 === 1));
+        if (coords.every(c => Math.abs(c - facing % 2) < 1e-6)) { caps++; assert.deepEqual([u, v], [16, 0]); }
+        else if (coords.every(c => Math.abs(c - (1 - facing % 2)) < 1e-6)) { caps++; assert.deepEqual([u, v], [32, 28]); }
+        else if (v === 16) sides.add(u);
+      }
+      assert.equal(caps, 2);
+      assert.deepEqual(sides, new Set([0, 16, 32, 48]));
+    }
   }
 });
