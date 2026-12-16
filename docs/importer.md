@@ -860,4 +860,4 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
 
 ## 导入当前场景(0.8.0)
 
-导入面板的“导入当前场景”按钮:渲染进程用 `src/plugins/importer/sceneBdx.ts` 把当前脚本场景(`panelState` 里的 `dim`,即视图面板正在看的维度,默认主世界)生成 BDX 内容,主进程 `importer:stage-bdx` 写到系统临时目录的 `mcsim-import/scene.bdx`(只含结构),再按场景原点走原来的 `importer:start`。导入流程本身没有改动,协议和风险提示同前。
+导入面板的“导入当前场景”按钮:渲染进程用 `src/plugins/importer/sceneBdx.ts` 把当前脚本场景(`panelState` 里的 `dim`,即视图面板正在看的维度,默认主世界)生成 BDX 内容,主进程 `importer:stage-bdx` 写到系统临时目录的 `mcsim-import/scene.bdx`(只含结构),默认按场景原点放置，手动填写的「粘贴到」坐标优先。确认页支持改坐标、恢复场景原点和离线 3D 预览。落点变化后旧确认失效，重新通过 `importer:preview` 计算范围；`importer:start` 使用确认过的坐标。BDX 内方块偏移不变，指令文本里的绝对坐标不会自动平移。

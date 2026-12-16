@@ -53,3 +53,19 @@ test('preview coordinates require three signed integers',()=>{
   assert.deepEqual(importOrigin([' -30','+64','0']),[-30,64,0]);
   for(const x of ['', '  ', '1.5', '~', 'Infinity','1e4','9007199254740992']) assert.equal(importOrigin([x,'0','0']),null);
 });
+
+test('current scene: preview and import plan use the same translated corner, with no double offset', async () => {
+  const { parse } = await import('../src/language/parser.ts');
+  const { sceneToBdx } = await import('../src/plugins/importer/sceneBdx.ts');
+  const { parseBdx, bdxToCells } = await import('../src/bdx/bdx.ts');
+  const { planImport } = await import('../src/importer/plan.ts');
+  const program = parse('block(type=stone, pos=(10, 64, 20))\nblock(type=gold_block, pos=(12, 65, 23))');
+  const { content, origin } = sceneToBdx(program, 'overworld');
+  const { cells } = bdxToCells(parseBdx(content));
+  assert.deepEqual(origin, [10, 64, 20]);
+  const target = importOrigin(['100', '70', '-30'])!;
+  const gold = cells.find(c => c.block.id === 'minecraft:gold_block')!;
+  assert.equal(translated(target, gold.pos), '102, 71, -27');
+  assert.deepEqual(planImport(cells, [], { at: target }).bounds, { from: target, to: [102, 71, -27] });
+  assert.deepEqual(planImport(cells, [], { at: origin }).bounds, { from: origin, to: [12, 65, 23] });
+});

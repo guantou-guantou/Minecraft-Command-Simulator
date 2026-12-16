@@ -1,5 +1,7 @@
 import { StructurePreview } from './StructurePreview.tsx';
 import { ImportTransfer } from '../../ui/importTransfer.ts';
+import { importOrigin } from '../../ui/importPosition.ts';
+import type { Vec3 } from '../../language/types.ts';
 import type { ImportArtifact } from '../../project/preview.ts';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { desktop, type ImporterEvent, type ImporterPlanSummary, type ImporterStatus } from '../../ui/desktop.ts';
@@ -21,6 +23,9 @@ import { ResultView } from './ResultView.tsx';
  * 渲染层**不碰**协议代码，也不碰密码：一切通过 `desktop.importer*` 交给主进程，
  * 真正的导入跑在打包进来的子进程里（`dist-importer/importer/cli.js gui`）。
  */
+type ImportTarget = { file: string; at: Vec3; scene?: { origin: Vec3; dim: Dimension } };
+const fieldsOf = (p: Vec3): [string, string, string] => [String(p[0]), String(p[1]), String(p[2])];
+
 export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
   const [status, setStatus] = useState<ImporterStatus | null>(null);
@@ -44,6 +49,9 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const fileSection=useRef<HTMLDivElement>(null);
   const setFile=(path:string)=>{setArtifact(undefined); updateFile(path);};
   const [at, setAt] = useState<[string, string, string]>(['0', '64', '0']);
+  const [customAt, setCustomAt] = useState(false);
+  const [staging, setStaging] = useState(false);
+  const destination = importOrigin(at);
   const [saved, setSaved] = useState('');
   const [sms, setSms] = useState('');
   const [upstream, setUpstream] = useState<{ number: string; content: string } | null>(null);
@@ -56,7 +64,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [result, setResult] = useState('');
   const [plan, setPlan] = useState<ImporterPlanSummary | null>(null);
   const planRef = useRef<ImporterPlanSummary | null>(null);
-  const [confirm, setConfirm] = useState<{ file: string; at: [number, number, number]; sceneDim: string | null } | null>(null);
+  const [confirm, setConfirm] = useState<ImportTarget | null>(null);
   const [lastSummary, setLastSummary] = useState<Record<string, unknown> | null>(null);
   const [logCopied, setLogCopied] = useState(false);
   const [termOn, setTermOn] = useState(false);
@@ -138,7 +146,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   useEffect(()=>{
     if (!pending || !transfer || !api) return;
     transfer.finish();
-    if (running || confirm) {
+    if (running || staging || confirm) {
       void api.choose(zh?'请先结束当前导入或退出确认页，再发送构建产物。':'Finish the current import or close confirmation first.', ['OK']);
       return;
     }
@@ -154,6 +162,27 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     if (path) setFile(path);
   };
 
+  const coordinateFields = (
+    <label>
+      {t(signMode === 'verify' ? 'importer.verifyAt' : 'importer.at')}
+      <span className="row">
+        {[0, 1, 2].map((i) => (
+          <input
+            key={i} aria-label={'XYZ'[i]}
+            style={{ width: 72 }} disabled={staging}
+            value={at[i]}
+            onChange={(e) => {
+              const next: typeof at = [...at];
+              next[i] = e.target.value;
+              setAt(next);
+              setCustomAt(true);
+            }}
+          />
+        ))}
+      </span>
+    </label>
+  );
+
   const structureFields=<div className="importStructure" ref={fileSection}>
       <h4>{t('importer.file')}</h4>
       <label>
@@ -162,20 +191,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
           <button onClick={pickFile}>{t('importer.choose')}</button>
         </span>
       </label>
-      <label>
-        {t(signMode === 'verify' ? 'importer.verifyAt' : 'importer.at')}
-        <span className="row">
-          {[0, 1, 2].map((i) => (
-            <input
-              key={i} aria-label={'XYZ'[i]}
-              style={{ width: 72 }}
-              value={at[i]}
-              onChange={(e) => setAt((old) => (old.map((v, k) => (k === i ? e.target.value : v)) as [string, string, string]))}
-            />
-          ))}
-        </span>
-      </label>
-
+      {coordinateFields}
       <StructurePreview key={JSON.stringify([file,at,artifact?.digest])} file={file} at={at} artifact={artifact} disabled={running}/>
     </div>;
 
@@ -293,7 +309,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     }
   };
 
-  const start = async (over?: { file: string; at: [number, number, number] }) => {
+  const start = async (target: ImportTarget) => {
     setTerm([]);
     setResult('');
     setLastSummary(null);
@@ -305,8 +321,8 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         ...(!useSession && tab === 'sms' ? { code } : {}),
         ...serverReq(),
         signMode,
-        file: over?.file ?? file,
-        at: over?.at ?? (at.map(Number) as [number, number, number]),
+        file: target.file,
+        at: target.at,
         ...(withTerm ? { terminal: true } : {}),
       });
       if (withTerm) setTermOn(true);
@@ -317,17 +333,15 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   };
 
   /** Reads the file and plans the import offline, then shows the check page; nothing is sent until it is confirmed. */
-  const request = async (over?: { file: string; at: [number, number, number]; sceneDim?: string }) => {
-    const f = over?.file ?? file;
-    const a = over?.at ?? (at.map(Number) as [number, number, number]);
-    if (signMode === 'verify') return start(over);
+  const request = async (target: ImportTarget) => {
+    if (signMode === 'verify') return start(target);
     setResult('');
     setLastSummary(null);
     setPlan(null);
     planRef.current = null;
-    setConfirm({ file: f, at: a, sceneDim: over?.sceneDim ?? null });
+    setConfirm(target);
     try {
-      const p = await api.importerPreview({ file: f, at: a, signMode });
+      const p = await api.importerPreview({ file: target.file, at: target.at, signMode });
       planRef.current = p;
       setPlan(p);
     } catch (err) {
@@ -342,37 +356,54 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     setTimeout(() => setLogCopied(false), 2000);
   };
 
-  /** Builds the current script's scene as a temporary BDX and imports it at the scene's own coordinates, in one click. */
+  /** The BDX is relative to the scene minimum. Translate it only in the import plan. */
   const saveAndImport = async () => {
+    if (staging || !destination) return;
+    setStaging(true);
     try {
       const dim = (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
       if (!(await guardFunctions(ctx.program, ctx.program.chains.flatMap((c) => c.nodes.map((n) => n.command)), t))) return;
       const r = sceneToBdx(ctx.program, dim);
       const path = await api.importerStageBdx(toBase64(r.content));
       setFile(path);
-      setAt([String(r.origin[0]), String(r.origin[1]), String(r.origin[2])]);
-      setResult('');
-      await request({ file: path, at: r.origin, sceneDim: dim });
+      const target = customAt ? destination : r.origin;
+      setAt(fieldsOf(target));
+      await request({ file: path, at: target, scene: { origin: r.origin, dim } });
     } catch (err) {
       setResult(`${t('importer.failed')}: ${err instanceof SceneExportError ? err.message : err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStaging(false);
     }
   };
 
   if (confirm) {
+    const source = confirm.scene;
+    const changed = !destination || destination.some((v, i) => v !== confirm.at[i]);
     return (
       <div className="pane importer">
-        <ConfirmCard
+        {source && plan && <div className="importStructure">
+          {coordinateFields}
+          <div className="row">
+            <small>{t('importer.sceneOrigin')} · {source.origin.join(', ')}</small>
+            <button onClick={() => { setAt(fieldsOf(source.origin)); setCustomAt(false); }}>{t('importer.restoreOrigin')}</button>
+          </div>
+          <StructurePreview key={JSON.stringify(at)} file={confirm.file} at={at} disabled={false}/>
+          {destination?.some((v, i) => v !== source.origin[i]) && <p className="muted">{t('importer.moveHint')}</p>}
+        </div>}
+        {changed ? <div className="row">
+          <button className="primary" disabled={!destination} onClick={() => destination && void request({ ...confirm, at: destination })}>{t('importer.replan')}</button>
+          <button onClick={() => setConfirm(null)}>{t('confirm.back')}</button>
+        </div> : <ConfirmCard
           plan={plan}
           loading={!plan}
           serverText={scene === 'lobby' ? `${t('importer.lobbyId')}: ${serverNumber}` : serverNumber}
-          sceneDim={confirm.sceneDim}
+          sceneDim={source?.dim ?? null}
           onBack={() => setConfirm(null)}
           onConfirm={() => {
-            const c = confirm;
             setConfirm(null);
-            void start({ file: c.file, at: c.at });
+            void start(confirm);
           }}
-        />
+        />}
       </div>
     );
   }
@@ -517,10 +548,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       )}
 
       <div className="row">
-        <button className="primary" disabled={running || !file || !serverNumber || !useSession} onClick={() => void request()}>
+        <button className="primary" disabled={running || staging || !destination || !file || !serverNumber || !useSession} onClick={() => destination && void request({ file, at: destination })}>
           {running ? t('importer.running') : t(signMode === 'verify' ? 'importer.startSignCheck' : 'importer.start')}
         </button>
-        <button disabled={signMode === 'verify' || running || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
+        <button disabled={signMode === 'verify' || running || staging || !destination || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
           {t('importer.saveImport')}
         </button>
         <button disabled={!running} onClick={() => void api.importerCancel()}>
