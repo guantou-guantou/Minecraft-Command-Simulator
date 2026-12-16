@@ -72,7 +72,7 @@ function findOnPath(command, env = process.env, exists = fs.existsSync, platform
   const hasExt = /\.[A-Za-z0-9]+$/.test(command);
   const dirs = /[\\/]/.test(command) ? [''] : (env.PATH || env.Path || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
   for (const dir of dirs) {
-    const base = dir ? path.join(dir, command) : command;
+    const base = dir ? path.win32.join(dir, command) : command;
     for (const candidate of hasExt ? [base] : exts.map((e) => base + e.toLowerCase())) if (exists(candidate)) return candidate;
   }
   return null;
