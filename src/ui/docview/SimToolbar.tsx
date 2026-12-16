@@ -26,10 +26,11 @@ export function SimToolbar({ s, jump, aiOpen, toggleAi, inspectorOpen, toggleIns
     <div className="toolbar">
       {!s.debugging && <>
       <ChainPicker chains={program.chains.map((c) => c.name)} unchecked={s.unchecked} onChange={s.setUnchecked} />
-      <button className="primary" disabled={s.invalid || !checked.length} onClick={s.run} title={t('tb.runOnceTip')}><Icon name="play" /> {t('tb.runOnce')}</button>
+      <button className="primary" disabled={s.invalid || !checked.length} onClick={s.run} title={t('tb.runOnceTip')}><Icon name="runOnce" /> {t('tb.runOnce')}</button>
       </>}
       <DebugControls/>
       {!s.debugging && <>
+      <span className="sep" aria-hidden="true" />
       <button disabled={s.blocked} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /> {playing ? t('tb.pause') : t('tb.play')}</button>
       <button disabled={s.blocked} title={t('tb.stepTip')} onClick={act(() => { const st = sim.step(); if (st.kind === 'block' && st.line > 0) jump(st.line); })}><Icon name="step" /> {t('tb.step')}</button>
       <button disabled={s.invalid} onClick={reset}><Icon name="reset" /> {t('tb.reset')}</button>

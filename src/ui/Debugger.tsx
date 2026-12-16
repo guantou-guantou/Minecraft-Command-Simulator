@@ -8,6 +8,7 @@ import { logicalLines } from '../language/lines.ts';
 import { label } from '../engine/types.ts';
 import type { SimState } from './docview/useSimulation.ts';
 import type { useBreakpoints } from './Breakpoints.tsx';
+import { Icon } from './Icon.tsx';
 import { useLang } from './I18n.tsx';
 
 const reasons:Record<Reason,[string,string]>={
@@ -90,15 +91,17 @@ export function DebugControls(){
   const d=useContext(DebugContext)!;
   const {zh,driver,busy,stale,s}=d;
   const restart=!driver || stale || driver.reason==='end';
+  const startIcon = !driver ? 'debug' : restart ? 'restartDebug' : 'play';
   return <>
-    {busy && !stale ? <button data-debug="pause" className="primary" onClick={()=>d.pause(true)}>{zh?'暂停':'Pause'}</button> :
+    {busy && !stale ? <button data-debug="pause" className="primary" onClick={()=>d.pause(true)}><Icon name="pause" /> {zh?'暂停':'Pause'}</button> :
       <button className={driver?'primary':'debugStart'} data-debug="start" disabled={restart && (d.invalid||!s.checked.length)}
-        title={restart && d.invalid?(zh?'请先解决源码或项目问题':'Resolve source or project issues first'):'F8'} onClick={()=>d.start('continue')}>▷ {restart?(driver?(zh?'重新调试':'Restart'):(zh?'调试':'Debug')):(zh?'继续':'Continue')}</button>}
+        title={restart && d.invalid?(zh?'请先解决源码或项目问题':'Resolve source or project issues first'):'F8'} onClick={()=>d.start('continue')}>
+        <Icon name={startIcon} /> {restart?(driver?(zh?'重新调试':'Restart'):(zh?'调试':'Debug')):(zh?'继续':'Continue')}</button>}
     {driver && <>
-      <button data-debug="step" disabled={busy||restart} title="F10" onClick={()=>d.start('next')}>{zh?'单步':'Step'}</button>
-      <button data-debug="tick" disabled={busy||restart} title="F6" onClick={()=>d.start('tick')}>{zh?'下一刻':'Next tick'}</button>
-      <button data-debug="stop" title="Shift+F8" onClick={d.stop}>■ {zh?'停止':'Stop'}</button>
-      <button disabled={s.invalid} onClick={d.reset}>{zh?'重置':'Reset'}</button>
+      <button data-debug="step" disabled={busy||restart} title="F10" onClick={()=>d.start('next')}><Icon name="step" /> {zh?'单步':'Step'}</button>
+      <button data-debug="tick" disabled={busy||restart} title="F6" onClick={()=>d.start('tick')}><Icon name="nextTick" /> {zh?'下一刻':'Next tick'}</button>
+      <button data-debug="stop" title="Shift+F8" onClick={d.stop}><Icon name="stop" /> {zh?'停止':'Stop'}</button>
+      <button disabled={s.invalid} onClick={d.reset}><Icon name="reset" /> {zh?'重置':'Reset'}</button>
       <span className="dbgStatus" role="status">{d.status} · {zh?'刻':'Tick'} {s.sim.tick}</span>
       {d.next?.line ? <button className="dbgSource" onClick={()=>d.jump(d.next!.line)}>{zh?'显示源码':'Source'} · {d.location}</button>:null}
     </>}
