@@ -106,6 +106,9 @@ export interface ConsoleBankLayout extends ConsoleLayout {
   signStands: Vec3[];
   /** 寄存热键栏原物品的箱子；只暂存，绝不 clone 到目标。 */
   staging: Vec3;
+  /** 附魔/纹饰物品工作台：固定锻造台与相邻站位。 */
+  smithing: Vec3;
+  smithingStand: Vec3;
 }
 
 export function makeConsoleBankLayout(cx: number, floorY: number, cz: number): ConsoleBankLayout {
@@ -140,6 +143,8 @@ export function makeConsoleBankLayout(cx: number, floorY: number, cz: number): C
       [cx + 3, y, cz + 2],
     ],
     staging: [cx - 2, y, cz + 2],
+    smithing: [cx - 1, y, cz - 1],
+    smithingStand: [cx - 1, y, cz],
   };
 }
 
@@ -151,5 +156,7 @@ export function buildConsoleBankCommands(l: ConsoleBankLayout, floorBlock = CONS
     `fill ${l.minX} ${l.floorY + 1} ${l.minZ} ${l.maxX} ${l.floorY + 2} ${l.maxZ} air`,
     `setblock ${l.anvil[0]} ${l.anvil[1] - 1} ${l.anvil[2]} ${floorBlock}`,
     `setblock ${l.anvil.join(' ')} anvil`,
+    `setblock ${l.smithing[0]} ${l.smithing[1] - 1} ${l.smithing[2]} ${floorBlock}`,
+    `setblock ${l.smithing.join(' ')} smithing_table`,
   ];
 }

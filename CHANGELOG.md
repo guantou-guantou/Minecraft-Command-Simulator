@@ -1,5 +1,13 @@
 # 更新日志
 
+## 未发布
+
+### 网易版导入器：附魔与盔甲纹饰
+
+- 普通箱子中的 `tag.ench`、`tag.Trim` 及其与 `display.Name` 的组合可由固定工作台重建：附魔使用 `/enchant`，纹饰使用锻造台。附魔/纹饰物品仅支持堆叠数为 1，未知 NBT 仍然降级。
+- 新增 `InventoryTransaction(30)` 解析，用于同步 `/enchant` 后服务器下发的新 stack id；新增 `CraftRecipe` stack request 动作。
+- 新增真实 BDX 夹具 `tests/fixtures/enchant-trim-test.bdx`；已在实机导入并重连回读通过（目标箱 `246 -39 646`）。
+
 版本号规则:修复一批问题发补丁版本(0.2.x),新增功能或行为变化发小版本(0.x.0)。
 
 ## 0.9.0（2026-12-16）

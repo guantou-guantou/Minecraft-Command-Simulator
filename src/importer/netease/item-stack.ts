@@ -74,6 +74,7 @@ export const ActionType = {
   consume: 5,
   create: 6,
   placeInContainer: 7,
+  craftRecipe: 12,
   optional: 15,
 } as const;
 
@@ -116,6 +117,15 @@ export class StackRequest {
     this.w.u8(count);
     writeSlot(this.w, source);
     writeSlot(this.w, destination);
+    this.actions += 1;
+    return this;
+  }
+
+  /** 配方合成动作（`CraftRecipe`）；锻造台纹饰与工作台配方共用。 */
+  craftRecipe(recipeNetworkId: number, numberOfRequestedCrafts = 1): this {
+    this.w.u8(ActionType.craftRecipe);
+    this.w.varint(recipeNetworkId);
+    this.w.u8(numberOfRequestedCrafts);
     this.actions += 1;
     return this;
   }

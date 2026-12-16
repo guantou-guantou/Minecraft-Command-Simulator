@@ -12,6 +12,8 @@ import type { SavedEntity } from '../engine/structure.ts';
 import type { Vec3 } from '../language/types.ts';
 import { containerProblem, CONTAINER_SIZE, maxStack } from '../language/items.ts';
 import { containerItems } from '../nbt/items.ts';
+import { ENCHANT_DATA, conflictWith, enchantById } from '../engine/enchant-data.ts';
+import { trimMaterialItem, trimTemplateItem } from './trim-data.ts';
 import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 import type { ConsoleContainerTask, ConsoleItemSpec } from './console-task.ts';
@@ -156,23 +158,118 @@ const containerFields = new Set(['id', 'x', 'y', 'z', 'Items', 'Findable', 'IsIg
 const hasContent = (b: BlockData) => !!b.items || (b.entityNbt?.t === 'compound' &&
   Object.keys(b.entityNbt.v).some(k => k !== 'x' && k !== 'y' && k !== 'z'));
 
+interface NbtItemSpec {
+  customName?: string;
+  enchantments?: Record<string, number>;
+  trim?: { material: string; pattern: string };
+}
+
+const numberOf = (n: Nbt | undefined): number | null => {
+  if (!n) return null;
+  if (n.t === 'byte' || n.t === 'short' || n.t === 'int') return n.v;
+  return null;
+};
+
+function validEnchantMap(map: Record<string, number>): boolean {
+  const names: string[] = [];
+  for (const [name, level] of Object.entries(map)) {
+    const info = ENCHANT_DATA[name];
+    if (!info || !Number.isInteger(level) || level < 1 || level > info.max) return false;
+    if (conflictWith(name, names)) return false;
+    names.push(name);
+  }
+  return true;
+}
+
+function normalizeComponents(value: unknown): Record<string, number> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, number> = {};
+  for (const [name, level] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof level !== 'number') return null;
+    out[name] = level;
+  }
+  return validEnchantMap(out) ? out : null;
+}
+
+function readEnchantList(list: Nbt): Record<string, number> | null {
+  if (list.t !== 'list') return null;
+  const out: Record<string, number> = {};
+  for (const entry of list.v) {
+    if (entry.t !== 'compound') return null;
+    const keys = Object.keys(entry.v);
+    if (keys.some((k) => !['id', 'lvl', 'modEnchant'].includes(k))) return null;
+    const id = numberOf(entry.v.id);
+    const lvl = numberOf(entry.v.lvl);
+    if (id === null || lvl === null) return null;
+    const name = enchantById(id);
+    if (!name || name in out) return null;
+    out[name] = lvl;
+  }
+  return validEnchantMap(out) ? out : null;
+}
+
+function sameEnchantMap(a: Record<string, number>, b: Record<string, number>): boolean {
+  const ak = Object.keys(a);
+  const bk = Object.keys(b);
+  return ak.length === bk.length && ak.every((k) => a[k] === b[k]);
+}
+
 /**
- * 只认“标准物品字段 + tag.display.Name”这一种 NBT；其它 tag、组件或额外字段都返回 null，
- * 由调用方降级，避免把不认识的物品静默变成普通物品。
+ * 只认可由服务端正常机制重建的物品 NBT：display.Name、tag.ench、tag.Trim，
+ * 且可以任意组合。其它 tag、组件或额外字段一律返回 null 由调用方降级，
+ * 避免把不认识的物品静默变成普通物品。
  */
-function displayNameOf(item: { rawNbt?: Nbt; components: Record<string, unknown> }): string | null {
-  if (item.rawNbt?.t !== 'compound' || Object.keys(item.components).length) return null;
-  const raw = item.rawNbt.v;
-  const allowedRaw = new Set(['Slot', 'Name', 'Count', 'Damage', 'WasPickedUp', 'tag']);
-  if (Object.keys(raw).some((k) => !allowedRaw.has(k))) return null;
-  const picked = raw.WasPickedUp;
-  if (picked && (picked.t !== 'byte' || picked.v !== 0)) return null;
-  const tag = raw.tag;
-  if (tag?.t !== 'compound' || Object.keys(tag.v).length !== 1 || !tag.v.display) return null;
-  const display = tag.v.display;
-  if (display.t !== 'compound' || Object.keys(display.v).length !== 1 || !display.v.Name) return null;
-  const name = display.v.Name;
-  return name.t === 'string' && name.v ? name.v : null;
+function nbtItemSpecOf(item: { rawNbt?: Nbt; components: Record<string, unknown> }): NbtItemSpec | null {
+  const componentKeys = Object.keys(item.components);
+  if (componentKeys.some((k) => k !== 'minecraft:enchantments')) return null;
+  let componentEnchantments: Record<string, number> | undefined;
+  if ('minecraft:enchantments' in item.components) {
+    const normalized = normalizeComponents(item.components['minecraft:enchantments']);
+    if (!normalized) return null;
+    componentEnchantments = normalized;
+  }
+  let customName: string | undefined;
+  let rawEnchantments: Record<string, number> | undefined;
+  let trim: { material: string; pattern: string } | undefined;
+  if (item.rawNbt) {
+    if (item.rawNbt.t !== 'compound') return null;
+    const raw = item.rawNbt.v;
+    const allowedRaw = new Set(['Slot', 'Name', 'Count', 'Damage', 'WasPickedUp', 'tag']);
+    if (Object.keys(raw).some((k) => !allowedRaw.has(k))) return null;
+    const picked = raw.WasPickedUp;
+    if (picked && (picked.t !== 'byte' || picked.v !== 0)) return null;
+    const tag = raw.tag;
+    if (tag) {
+      if (tag.t !== 'compound') return null;
+      for (const [key, value] of Object.entries(tag.v)) {
+        if (key === 'display') {
+          if (value.t !== 'compound' || Object.keys(value.v).some((k) => k !== 'Name')) return null;
+          const name = value.v.Name;
+          if (!name || name.t !== 'string' || !name.v) return null;
+          customName = name.v;
+        } else if (key === 'ench') {
+          const parsed = readEnchantList(value);
+          if (!parsed) return null;
+          rawEnchantments = parsed;
+        } else if (key === 'Trim') {
+          if (value.t !== 'compound' || Object.keys(value.v).some((k) => k !== 'Material' && k !== 'Pattern')) return null;
+          const material = value.v.Material;
+          const pattern = value.v.Pattern;
+          if (!material || material.t !== 'string' || !pattern || pattern.t !== 'string') return null;
+          if (!trimMaterialItem(material.v) || !trimTemplateItem(pattern.v)) return null;
+          trim = { material: material.v, pattern: pattern.v };
+        } else return null;
+      }
+    }
+  }
+  if (rawEnchantments && componentEnchantments && !sameEnchantMap(rawEnchantments, componentEnchantments)) return null;
+  const enchantments = rawEnchantments ?? componentEnchantments;
+  if (!customName && !trim && !(enchantments && Object.keys(enchantments).length)) return null;
+  return {
+    ...(customName !== undefined ? { customName } : {}),
+    ...(enchantments && Object.keys(enchantments).length ? { enchantments } : {}),
+    ...(trim ? { trim } : {}),
+  };
 }
 
 /** Never synthesize an untagged copy of an item with unsupported data. */
@@ -199,7 +296,7 @@ function planContents(
       problems.push('unmapped container entries');
       containerOk = false;
     }
-    type ValidItem = { slot: number; item: (typeof inventory)[string]; customName?: string };
+    type ValidItem = { slot: number; item: (typeof inventory)[string] } & NbtItemSpec;
     const valid: ValidItem[] = [];
     for (const [key, item] of Object.entries(inventory)) {
       const match = /^slot\.container:(\d+)$/.exec(key);
@@ -209,29 +306,28 @@ function planContents(
         || item.count > maxStack(item.id) || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) {
         problems.push(`invalid item or slot ${slot}`);
       } else if (item.rawNbt || Object.keys(item.components).length) {
-        const name = allowConsole && containerOk && block.id === 'minecraft:chest' ? displayNameOf(item) : null;
-        if (name) valid.push({ slot, item, customName: name });
-        else problems.push(`unsupported item NBT in slot ${slot}`);
+        const spec = allowConsole && containerOk && block.id === 'minecraft:chest' ? nbtItemSpecOf(item) : null;
+        if (!spec) problems.push(`unsupported item NBT in slot ${slot}`);
+        else if ((spec.enchantments || spec.trim) && item.count !== 1) problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
+        else valid.push({ slot, item, ...spec });
       } else {
         valid.push({ slot, item });
       }
     }
-    const renamed = valid.some((v) => v.customName !== undefined);
-    if (allowConsole && containerOk && block.id === 'minecraft:chest' && renamed) {
+    const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined);
+    if (allowConsole && containerOk && block.id === 'minecraft:chest' && needsConsole) {
       const items: ConsoleItemSpec[] = valid.map((v) => ({
         slot: v.slot,
         id: v.item.id,
         count: v.item.count,
         data: v.item.data,
         ...(v.customName !== undefined ? { customName: v.customName } : {}),
+        ...(v.enchantments !== undefined ? { enchantments: v.enchantments } : {}),
+        ...(v.trim !== undefined ? { trim: v.trim } : {}),
       }));
       containers.push({ pos, block: { id: block.id, states: block.states }, items });
     } else {
       for (const v of valid) {
-        if (v.customName !== undefined) {
-          problems.push(`unsupported item NBT in slot ${v.slot}`);
-          continue;
-        }
         writes.push(`replaceitem block ${pos.join(' ')} slot.container ${v.slot} ${v.item.id} ${v.item.count} ${v.item.data}`);
       }
     }
@@ -423,7 +519,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     }
   }
 
-  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个箱子里的命名物品将用控制台工作台导入`);
+  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个箱子里的命名/附魔/纹饰物品将用控制台工作台导入`);
 
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');

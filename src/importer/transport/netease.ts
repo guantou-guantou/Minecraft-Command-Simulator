@@ -24,7 +24,9 @@ import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
 import { StackRequest, SlotType, pickRenamedInventoryStack, type StackResponseItem } from '../netease/item-stack.ts';
 import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
-import type { Nbt } from '../../nbt/nbt.ts';
+import { readNbtPrefix, type Nbt } from '../../nbt/nbt.ts';
+import { enchantById } from '../../engine/enchant-data.ts';
+import { DEFAULT_SMITHING_TRIM_RECIPE_NET_ID, trimMaterialItem, trimTemplateItem } from '../trim-data.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import type { ConsoleContainerResult, ConsoleContainerTask, ConsoleItemSpec } from '../console-task.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
@@ -33,6 +35,7 @@ import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.
 import { joinSequence } from '../netease/join.ts';
 import { buildConsoleBankCommands, buildConsoleCommands, cleanupConsoleCommands, cloneCommand, copyCommand, CONSOLE_FLOOR_BLOCK, makeConsoleBankLayout, makeConsoleLayout, type ConsoleBankLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
+import { parseInventoryTransaction } from '../netease/inventory-transaction.ts';
 import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { ConsoleSessionOptions, SendOutcome, SendResult, TargetTickingAreaOptions, Transport, TransportStats } from '../transport.ts';
@@ -42,6 +45,8 @@ import { fmtStates } from '../../engine/world.ts';
 export const NETEASE_PROTOCOL_VERSION = 898;
 
 type InvSlot = { slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array };
+type StackResult = { status: number; rid: number; containers?: StackResponseItem[] } | null;
+interface ItemBuildResult { ok: boolean; detail: string; item?: InvSlot }
 
 interface ConsoleSessionState {
   layout: ConsoleBankLayout;
@@ -54,6 +59,10 @@ interface ConsoleSessionState {
   ticking: boolean;
   /** 目标结构最高点以上的临时站位，用来给 clone 带起目标区块。 */
   safeTargetY: number;
+  /** 空的主背包原始槽位（raw window slot），给纹饰模板/材料临时占用。 */
+  trimSlots: number[];
+  /** 本控制台会话使用的高位 ItemStackRequest id，避免与固定探针 id 冲突。 */
+  stackRequestSeq: number;
 }
 
 const CONSOLE_TICK_NAME = 'mcsimconsole';
@@ -1358,6 +1367,8 @@ export class NeteaseTransport implements Transport {
       if (item.customName && !Buffer.from(got.extra).includes(Buffer.from(item.customName, 'utf8'))) {
         return { ok: false, detail: `源箱槽 ${item.slot} 没有命名 ${item.customName}` };
       }
+      const nbtCheck = this.validateItemNbt(got, item);
+      if (!nbtCheck.ok) return { ok: false, detail: `源箱槽 ${item.slot} ${nbtCheck.detail}` };
     }
     return { ok: true, detail: `源箱 ${slots.length} 槽` };
   }
@@ -1583,6 +1594,16 @@ export class NeteaseTransport implements Transport {
       return { ok: false, detail: '铁砧 runtime id 没拿到，拒绝继续' };
     }
 
+    // 锻造台也强制 air→smithing_table，保证本会话能拿到当前 runtime id。
+    // 没拿到不阻止控制台初始化；真正需要纹饰时再报错。
+    const smithingKey = layout.smithing.join(',');
+    this.blockRids.delete(smithingKey);
+    await this.sendBatch([`setblock ${layout.smithing.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+    await wait(90);
+    await this.sendBatch([`setblock ${layout.smithing.join(' ')} smithing_table`], { lingerMs: 0 }).catch(() => undefined);
+    await wait(150);
+    await this.waitBlockRid(layout.smithing, 2500);
+
     for (let t = 0; t < 2500 && !this.joinInvSlots; t += 100) await wait(100);
     const baseline = this.joinInvSlots;
     if (!baseline) {
@@ -1617,8 +1638,12 @@ export class NeteaseTransport implements Transport {
       toBorrow = occupiedHotbar[0];
     }
 
+    const emptyMain = Array.from({ length: 27 }, (_, i) => i + 9)
+      .filter((slot) => !baseline.some((v) => v.slot === slot));
     const state: ConsoleSessionState = {
       layout, floorY, workSlot, opener, tainted: false, platformBuilt: true, ticking: true, safeTargetY,
+      trimSlots: emptyMain.slice(0, 2),
+      stackRequestSeq: 100,
     };
     if (toBorrow) {
       const staging = layout.staging;
@@ -1689,6 +1714,239 @@ export class NeteaseTransport implements Transport {
     return { ok, detail: notes.join('；') || '控制台已清理' };
   }
 
+  private async selectHotbarItem(slot: number, item: InvSlot): Promise<void> {
+    if (!this.link) return;
+    const mw = new Writer();
+    mw.varint(0x1f);
+    mw.varint64(BigInt(this.runtimeEntityId ?? '0'));
+    if (item.netId === 0) mw.zigzag(0);
+    else {
+      mw.zigzag(item.netId); mw.u16le(item.count); mw.varint(0); mw.u8(0); mw.zigzag(item.blockRt);
+      mw.varint(item.extra.length); mw.bytes(item.extra);
+    }
+    mw.u8(slot); mw.u8(slot); mw.u8(0);
+    this.link.send(mw.end());
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 80));
+  }
+
+  /** 等这一轮 window0 出现指定槽位；不使用旧快照里的物品信息。 */
+  private async waitInventorySlot(slot: number, afterSeq: number, timeoutMs = 2500): Promise<InvSlot | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.invSeq > afterSeq) {
+        const found = this.invSlots.find((v) => v.slot === slot && v.netId !== 0);
+        if (found) return found;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return undefined;
+  }
+
+  /** 放进主背包空槽并读回新的 stack id；slot.inventory 0..26 → window0 9..35。 */
+  private async setMainInventoryItemAndRead(rawSlot: number, id: string, count: number, data: number): Promise<InvSlot | undefined> {
+    const index = rawSlot - 9;
+    if (!this.link || index < 0 || index > 26) return undefined;
+    const seq = this.invSeq;
+    const result = await this.sendBatch([`replaceitem entity @s slot.inventory ${index} ${id} ${count} ${data}`], { lingerMs: 0 }).catch(() => []);
+    if (result[0] && result[0].outcome !== 'ok') return undefined;
+    return this.waitInventorySlot(rawSlot, seq, 2500);
+  }
+
+  private async sendStackTransaction(state: ConsoleSessionState, request: StackRequest, label: string): Promise<StackResult> {
+    if (!this.link) return null;
+    this.link.send(request.build());
+    await this.link.flush();
+    const result = await this.awaitStackResponse(2500);
+    if (process.env.NC_DEBUG) process.stderr.write(`[nbtitem] ${label} status=${result ? result.status : 'timeout'}\n`);
+    return result;
+  }
+
+  /** 直接 place：source container 里的物品送到目标容器（不经过 cursor；光标槽在本服命令更新后容易失败）。 */
+  private async moveInventoryItemToContainer(
+    state: ConsoleSessionState,
+    source: InvSlot,
+    sourceContainer: number,
+    destContainer: number,
+    destSlot: number,
+    label: string,
+  ): Promise<{ ok: boolean; detail: string; stackId?: number }> {
+    const placeId = ++state.stackRequestSeq;
+    const place = await this.sendStackTransaction(
+      state,
+      new StackRequest(placeId).place(source.count, { container: sourceContainer, slot: source.slot, stackId: source.stackId }, { container: destContainer, slot: destSlot, stackId: 0 }).withCause(-1),
+      `${label}:place`,
+    );
+    if (!place || place.status !== 0) return { ok: false, detail: `${label}: place ${place ? 'status=' + place.status : 'timeout'}` };
+    const target = place.containers?.find((c) => c.container === destContainer && c.slot === destSlot);
+    return { ok: true, detail: '', stackId: target?.stackId ?? source.stackId };
+  }
+
+  private async applyEnchantmentsToWorkSlot(
+    state: ConsoleSessionState,
+    item: InvSlot,
+    enchantments: Record<string, number>,
+  ): Promise<ItemBuildResult> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    const entries = Object.entries(enchantments);
+    if (!entries.length) return { ok: true, detail: '', item };
+    await this.selectHotbarItem(state.workSlot, item);
+    let current = item;
+    for (const [name, level] of entries) {
+      const seq = this.invSeq;
+      const result = await this.sendBatch([`enchant @s ${name} ${level}`], { lingerMs: 0 }).catch(() => []);
+      if (!result[0] || result[0].outcome !== 'ok') {
+        return { ok: false, detail: `enchant ${name} ${level}: ${result[0]?.outcome ?? 'no result'}` };
+      }
+      const updated = await this.waitInventorySlot(state.workSlot, seq, 2500);
+      if (!updated) return { ok: false, detail: `enchant ${name} ${level}: 没收到新的物品快照` };
+      current = updated;
+    }
+    return { ok: true, detail: '', item: current };
+  }
+
+  private async renameWorkSlotItem(state: ConsoleSessionState, item: InvSlot, name: string): Promise<ItemBuildResult> {
+    const stand: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+    if (!(await this.moveTo(stand))) return { ok: false, detail: `rename: 传送到铁砧站位 ${stand.join(' ')} 失败` };
+    await new Promise((r) => setTimeout(r, 150));
+    const renamed = await this.anvilRename(name, { slot: state.workSlot, pos: state.layout.anvil, src: item, held: state.opener });
+    if (!renamed.ok) return { ok: false, detail: renamed.detail };
+    await this.closeCurrentContainer();
+    const result = pickRenamedInventoryStack(this.lastAnvilContainers, state.workSlot, name);
+    if (!result) return { ok: false, detail: `rename: 改名响应里没有槽 ${state.workSlot}` };
+    return {
+      ok: true, detail: '',
+      item: { slot: state.workSlot, count: result.count, stackId: result.stackId, netId: item.netId, blockRt: item.blockRt, extra: item.extra },
+    };
+  }
+
+  private async applyTrimToWorkSlot(
+    state: ConsoleSessionState,
+    item: InvSlot,
+    trim: { material: string; pattern: string },
+  ): Promise<ItemBuildResult> {
+    if (!this.link) return { ok: false, detail: 'not joined' };
+    const templateId = trimTemplateItem(trim.pattern);
+    const materialId = trimMaterialItem(trim.material);
+    if (!templateId) return { ok: false, detail: `trim: 不认识的模板 ${trim.pattern}` };
+    if (!materialId) return { ok: false, detail: `trim: 不认识的材料 ${trim.material}` };
+    if (state.trimSlots.length < 2) return { ok: false, detail: 'trim: 背包没有两个空主槽位可用' };
+    if (item.count !== 1 || item.slot !== state.workSlot) return { ok: false, detail: 'trim: 基底物品状态不匹配' };
+    await this.closeCurrentContainer();
+
+    // 模板和材料先放进主背包空槽；打开锻造台后 window0 会被服务端清空，因此必须先拿到 stack id。
+    const template = await this.setMainInventoryItemAndRead(state.trimSlots[0], templateId, 1, 0);
+    if (!template) return { ok: false, detail: `trim: 模板 ${templateId} 没拿到背包快照` };
+    const material = await this.setMainInventoryItemAndRead(state.trimSlots[1], materialId, 1, 0);
+    if (!material) return { ok: false, detail: `trim: 材料 ${materialId} 没拿到背包快照` };
+
+    if (!(await this.moveTo(state.layout.smithingStand))) return { ok: false, detail: `trim: 传送到锻造台站位 ${state.layout.smithingStand.join(' ')} 失败` };
+    await new Promise((r) => setTimeout(r, 200));
+    const tableKey = state.layout.smithing.join(',');
+    let rid = this.blockRids.get(tableKey);
+    if (!rid) {
+      this.blockRids.delete(tableKey);
+      await this.sendBatch([`setblock ${state.layout.smithing.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 90));
+      await this.sendBatch([`setblock ${state.layout.smithing.join(' ')} smithing_table`], { lingerMs: 0 }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 150));
+      rid = await this.waitBlockRid(state.layout.smithing, 2500) ?? undefined;
+    }
+    if (!rid) return { ok: false, detail: 'trim: 没拿到锻造台 runtime id' };
+    const opened = await this.openAt(state.layout.smithing, state.opener, { keepHeld: true, ridOverride: rid });
+    if (!opened || opened.type !== 33) return { ok: false, detail: `trim: 没打开锻造台 (${JSON.stringify(opened)})` };
+
+    const baseMove = await this.moveInventoryItemToContainer(state, item, 29, 3, 51, 'trim:base');
+    if (!baseMove.ok || baseMove.stackId === undefined) return { ok: false, detail: baseMove.detail };
+    const templateMove = await this.moveInventoryItemToContainer(state, template, 12, 62, 53, 'trim:template');
+    if (!templateMove.ok || templateMove.stackId === undefined) return { ok: false, detail: templateMove.detail };
+    const materialMove = await this.moveInventoryItemToContainer(state, material, 12, 4, 52, 'trim:material');
+    if (!materialMove.ok || materialMove.stackId === undefined) return { ok: false, detail: materialMove.detail };
+
+    const recipeConfigured = Number(process.env.NC_SMITHING_TRIM_RECIPE ?? DEFAULT_SMITHING_TRIM_RECIPE_NET_ID);
+    const recipeNetId = Number.isInteger(recipeConfigured) && recipeConfigured > 0 ? recipeConfigured : DEFAULT_SMITHING_TRIM_RECIPE_NET_ID;
+    const craftId = ++state.stackRequestSeq;
+    const createdStackId = -(craftId * 2 + 1);
+    const craft = new StackRequest(craftId)
+      .craftRecipe(recipeNetId, 1)
+      .consume(1, { container: 62, slot: 53, stackId: templateMove.stackId })
+      .consume(1, { container: 3, slot: 51, stackId: baseMove.stackId })
+      .consume(1, { container: 4, slot: 52, stackId: materialMove.stackId })
+      .place(1, { container: 61, slot: 50, stackId: createdStackId }, { container: 12, slot: state.workSlot, stackId: 0 })
+      .withCause(-1);
+    const crafted = await this.sendStackTransaction(state, craft, 'trim:craft');
+    if (!crafted || crafted.status !== 0) return { ok: false, detail: `trim: craft ${crafted ? 'status=' + crafted.status : 'timeout'}` };
+    const output = crafted.containers?.find((c) => c.container === 12 && c.slot === state.workSlot && c.count === 1);
+    await this.closeCurrentContainer();
+    await this.moveTo([state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]]).catch(() => false);
+    await new Promise((r) => setTimeout(r, 150));
+    if (!output) return { ok: false, detail: 'trim: craft 响应里没有成品槽' };
+    return {
+      ok: true, detail: '',
+      item: { slot: state.workSlot, count: 1, stackId: output.stackId, netId: item.netId, blockRt: item.blockRt, extra: item.extra },
+    };
+  }
+
+  private async prepareWorkbenchItem(state: ConsoleSessionState, spec: ConsoleItemSpec): Promise<ItemBuildResult> {
+    let current = await this.setHotbarItemAndRead(state.workSlot, spec.id, spec.count, spec.data);
+    if (!current) return { ok: false, detail: `放物品 ${spec.id} 后没收到槽 ${state.workSlot} 的背包快照` };
+    if (spec.enchantments) {
+      const enchanted = await this.applyEnchantmentsToWorkSlot(state, current, spec.enchantments);
+      if (!enchanted.ok || !enchanted.item) return enchanted;
+      current = enchanted.item;
+    }
+    if (spec.customName) {
+      const renamed = await this.renameWorkSlotItem(state, current, spec.customName);
+      if (!renamed.ok || !renamed.item) return renamed;
+      current = renamed.item;
+    }
+    if (spec.trim) {
+      const trimmed = await this.applyTrimToWorkSlot(state, current, spec.trim);
+      if (!trimmed.ok || !trimmed.item) return trimmed;
+      current = trimmed.item;
+    }
+    return { ok: true, detail: '', item: current };
+  }
+
+  /** 读取服务器物品 extra 里的 NBT（ffff 01 前缀）。 */
+  private itemExtraNbt(extra: Uint8Array): Nbt | null {
+    if (extra.length < 3 || extra[0] !== 0xff || extra[1] !== 0xff) return null;
+    try { return readNbtPrefix(extra.subarray(3)).value; } catch { return null; }
+  }
+
+  private validateItemNbt(slot: InvSlot, spec: ConsoleItemSpec): { ok: boolean; detail: string } {
+    if (!spec.enchantments && !spec.trim) return { ok: true, detail: '' };
+    const nbt = this.itemExtraNbt(slot.extra);
+    if (nbt?.t !== 'compound') return { ok: false, detail: `槽 ${slot.slot} 没有可解析的物品 NBT` };
+    if (spec.enchantments) {
+      const ench = nbt.v.ench;
+      if (ench?.t !== 'list') return { ok: false, detail: `槽 ${slot.slot} 缺少 tag.ench` };
+      const actual: Record<string, number> = {};
+      for (const entry of ench.v) {
+        if (entry.t !== 'compound') return { ok: false, detail: `槽 ${slot.slot} 的附魔条目不是 compound` };
+        const id = entry.v.id, lvl = entry.v.lvl;
+        if (!id || !lvl || (id.t !== 'short' && id.t !== 'int') || (lvl.t !== 'short' && lvl.t !== 'int')) return { ok: false, detail: `槽 ${slot.slot} 的附魔条目类型不对` };
+        const name = enchantById(Number(id.v));
+        if (!name) return { ok: false, detail: `槽 ${slot.slot} 有未识别的附魔 id ${id.v}` };
+        actual[name] = Number(lvl.v);
+      }
+      const expected = spec.enchantments;
+      const actualKeys = Object.keys(actual), expectedKeys = Object.keys(expected);
+      if (actualKeys.length !== expectedKeys.length || expectedKeys.some((name) => actual[name] !== expected[name])) {
+        return { ok: false, detail: `槽 ${slot.slot} 附魔不一致 expected=${JSON.stringify(expected)} actual=${JSON.stringify(actual)}` };
+      }
+    }
+    if (spec.trim) {
+      const trim = nbt.v.Trim;
+      if (trim?.t !== 'compound') return { ok: false, detail: `槽 ${slot.slot} 缺少 Trim` };
+      const material = trim.v.Material, pattern = trim.v.Pattern;
+      if (material?.t !== 'string' || pattern?.t !== 'string' || material.v !== spec.trim.material || pattern.v !== spec.trim.pattern) {
+        return { ok: false, detail: `槽 ${slot.slot} 纹饰不一致 expected=${spec.trim.material}/${spec.trim.pattern} actual=${material?.t === 'string' ? material.v : '?'}/${pattern?.t === 'string' ? pattern.v : '?'}` };
+      }
+    }
+    return { ok: true, detail: '' };
+  }
+
   /**
    * 固定控制台批量导入容器：先在控制台把一批（最多 4 个）源箱做好，
    * 再逐个传送到目标位 copy、回读、确认后 move 掉源箱。
@@ -1721,7 +1979,7 @@ export class NeteaseTransport implements Transport {
         if (!rid) return failAll(`console: 源箱 ${src.join(',')} 拿不到 runtime id`);
         rids[i] = rid;
 
-        const ordinary = task.items.filter((item) => !item.customName);
+        const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
         if (ordinary.length) {
           const writes = ordinary.map((item) =>
             `replaceitem block ${src.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -1729,7 +1987,7 @@ export class NeteaseTransport implements Transport {
           await wait(200);
         }
 
-        for (const item of task.items.filter((v) => v.customName)) {
+        for (const item of task.items.filter((v) => v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
           const source = await this.setHotbarItemAndRead(state.workSlot, item.id, item.count, item.data);
           if (!source) return failAll(`console: 放物品后没收到槽 ${state.workSlot} 的背包快照`);
           const renamed = await this.anvilRename(item.customName!, { slot: state.workSlot, pos: state.layout.anvil, src: source });
@@ -1752,6 +2010,21 @@ export class NeteaseTransport implements Transport {
           this.link!.send(place.build()); await this.link!.flush();
           const pr = await this.awaitStackResponse(2500);
           if (!pr || pr.status !== 0) return failAll('console: 改名物品 place ' + raw(41, pr ? 'status=' + pr.status : 'timeout'));
+          await this.closeCurrentContainer();
+          await wait(250);
+        }
+
+        for (const item of task.items.filter((v) => v.enchantments !== undefined || v.trim !== undefined)) {
+          const built = await this.prepareWorkbenchItem(state, item);
+          if (!built.ok || !built.item) return failAll('console: ' + built.detail);
+          const center: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+          if (!(await this.moveTo(center))) return failAll('console: 没能回到源箱站位');
+          await wait(150);
+          const opened = await this.openAt(src, state.opener, { keepHeld: true, ridOverride: rid });
+          if (!opened) return failAll('console: 没打开源箱');
+          await wait(300);
+          const moved = await this.moveInventoryItemToContainer(state, built.item, 29, 7, item.slot, `item:${item.slot}`);
+          if (!moved.ok) return failAll('console: ' + moved.detail);
           await this.closeCurrentContainer();
           await wait(250);
         }
@@ -1928,6 +2201,9 @@ export class NeteaseTransport implements Transport {
   async consoleContainer(task: ConsoleContainerTask, options?: { floorY?: number }): Promise<ConsoleContainerResult> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
     if (task.block.id !== 'minecraft:chest') return { ok: false, detail: 'console: 目前只支持 chest' };
+    if (task.items.some((item) => item.enchantments !== undefined || item.trim !== undefined)) {
+      return { ok: false, detail: 'console: 附魔/纹饰物品需要固定控制台批量路径' };
+    }
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const step = async (cmd: string, ms = 180) => {
       await this.sendBatch([cmd], { lingerMs: 0 }).catch(() => undefined);
@@ -2060,7 +2336,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台箱子' };
       }
 
-      const ordinary = task.items.filter((item) => !item.customName);
+      const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
       if (ordinary.length) {
         const writes = ordinary.map((item) =>
           `replaceitem block ${cx} ${cy} ${cz} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -2488,6 +2764,36 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         if (this.authTimer) {
           clearInterval(this.authTimer);
           this.authTimer = null;
+        }
+        continue;
+      }
+      if (id === 30) {
+        // 命令改动物品（如 /enchant）后，服务端用 NORMAL InventoryTransaction
+        // 回传 window 0 的旧/新物品；必须更新 stack_id，否则后续 ItemStackRequest
+        // 会使用旧 id 并回 status 49 FailedToValidateSrcSlot。
+        try {
+          const sync = parseInventoryTransaction(packet);
+          if (sync.transactionType === 0) {
+            for (const action of sync.actions) {
+              if (action.sourceType !== 0 || action.windowId !== 0) continue;
+              const item = action.newItem;
+              if (item.netId === 0 || item.count === 0) {
+                this.invSlots = this.invSlots.filter((v) => v.slot !== action.slot);
+              } else {
+                const next = { slot: action.slot, count: item.count, stackId: item.stackId, netId: item.netId, blockRt: item.blockRt, extra: item.extra };
+                const at = this.invSlots.findIndex((v) => v.slot === action.slot);
+                if (at >= 0) this.invSlots[at] = next;
+                else this.invSlots.push(next);
+                this.invSlots.sort((a, b) => a.slot - b.slot);
+              }
+              this.invSeq += 1;
+              if (process.env.NC_DEBUG) {
+                process.stderr.write(`[invtx] window0 slot=${action.slot} net=${item.netId} count=${item.count} stackId=${item.stackId} extra=${item.extra.length}\n`);
+              }
+            }
+          }
+        } catch (error) {
+          if (process.env.NC_DEBUG) process.stderr.write(`[invtx] parse failed: ${(error as Error).message}\n`);
         }
         continue;
       }

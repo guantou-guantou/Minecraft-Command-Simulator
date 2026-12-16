@@ -8,6 +8,10 @@ export interface ConsoleItemSpec {
   data: number;
   /** `display.Name` from the source item; when set, an anvil adds the name. */
   customName?: string;
+  /** `tag.ench` mapped to command names and levels; generated with `/enchant`. */
+  enchantments?: Record<string, number>;
+  /** `tag.Trim`: generated with a smithing table. */
+  trim?: { material: string; pattern: string };
 }
 
 /** A whole container rebuilt in a temporary chest and cloned into the imported world. */

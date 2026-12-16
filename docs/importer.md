@@ -588,19 +588,44 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   now completes on the live server and logs `consoleImport ok`. A new session then read the target
   chest back: slot 1 held the renamed item with its 87-byte NBT buffer containing the expected
   custom name.
-- The importer uses this workbench for chest items whose only NBT is `tag.display.Name` (the
-  GUI/CLI live paths pass `nbtItems: true` to the planner). The whole chest is rebuilt on the
-  workbench — ordinary stacks via `replaceitem`, named stacks via the anvil — then copied to the
-  target with the source chest's block states. Planning gives those items a `consoleContainers`
-  task and the runner counts their slots in `containerSlots`/`itemSlots`. Scope is deliberately
-  narrow: only `minecraft:chest`, and only `display.Name`; other tags, components, other container
-  types and double-chest pairing still degrade.
+- The importer uses this workbench for chest items with supported NBT (the GUI/CLI live paths pass
+  `nbtItems: true` to the planner): `tag.display.Name`, `tag.ench`, `tag.Trim`, and combinations of
+  those fields. The whole chest is rebuilt on the workbench — ordinary stacks via `replaceitem`,
+  named stacks via the anvil, enchantments via `/enchant`, trims via a smithing table — then copied
+  to the target with the source chest's block states. Planning gives those items a
+  `consoleContainers` task and the runner counts their slots in `containerSlots`/`itemSlots`.
+  Scope remains narrow: only `minecraft:chest`; heads, banners, nested containers, unknown tags and
+  other container types still degrade. Enchanted/trimmed stacks must be count 1, and conflicting or
+  over-level enchantments are rejected at planning time.
 - Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
   `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
   next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
   The old probe then removes the temporary block and the temporary floor used to stand on. The
   fixed-console path avoids touching the target at all: it reuses the runtime id learned from the
   source chest and stands on an existing adjacent block (`x-1`, `x+1`, `z±1`, or the chest top).
+
+### Enchantments and armor trims (measured 2026-12-16)
+
+- The fixed console now carries a smithing table (`layout.smithing`), separate from the anvil,
+  source chests, signs and their standing positions. The table is placed once with the console
+  platform and removed by the same cleanup command.
+- `tag.ench` is applied with `/enchant`. After a command changes an item, the server sends a
+  NORMAL `InventoryTransaction` (30) whose window-0 Container action carries the new stack id and
+  NBT; the transport applies that action to its local inventory. Without this the next stack
+  request still uses the old id and fails with status 49.
+- A trimmed item is rebuilt in the same workbench. Inputs are placed as armor→container 3 slot 51,
+  material→container 4 slot 52, template→container 62 slot 53; `CraftRecipe` uses recipe network
+  id 1082 (from this server's CraftingData, overridable with `NC_SMITHING_TRIM_RECIPE`), then
+  consumes one of each and writes the CreatedOutput (container 61 slot 50) back to the player's
+  hotbar work slot. Source containers are 29 for the hotbar work slot and 12 for temporarily
+  staged main-inventory trim ingredients; direct `place` actions are used because the cursor
+  destination is rejected after a command-driven item update.
+- Planner, inventory transaction parser, console layout and the `tests/fixtures/enchant-trim-test.bdx`
+  fixture are covered by unit tests. The fixture was imported live at `[245,-40,645]`; the chest at
+  `[246,-39,646]` was read back after a fresh reconnect with all three items:
+  - slot 0: diamond sword, `ench` sharpness 5 + unbreaking 3;
+  - slot 1: diamond chestplate, `Trim` material `gold` / pattern `sentry`;
+  - slot 2: plain apple ×5.
 
 ### Fixed console batches (measured 2026-12-16)
 
@@ -728,11 +753,12 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
    packet id is a two-byte varint (`81 01`), which the server parses as a `Login` with a garbage
    body and answers by dropping the session.
 
-2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename and chest-transfer pieces
-   work on the live rental server (see the section above), the cloned chest was read back after a
-   reconnect, and the runner now executes `consoleContainers` for chest items whose only NBT is
-   `display.Name`. Enchantments, heads, banners, nested containers and non-chest containers still
-   need their own working flows; commands cannot write those NBT fields.
+2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename, chest-transfer, enchant and
+   smithing-trim pieces work on the live rental server (see the section above), the cloned chest was
+   read back after a reconnect, and the runner executes `consoleContainers` for chest items whose
+   supported NBT is `display.Name`, `ench`, `Trim`, or a combination. Heads, banners, nested
+   containers and non-chest containers still need their own working flows; commands cannot write
+   those NBT fields.
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
