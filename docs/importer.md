@@ -654,18 +654,18 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
 
 - `NeteaseTransport.actionbar()` sends a multi-line `titleraw @a actionbar`; each line is a rawtext
   component, with `{"translate":"\n"}` between lines and `§` colour codes inside the text. The
-  action bar carries a five-line panel:
-  `[ＭＣＣＳ] 结构导入 | 阶段 物品 | 剩余 ~06:18 | 已用 03:12`, a block bar, an item bar, a data bar
+  action bar carries up to five lines:
+  `ＭＣＣＳ 结构导入 | 阶段 物品 | 剩余 06:18 | 已用 03:12`, a block bar, an item bar, a data bar
   (NBT items + sign NBT + command blocks whose command text is non-empty), and a stats line with
   containers / slots / commands / signs / content command blocks / retries / rejects. Empty command
   blocks are written with their update packet but excluded from the data bar and the command-block
-  count.
+  count on the action bar. The confirmation page counts all planned command blocks, including empty ones.
 - Rawtext rows start with `§6§lＭＣＣＳ` and use no square brackets around the title or bars;
   block/item/data bars use 80 `▏` cells with aqua / green / light-purple fills, yellow leading
   segment, dark-gray remainder. The title is format-neutral: direct `.bdx` and `.mcstructure` files
   both use the same `cells → plan` path, so the panel says 结构导入 rather than naming BDX. Rows
-  whose total is zero are omitted (for example a run with no items loses the item row; no NBT work
-  loses the data row).
+  whose total is zero are omitted (for example a run with no items loses the item row; the data row is hidden
+  only when there are no NBT items, sign tasks or non-empty command blocks).
 - ETA replaces elapsed as the primary clock. It is estimated from measured per-command /
   per-container / per-sign durations with initial values of 40 ms / 9 s / 3 s and 100 ms per
   content command block, and pending phase work is included. The display shows `剩余 MM:SS` (no `~` prefix) and falls back to `--:--` until
@@ -683,16 +683,21 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   (the same file took about 51.7 s on the earlier, already overloaded server). A sign-only plan
   matched 2/2 signs; a command-block plan executed its content and reported `数据 1/1` /
   `命令方块 1/1` while an empty command block in the same plan stayed out of both counters.
+- Final 0.10.0 validation: the 64×64 combined sample `MCCS-integrity-64.bdx` imported successfully
+  with 5328 blocks, 4 containers / 14 item slots (9 NBT items), 6 double-sided signs and 6 command
+  blocks (4 with content, 2 empty). The confirmation page reports 14 container slots, and the run
+  completed without degraded blocks; the command-block content path was also verified separately
+  by activating a test block and observing its marker block.
 
 ### Import speed and command-block safety (measured after reset, 2026-12-16)
 
 - The NetEase transport already paces commands; the runner no longer applies a second 2400/s pacer
   for ordinary plans. Plans containing command blocks keep the old paced path until their 78-content
-  writes are re-verified; a small content-bearing command-block test passed, large command-block
-  structures were not rerun.
+  writes are re-verified; the final 64×64 sample with six command blocks and the smaller content
+  probe both passed, while a command-block-heavy large structure was not rerun.
 - When the target ticking area is active (structure fits in 100 chunks), ordinary plans skip the
   per-batch teleports because the whole target stays loaded. Plans containing command blocks keep
-  the old per-batch teleports for now.
+  the old per-batch teleports; the 64×64 combined sample passed with this path.
 - The target ticking area now stays active through the command-block content phase, including the
   final flush and `NC_CMDBLOCK_LINGER_MS` wait; it is removed only after the 78 packets are sent. The
   previous order removed the area before the content phase, which could silently drop contents for
