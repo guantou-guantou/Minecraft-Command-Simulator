@@ -32,7 +32,7 @@ export const DC_WEB_URL = 'https://x19apigatewayobt.nie.netease.com';
 export async function claimRoomResource(itemId: string, uid: string, token: string): Promise<{ code: number; message: string }> {
   // 手机端（PE）走的是 `pe-purchase-item`，挂在 g79 网关上，body 只要 item_id。
   // `/user-item-purchase` 是 PC（WPF 启动器）那条线，挂 x19 网关，我们用错了端点。
-  // 认证是 DynamicToken（salt + body + path），不是 mpay token 原文。
+  // 认证用 tok17(md5(token), path, body)（ncbuilder Go 变体）；dynamicToken 接口会回 22，伪装成账号在线。
   const body = JSON.stringify({ item_id: itemId });
   const path = '/pe-purchase-item/';
   const res = await fetch(`${BASE_GATEWAY}${path}`, {
@@ -40,7 +40,7 @@ export async function claimRoomResource(itemId: string, uid: string, token: stri
     headers: {
       'content-type': 'application/json',
       'user-id': uid,
-      'user-token': dynamicToken(path, body, token),
+      'user-token': tok17(md5Hex(token), path, body),
       'user-agent': USER_AGENT,
       'accept-encoding': 'gzip',
     },
@@ -297,12 +297,46 @@ export async function searchServer(number: string, uid: string, token: string): 
   return { entityId, name: String(hit.name ?? number) };
 }
 
+export interface LobbyRoomInfo {
+  res_id?: unknown;
+  lobby_manifest_version?: unknown;
+  [key: string]: unknown;
+}
+
+/** 联机大厅房间详情；`res_id` 是房间组件，`lobby_manifest_version` 进房时必须原样带上。 */
+export async function getLobbyRoomInfo(roomId: string, uid: string, token: string): Promise<LobbyRoomInfo> {
+  const body = JSON.stringify({ room_id: roomId });
+  const res = await post('/online-lobby-room/get', body, uid, token, body, BASE_GATEWAY, false);
+  if (res.status !== 200) throw new GatewayError(`online-lobby-room/get HTTP ${res.status}: ${res.text.slice(0, 200)}`, res.status, res.traceId);
+  let out: { code?: number; message?: string; entity?: Record<string, unknown> };
+  try {
+    out = JSON.parse(res.text) as { code?: number; message?: string; entity?: Record<string, unknown> };
+  } catch {
+    throw new GatewayError(`房间详情返回不是 JSON：${res.text.slice(0, 200)}`, res.status, res.traceId);
+  }
+  if (out.code !== 0) throw new GatewayError(`取房间详情被拒：${out.message ?? out.code}`, res.status, res.traceId);
+  return (out.entity ?? {}) as LobbyRoomInfo;
+}
+
 /**
- * 联机大厅：占位进房。`roomId` 是 19 位 entity_id（二维码里那个），不是玩家看到的房间号。
- * body 四个字段缺一不可（实测缺 `check_visibility` 会退化成"参数错误"或直接找不到房间）。
+ * 联机大厅：取房间详情 → 自动领取房间组件 → 占位进房。
+ * `roomId` 是 19 位 entity_id（二维码里那个），不是玩家看到的房间号。
+ * 官方客户端首次进房会静默领取 res_id；API 路径必须先走一次免费的 pe-purchase-item，
+ * 否则服务端会一直回 501「物品还未获得」。body 四个字段缺一不可，manifest version 不能传空。
  */
 export async function enterLobbyRoom(roomId: string, uid: string, token: string, password = ''): Promise<void> {
-  const body = JSON.stringify({ password, room_id: roomId, lobby_manifest_version: '', check_visibility: 1 });
+  const room = await getLobbyRoomInfo(roomId, uid, token);
+  const resId = typeof room.res_id === 'string' ? room.res_id
+    : typeof room.res_id === 'number' ? String(room.res_id) : '';
+  if (resId) {
+    const claim = await claimRoomResource(resId, uid, token);
+    if (claim.code !== 0 && claim.code !== 44 && claim.code !== 502) {
+      const hint = claim.code === 22 ? '；请先退出该账号的其他客户端' : '';
+      throw new GatewayError(`领取房间组件被拒：${claim.message || claim.code}${hint}`, 200);
+    }
+  }
+  const manifest = typeof room.lobby_manifest_version === 'string' ? room.lobby_manifest_version : '';
+  const body = JSON.stringify({ password, room_id: roomId, lobby_manifest_version: manifest, check_visibility: 1 });
   const res = await post('/online-lobby-room-enter', body, uid, token, body, BASE_GATEWAY, false);
   if (res.status !== 200) throw new GatewayError(`online-lobby-room-enter HTTP ${res.status}: ${res.text.slice(0, 200)}`, res.status, res.traceId);
   const out = JSON.parse(res.text) as { code?: number; message?: string };

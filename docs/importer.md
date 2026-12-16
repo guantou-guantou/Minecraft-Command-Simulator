@@ -144,7 +144,7 @@ the number you type (`4-8` digits → rental, `15-20` digits → lobby).
 | what the user types | the 4-8 digit rental number | the **19-digit `room_id`** from the room QR code (`from: onlineLobby`) |
 | address | `POST /rental-server-world-enter/get {server_id, pwd}` | `POST /online-lobby-room-enter {password, room_id, lobby_manifest_version, check_visibility}` then `POST /online-lobby-game-enter` |
 | chain `netease_sid` | `<server_id>:RentalGame` | `<room_id>:LobbyGame` |
-| component claim | not needed | `POST /pe-purchase-item/ {item_id: res_id}` on the g79 gateway, DynamicToken auth |
+| component claim | not needed | `POST /pe-purchase-item/ {item_id: res_id}` on the g79 gateway, `tok17(md5(token), path, body)` auth |
 
 Notes that cost us a lot of time:
 
@@ -160,7 +160,9 @@ Notes that cost us a lot of time:
 - The lobby server **ignores the standard `CommandRequest`**; only the PyRpc magic-command channel
   works there (we use it anyway).
 - A bot and a phone cannot be online with the **same account** at the same time: the claim call then
-  answers `22 您的帐号在另一处登录`.
+  answers `22 您的帐号在另一处登录`. The same message is also returned when the purchase endpoint is
+  sent the `dynamicToken` variant instead of the required `tok17(md5(token), path, body)` variant;
+  that is a signing error, not an account collision. `claimRoomResource()` now always uses `tok17`.
 
 ## Three numbers that are easy to confuse
 
@@ -419,7 +421,7 @@ re-reads a sign and requires both faces to match.
 | symptom | first thing to check |
 |---|---|---|
 | lobby: `501 物品还未获得` | the account does not own the room component yet — join once with the official client, or claim via `pe-purchase-item` |
-| lobby: `22 您的帐号在另一处登录` | the same account is signed in on a phone; sign it out first |
+| lobby: `22 您的帐号在另一处登录` | first check the claim signing variant (`pe-purchase-item` requires `tok17(md5(token), path, body)`); if correct, the same account is signed in elsewhere — sign it out first |
 | lobby: nothing works but `tp` does | `setblock`/`say` may be rejected because the target block is unchanged — verify at a known-air position first |
 |---|---|
 | child exits with `导入器还没构建` | `npm run importer:build`, then confirm `dist-importer/importer/cli.js` exists |

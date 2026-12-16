@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 联机大厅进房修复
+
+- 进房前自动取房间 `res_id` 与 `lobby_manifest_version`，并领取免费房间组件；`/pe-purchase-item/` 改用正确的 `tok17(md5(token), path, body)` 签名。旧 `dynamicToken` 变体被服务端误报为 `22 您的帐号在另一处登录`，修复后 `501 物品还未获得` 不再出现。
+
 ### 网易版导入器：附魔与盔甲纹饰
 
 - 普通箱子中的 `tag.ench`、`tag.Trim` 及其与 `display.Name` 的组合可由固定工作台重建：附魔使用 `/enchant`，纹饰使用锻造台。附魔/纹饰物品仅支持堆叠数为 1，未知 NBT 仍然降级。
