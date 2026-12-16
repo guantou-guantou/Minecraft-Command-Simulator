@@ -420,7 +420,7 @@ re-reads a sign and requires both faces to match.
 
 | symptom | first thing to check |
 |---|---|---|
-| lobby: `501 物品还未获得` | the account does not own the room component yet — join once with the official client, or claim via `pe-purchase-item` |
+| lobby: `501 物品还未获得` | 0.10.0 automatically claims the free room component before entry. If 501 persists, check the claim result and room ID, or join once with the official client |
 | lobby: `22 您的帐号在另一处登录` | first check the claim signing variant (`pe-purchase-item` requires `tok17(md5(token), path, body)`); if correct, the same account is signed in elsewhere — sign it out first |
 | lobby: nothing works but `tp` does | `setblock`/`say` may be rejected because the target block is unchanged — verify at a known-air position first |
 |---|---|
