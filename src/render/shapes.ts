@@ -6,6 +6,8 @@ import type { FaceName } from '../resources/geometry.ts';
 export interface Box {
   lo: Vec3;
   hi: Vec3;
+  /** Hopper parts select the rim, interior or exterior from the pack. */
+  topTexture?: FaceName;
 }
 
 export type Shape =
@@ -97,6 +99,21 @@ function stairBoxes(states: BlockStates, near: Neighbour): Box[] {
 
 export function shapeOf(id: string, states: BlockStates, near: Neighbour): Shape {
   const name = bare(id);
+  if (name === 'hopper') {
+    const facing = Number(states.facing_direction);
+    const spout = facing === 2 ? px(6, 4, 0, 10, 8, 4)
+      : facing === 3 ? px(6, 4, 12, 10, 8, 16)
+      : facing === 4 ? px(0, 4, 6, 4, 8, 10)
+      : facing === 5 ? px(12, 4, 6, 16, 8, 10)
+      : px(6, 0, 6, 10, 4, 10);
+    const part = (box: Box, topTexture: FaceName): Box => ({ ...box, topTexture });
+    return { kind: 'boxes', boxes: [
+      part(px(0, 10, 0, 16, 11, 16), 'down'), // basin floor
+      part(px(0, 11, 0, 16, 16, 2), 'up'), part(px(0, 11, 14, 16, 16, 16), 'up'),
+      part(px(0, 11, 2, 2, 16, 14), 'up'), part(px(14, 11, 2, 16, 16, 14), 'up'),
+      part(px(4, 4, 4, 12, 10, 12), 'north'), part(spout, 'north'),
+    ] };
+  }
   if (name === 'air' || name === 'cave_air' || name === 'void_air' || name === 'structure_void' || name === 'light_block' || /^light_block_/.test(name) || name === 'barrier' || name === 'allow' || name === 'deny' || name === 'border_block') return { kind: 'none' };
   if (name === 'water' || name === 'flowing_water' || name === 'lava' || name === 'flowing_lava') {
     const depth = Number(st(states, 'liquid_depth') ?? 0);

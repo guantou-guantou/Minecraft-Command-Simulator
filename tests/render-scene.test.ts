@@ -154,3 +154,46 @@ test('chests, signs and beds are drawn from the entity textures of the pack', as
   const bed = bounds('textures/entity/bed/red');
   assert.deepEqual([bed[0][0], bed[0][1], bed[2][0], bed[2][1], bed[1][1]], [8, 9, 0, 1, 0.5625], 'one bed half fills its cell and is 9 pixels high');
 });
+
+function containerMesh(id: string, facing: number) {
+  const pack = new PackData();
+  const textures = id === 'barrel' ? { north: 'lid', south: 'base', east: 'side', west: 'side', up: 'side', down: 'side' }
+    : id === 'hopper' ? { up: 'rim', down: 'inside', side: 'outside' }
+    : { north: 'side', south: 'horizontal', east: 'vertical', west: 'side', up: 'top', down: 'top' };
+  pack.blocks[id] = { textures };
+  for (const key of Object.values(textures)) pack.terrain[key] = { textures: key };
+  const out: import('../src/render/mesh.ts').Batches = new Map();
+  sceneBatches(world([[0, 0, 0, id, { facing_direction: facing }]]), pack, {}, out);
+  return out;
+}
+
+test('container faces: one outlet only, barrel grain follows the lid on all six axes', () => {
+  for (const [facing, axis] of [1, 1, 2, 2, 0, 0].entries()) {
+    const end = facing % 2;
+    for (const id of ['dispenser', 'dropper', 'barrel']) {
+      const out = containerMesh(id, facing);
+      const front = out.get(id === 'barrel' ? 'lid' : facing < 2 ? 'vertical' : 'horizontal')!;
+      assert.equal(front.positions.length, 18);
+      assert.ok(front.positions.every((v, i) => i % 3 !== axis || v === end));
+      assert.equal(tris(out), 12);
+      if (id !== 'barrel') {
+        assert.ok(!out.has(facing < 2 ? 'horizontal' : 'vertical'));
+      } else {
+        const side = out.get('side')!;
+        assert.equal(side.positions.length, 72);
+        for (let i = 0; i < 24; i++) assert.equal(side.positions[i * 3 + axis], side.uvs[i * 2 + 1] ? 1 - end : end);
+      }
+    }
+  }
+});
+
+test('hopper: recessed floor, open rim and five outlet directions', () => {
+  for (const [facing, axis] of [[0, 1], [2, 2], [3, 2], [4, 0], [5, 0]]) {
+    const shape = boxes(shapeOf('minecraft:hopper', { facing_direction: facing }, none))!;
+    assert.equal(shape.length, 7);
+    assert.equal(shape.at(-1)![axis + (facing % 2) * 3], (facing % 2) * 16);
+    const out = containerMesh('hopper', facing);
+    assert.equal(out.get('rim')!.positions.length, 4 * 18);
+    assert.ok(out.get('inside')!.positions.every((v, i) => i % 3 !== 1 || v === 11 / 16));
+  }
+});

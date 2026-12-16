@@ -61,17 +61,6 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
       const missing = 'textures/blocks/__missing__';
       faces = { north: missing, south: missing, east: missing, west: missing, up: missing, down: missing };
     }
-    if (/command_block$/.test(block.id)) {
-      const skip = new Set<FaceName>();
-      const cb = Number(block.states.facing_direction ?? 0);
-      for (const [f, d] of NEIGHBOURS) {
-        const n = get(x + d[0], y + d[1], z + d[2]);
-        if (n && shapeOpaque(n.id, n.states, near, shapes)) skip.add(f);
-      }
-      commandBlockBatches([x, y, z], cb, block.states.conditional_bit === true || block.states.conditional_bit === 1, faces, skip, out);
-      stats.drawn++;
-      continue;
-    }
     if (/(^|_)chest$/.test(block.id) && !/minecart/.test(block.id)) faces = orientFront(faces, (['north', 'south', 'east', 'west'].includes(String(block.states['minecraft:cardinal_direction'])) ? block.states['minecraft:cardinal_direction'] : 'south') as FaceName);
     const cell: Vec3 = [x, y, z];
     stats.drawn++;
@@ -84,6 +73,23 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
       for (const [f, d] of NEIGHBOURS) {
         const n = get(x + d[0], y + d[1], z + d[2]);
         if (n && shapeOpaque(n.id, n.states, near, shapes)) skip.add(f);
+      }
+      const facing = Number(block.states.facing_direction);
+      if (/command_block$/.test(block.id)) {
+        commandBlockBatches(cell, Number(block.states.facing_direction ?? 0), block.states.conditional_bit === true || block.states.conditional_bit === 1, faces, skip, out);
+        continue;
+      }
+      if (/^(minecraft:)?barrel$/.test(block.id)) {
+        // The lid is north in blocks.json. The side texture's top edge meets the lid.
+        axialCube(cell, FACING[facing] ?? FACING[1], faces.north, faces.south, faces.east, skip, out);
+        continue;
+      }
+      if (/^(minecraft:)?(dispenser|dropper)$/.test(block.id)) {
+        // Bedrock stores two alternative mouths in south (horizontal) and east (vertical).
+        const front = FACING_NAMES[facing] ?? 'north';
+        const side = faces.north;
+        const mouth = front === 'up' || front === 'down' ? faces.east : faces.south;
+        faces = { up: faces.up, down: faces.down, north: side, east: side, west: side, south: side, [front]: mouth };
       }
       boxBatches(cell, [0, 0, 0], [1, 1, 1], faces, skip, out, shape.tint ?? (/^grass_block$|^minecraft:grass_block$/.test(block.id) ? GRASS_TOP : undefined), shape.alpha);
       continue;
@@ -103,7 +109,11 @@ export function sceneBatches(world: World, pack: PackData, opts: SceneOptions = 
         const n = get(x + d[0], y + d[1], z + d[2]);
         if (n && shapeOpaque(n.id, n.states, near, shapes)) skip.add(f);
       }
-      boxBatches(cell, b.lo, b.hi, faces, skip, out, shape.tint, shape.alpha, edge, shape.tintAll);
+      // Only the rim uses hopper_top. The pack stores the basin interior in down.
+      const boxFaces = b.topTexture
+        ? { ...faces, up: faces[b.topTexture], down: faces.north }
+        : faces;
+      boxBatches(cell, b.lo, b.hi, boxFaces, skip, out, shape.tint, shape.alpha, edge, shape.tintAll);
     }
   }
   return stats;
@@ -121,7 +131,8 @@ function shapeOpaque(id: string, states: Record<string, unknown>, near: Neighbou
 
 const NORMAL: Record<FaceName, Vec3> = { east: [1, 0, 0], west: [-1, 0, 0], up: [0, 1, 0], down: [0, -1, 0], south: [0, 0, 1], north: [0, 0, -1] };
 /** facing_direction of a command block: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east. */
-const FACING: Vec3[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+const FACING_NAMES: FaceName[] = ['down', 'up', 'north', 'south', 'west', 'east'];
+const FACING = FACING_NAMES.map((face) => NORMAL[face]);
 const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /**
@@ -130,13 +141,16 @@ const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[
  * `faces` is the blocks.json entry: north = front, south = back, east = side, up = conditional side.
  */
 export function commandBlockBatches(cell: Vec3, facing: number, conditional: boolean, faces: Record<FaceName, string>, skip: Set<FaceName>, out: Batches): void {
-  const f = FACING[facing] ?? FACING[2];
+  axialCube(cell, FACING[facing] ?? FACING[2], faces.north, faces.south, conditional ? faces.up : faces.east, skip, out);
+}
+
+function axialCube(cell: Vec3, f: Vec3, front: string, back: string, side: string, skip: Set<FaceName>, out: Batches): void {
   const c: Vec3 = [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5];
   for (const name of Object.keys(NORMAL) as FaceName[]) {
     if (skip.has(name)) continue;
     const n = NORMAL[name];
     const along = n[0] * f[0] + n[1] * f[1] + n[2] * f[2];
-    const texture = along > 0 ? faces.north : along < 0 ? faces.south : conditional ? faces.up : faces.east;
+    const texture = along > 0 ? front : along < 0 ? back : side;
     const up: Vec3 = along !== 0 ? (Math.abs(f[1]) === 1 ? [0, 0, -1] : [0, 1, 0]) : f;
     const right = cross3(up, n);
     const at = (r: number, u: number): Vec3 => [0, 1, 2].map((i) => c[i] + n[i] * 0.5 + right[i] * r * 0.5 + up[i] * u * 0.5) as Vec3;
