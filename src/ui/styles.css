@@ -142,6 +142,9 @@ tr { vertical-align: top; }
 .aipane { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
 .aihead { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .aifile { margin-left: auto; opacity: 0.8; font-size: 12px; }
+.acp-folder { display: flex; align-items: center; gap: 4px; }
+.acp-folder input { flex: 1; min-width: 0; }
+.acp-folder span, .acp-folder button { flex: none; }
 .aiset { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border, var(--line-strong)); border-radius: 4px; }
 .ailist { flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .aimsg { padding: 6px 8px; border-radius: 4px; background: rgba(127, 127, 127, 0.12); }

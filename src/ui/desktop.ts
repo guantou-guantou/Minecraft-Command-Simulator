@@ -172,6 +172,7 @@ export interface DesktopApi {
   packList(dir: string): Promise<string[]>;
   /** A file of the configured pack, as text or base64; null when it is missing or outside the pack. */
   packRead(rel: string, kind?: 'text' | 'base64'): Promise<string | null>;
+  aiChooseWorkingFolder(current: string): Promise<string | null>;
   aiGetSettings(): Promise<AiSettings>;
   /** `key`: undefined keeps the saved key, an empty string removes it. */
   aiSetSettings(change: Partial<Omit<AiSettings, 'hasKey' | 'canEncrypt' | 'acpEnvNames' | 'acpEnvRev'>> & { key?: string; envSet?: Record<string, string>; envRemove?: string[] }): Promise<{ settings?: AiSettings; error?: string }>;

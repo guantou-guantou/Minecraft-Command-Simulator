@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('desktop', {
   packChoose: () => ipcRenderer.invoke('pack:choose'),
   packList: (dir) => ipcRenderer.invoke('pack:list', dir),
   packRead: (rel, kind) => ipcRenderer.invoke('pack:read', rel, kind),
+  aiChooseWorkingFolder: (current) => ipcRenderer.invoke('ai:choose-working-folder', current),
   aiGetSettings: () => ipcRenderer.invoke('ai:get-settings'),
   aiSetSettings: (change) => ipcRenderer.invoke('ai:set-settings', change),
   aiChat: (id, messages, opts) => ipcRenderer.invoke('ai:chat', id, messages, opts),

@@ -125,6 +125,15 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     };
   }, []);
 
+  const browseWorkingFolder = async () => {
+    try {
+      const folder = await desktop?.aiChooseWorkingFolder(form.acpCwd.trim());
+      if (folder) setForm((prev) => ({ ...prev, acpCwd: folder }));
+    } catch (e) {
+      setNote({ ok: false, text: (e as Error).message });
+    }
+  };
+
   /** Saves the form; resolves to the saved settings (the state is only updated in the next drawing), or null when saving failed. */
   const saveSettings = async (): Promise<AiSettings | null> => {
     const r = await desktop?.aiSetSettings({ enabled: form.enabled, baseUrl: form.baseUrl, model: form.model, includeScript: form.includeScript, backend: form.backend, acpCommand: form.acpCommand, acpArgs: form.acpArgs, acpCwd: form.acpCwd, ...(form.key ? { key: form.key } : {}) });
@@ -366,7 +375,12 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
             <>
               <div className="nxrow"><span className="nxlabel">{t('ai.acpCommand')}</span><input style={{ flex: 1 }} value={form.acpCommand} onChange={(e) => setForm({ ...form, acpCommand: e.target.value })} /></div>
               <div className="nxrow"><span className="nxlabel">{t('ai.acpArgs')}</span><input style={{ flex: 1 }} value={form.acpArgs} onChange={(e) => setForm({ ...form, acpArgs: e.target.value })} /></div>
-              <div className="nxrow"><span className="nxlabel">{t('ai.acpCwd')}</span><input style={{ flex: 1 }} placeholder={t('ai.acpCwdHint')} value={form.acpCwd} onChange={(e) => setForm({ ...form, acpCwd: e.target.value })} /></div>
+              <div className="acp-folder">
+                <span>{t('ai.acpCwd')}</span>
+                <input aria-label={t('ai.acpCwd')} placeholder={t('ai.acpCwdHint')} title={form.acpCwd || t('ai.acpCwdHint')}
+                  value={form.acpCwd} onChange={(e) => setForm({ ...form, acpCwd: e.target.value })} />
+                <button type="button" onClick={() => void browseWorkingFolder()}>{t('ai.browseCwd')}</button>
+              </div>
               <div className="nxhead">{t('ai.acpEnv')}</div>
               {settings.acpEnvNames.map((n) => <div className="nxrow" key={n}><span>{n} = ••••</span><button onClick={() => void changeEnv({ envRemove: [n] })}>{t('ai.acpEnvRemove')}</button></div>)}
               <div className="nxrow">

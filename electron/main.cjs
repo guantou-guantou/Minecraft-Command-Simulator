@@ -440,6 +440,11 @@ function registerIpc() {
     }
   });
   ipcMain.handle('ai:get-settings', () => aiView());
+  ipcMain.handle('ai:choose-working-folder', async (_e, current) => {
+    const defaultPath = typeof current === 'string' && path.isAbsolute(current) ? current : undefined;
+    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   ipcMain.handle('ai:set-settings', (_e, change) => {
     if (!change || typeof change !== 'object') return { error: 'Bad settings' };
     try {
