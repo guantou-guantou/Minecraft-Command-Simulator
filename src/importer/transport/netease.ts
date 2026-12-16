@@ -38,6 +38,8 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { parseInventoryTransaction } from '../netease/inventory-transaction.ts';
 import { stackContainerForBlock } from '../container-support.ts';
 import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
+import { ABILITY_FLYING, buildRequestAbility, parseUpdateAbilities, type AbilitiesSnapshot } from '../netease/abilities.ts';
+import { buildBlockPickRequest } from '../netease/block-pick.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { ConsoleSessionOptions, SendOutcome, SendResult, TargetTickingAreaOptions, Transport, TransportStats } from '../transport.ts';
 import { CommandPacer } from '../runner.ts';
@@ -966,6 +968,8 @@ export class NeteaseTransport implements Transport {
       }
       await this.link.flush();
     }
+    const mode = await this.ensureCreativeFlight().catch((err) => ({ ok: false, detail: err instanceof Error ? err.message : String(err) }));
+    if (!mode.ok) process.stderr.write(`[mode] ${mode.detail}\n`);
   }
 
   /**
@@ -1029,6 +1033,12 @@ export class NeteaseTransport implements Transport {
       try {
         let bits = DEFAULT_INPUT_DATA;
         if (this.pendingHandledTeleport) { bits |= 1n << 37n; this.pendingHandledTeleport = false; }
+        if (this.creativeFlightRequested) {
+          bits |= 1n << 42n;
+          if (this.abilitySnapshot && !this.abilitySnapshot.flying && Date.now() - this.lastFlightRequestAt > 1000) {
+            this.requestFlyingAbility();
+          }
+        }
         this.link.send(buildPlayerAuthInput({
           pitch: this.selfPitch,
           yaw: this.selfYaw,
@@ -1066,6 +1076,10 @@ export class NeteaseTransport implements Transport {
   private selfPitch = 0;
   private selfYaw = 0;
   private authTick = 0n;
+  /** Set after /gamemode creative and a RequestAbility(184) flying request. */
+  private creativeFlightRequested = false;
+  private abilitySnapshot: AbilitiesSnapshot | null = null;
+  private lastFlightRequestAt = 0;
   /** `NC_SIGN_ECHO` 判别实验用：最近一次收到的编辑态 56 原文。 */
   private lastEditorPacket: Uint8Array | null = null;
   /** NC_STACK_AUTO 用：从 window 0 的 InventoryContent 里取的第一个非空槽位（stack_id）。 */
@@ -1845,7 +1859,7 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: '', item: current };
   }
 
-  /** Anvil naming costs one XP level in survival; without it the server returns InvalidCraftResult. */
+  /** The anvil works in every non-spectator mode. Survival-like modes may charge an XP level; the creative importer still tops up one level as a safeguard. */
   private async ensureAnvilExperience(): Promise<void> {
     await this.sendBatch(['xp 1L @s'], { lingerMs: 0 }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 30));
@@ -1938,8 +1952,9 @@ export class NeteaseTransport implements Transport {
     let current = await this.setHotbarItemAndRead(state.workSlot, spec.id, spec.count, spec.data);
     if (!current) return { ok: false, detail: `放物品 ${spec.id} 后没收到槽 ${state.workSlot} 的背包快照` };
     // Name the plain base first, using the verified name-only anvil path, before
-    // appending server-generated enchant/trim NBT. The anvil still needs one XP
-    // level for the naming request (see ensureAnvilExperience).
+    // appending server-generated enchant/trim NBT. Anvils, smithing tables and
+    // enchanting work in all non-spectator modes; a one-level top-up remains only
+    // as a safeguard for modes that charge XP.
     if (spec.customName) {
       const renamed = await this.renameWorkSlotItem(state, current, spec.customName);
       if (!renamed.ok || !renamed.item) return renamed;
@@ -2824,6 +2839,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
   private onPackets(packets: Uint8Array[]) {
     for (const packet of packets) {
       const id = packet[0];
+      if (process.env.NC_TRACE_IDS === '1') process.stderr.write(`[trace-in] id=${id} len=${packet.length}\n`);
       if (id === 0x05) {
         const r = new Reader(packet);
         r.u8();
@@ -3147,6 +3163,15 @@ const TARGET_TICK_NAME = 'mcsimtarget';
           this.selfPitch = mv.pitch;
           this.selfYaw = mv.yaw;
           this.pendingHandledTeleport = true;
+        }
+      }
+      if (id === 187) {
+        const abilities = parseUpdateAbilities(packet);
+        if (abilities) {
+          this.abilitySnapshot = abilities;
+          if (process.env.NC_DEBUG || this.creativeFlightRequested) {
+            process.stderr.write(`[abilities] flying=${abilities.flying} mayFly=${abilities.mayFly} layers=${abilities.layers.map((l) => `${l.layer}:${l.abilities.toString(16)}/${l.values.toString(16)}`).join(',')}\n`);
+          }
         }
       }
       if (id === 21) {
@@ -3884,6 +3909,46 @@ const TARGET_TICK_NAME = 'mcsimtarget';
 
   retryCount(): number {
     return this.containerOpenRetries;
+  }
+
+  /** Ask the server to set the flying ability (ability 9, bool). Throttled by the caller. */
+  private requestFlyingAbility(): void {
+    if (!this.link) return;
+    this.lastFlightRequestAt = Date.now();
+    this.link.send(buildRequestAbility(ABILITY_FLYING, true));
+    void this.link.flush();
+  }
+
+  /** Ask the server for creative mode; the auth ticker then keeps StartFlying set on every frame. */
+  async ensureCreativeFlight(): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (this.creativeFlightRequested && this.abilitySnapshot?.flying) return { ok: true, detail: 'creative flight active' };
+    if (!this.creativeFlightRequested) {
+      const results = await this.sendBatch(['gamemode creative @s'], { lingerMs: 0 }).catch(() => undefined);
+      if (!results?.length || results[0].outcome !== 'ok') {
+        return { ok: false, detail: `gamemode creative ${results?.[0]?.outcome ?? 'send-error'}` };
+      }
+      this.creativeFlightRequested = true;
+    }
+    // The ability id is a signed varint32: 9 must be ZigZag-encoded. A raw 9 decodes as -5
+    // and the server silently ignores the request. Confirmed on the live server 2026-12-17.
+    this.requestFlyingAbility();
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      if (this.abilitySnapshot?.flying) return { ok: true, detail: 'creative flight active' };
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return { ok: false, detail: 'creative requested but UpdateAbilities did not confirm flying' };
+  }
+
+  /** Send BlockPickRequest(34) for a block in reach; the server updates window 0 with the item. */
+  async pickBlockWithData(pos: [number, number, number], hotbarSlot: number): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (hotbarSlot < 0 || hotbarSlot > 8) return { ok: false, detail: 'hotbar slot must be 0..8' };
+    this.link.send(buildBlockPickRequest({ pos, withData: true, hotbarSlot }));
+    await this.link.flush();
+    if (process.env.NC_DEBUG) process.stderr.write(`[pick] BlockPickRequest pos=${pos.join(',')} withData=true slot=${hotbarSlot}\n`);
+    return { ok: true, detail: `BlockPickRequest(34) withData hotbar=${hotbarSlot} sent` };
   }
 
   async probe() {

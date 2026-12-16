@@ -147,6 +147,16 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     o.onPermission?.({ state: 'granted', attempts, waitedMs: Date.now() - startedWait });
   }
 
+  if (transport.ensureCreativeFlight) {
+    try {
+      const mode = await transport.ensureCreativeFlight();
+      if (!mode.ok) process.stderr.write(`[mode] 创造模式飞行设置未确认：${mode.detail}\n`);
+      else if (mode.detail) process.stderr.write(`[mode] ${mode.detail}\n`);
+    } catch (err) {
+      process.stderr.write(`[mode] 创造模式飞行设置异常：${err instanceof Error ? err.message : String(err)}\n`);
+    }
+  }
+
   const teleportBot = async (pos: [number, number, number], label = 'teleport'): Promise<boolean> => {
     if (!o.teleport?.name) return false;
     if (transport.moveTo) {

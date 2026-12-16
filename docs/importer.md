@@ -482,7 +482,11 @@ The packet is 92 bytes with no input flags. Two details are not in the public pr
    Omitting the reserved byte shifts everything after `delta` by one and the server answers
    `Disconnect(180)` within a second.
 2. **`InputFlagStartFlying` (bit 42) must be set on every frame.** Without it the server refuses to
-   treat the player as flying and keeps pulling the position down.
+   treat the player as flying and keeps pulling the position down. Sending that bit alone is not
+   enough: on 2026-12-17 `UpdateAbilities(187)` still reported `flying=false` and the player sank a
+   block every few seconds until the bot also sent `RequestAbility(184)` for ability 9 with a
+   **ZigZag-encoded** ability id (raw 9 decodes as -5 and is dropped). After the corrected request,
+   the marker test stayed at the same block through three seconds, and `flying=true` was confirmed.
 
 `input_data` is **not** a bitfield on the wire: it is a count followed by the ids of the set flags
 (`varuint32 count`, then `zigzag varint32` per id). Sending zero flags is one byte, `00`.
@@ -493,6 +497,10 @@ Two more facts about interactions (measured, not documented):
   Sending the click alone leaves the edit session open but uncommitted.
 - Stand **in front of** the target block, one block lower, and face it. Standing inside the block,
   or not facing it, makes the server ignore the interaction.
+
+- `BlockPickRequest(34)` carries its `BlockPos` as three ZigZag varints. Its Y must be ZigZag too;
+  writing Y as unsigned pointed the pick at the wrong block. A corrected request returned the
+  source block's picked item with its `Items` NBT and a `(+DATA)` marker in the display lore.
 
 `MobEquipment(31)` is also required: without it the server's idea of "what this player is holding"
 stays at its default, which shows other players a bot holding an item forever and can make a
@@ -579,8 +587,10 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   `CraftRecipeOptional` + `consume` + `place` request renames it. The third action must place the
   result back into the **source slot**; placing into the first empty slot answers `status=50`.
   The third 148 lists the new stack id and `custom_name` (container 12, same slot).
-- Anvil naming also costs one XP level in survival. With zero levels the server rejects the third
-  anvil request with `status=9` (`InvalidCraftResult`), which looks like an invalid name but is not.
+- The anvil, smithing table and enchanting work in every non-spectator mode. Some modes charge an XP
+  level for anvil naming; without one the server can reject the third anvil request with `status=9`
+  (`InvalidCraftResult`), which looks like an invalid name but is not. The bot therefore stays in
+  creative flight and still tops up one XP level before naming as a safeguard.
   `ensureAnvilExperience()` sends `xp 1L @s` immediately before each console naming operation; the
   importer already requires command permission for `setblock`/`replaceitem`. A live test with the
   bot at zero XP then created the combined named/enchanted/trimmed item successfully.

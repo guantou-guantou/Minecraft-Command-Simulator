@@ -62,6 +62,8 @@ export interface Transport {
   /** Fixed console with its own ticking area. One session covers all containers and signs. */
   beginConsole?(options: ConsoleSessionOptions): Promise<{ ok: boolean; detail: string }>;
   endConsole?(): Promise<{ ok: boolean; detail: string }>;
+  /** Switch to creative and keep flight active; the runner calls this after the op check. */
+  ensureCreativeFlight?(): Promise<{ ok: boolean; detail: string }>;
   /** 进服时服务端给的权限表（目前只有网易传输层有）；没有就返回 null。 */
   permissions?(): { build: boolean; teleport: boolean; raw: Record<string, unknown> } | null;
   /** Optional in-game action-bar message (NetEase uses titleraw actionbar). May contain newlines and § colours. */
