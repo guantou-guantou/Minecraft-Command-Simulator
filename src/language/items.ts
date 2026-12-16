@@ -77,12 +77,36 @@ export const CLEAR_ORDER: string[] = [
   slotKey('slot.weapon.offhand', 0),
 ];
 
+export const COLORED_SHULKER_BOX_IDS = [
+  'minecraft:white_shulker_box',
+  'minecraft:orange_shulker_box',
+  'minecraft:magenta_shulker_box',
+  'minecraft:light_blue_shulker_box',
+  'minecraft:yellow_shulker_box',
+  'minecraft:lime_shulker_box',
+  'minecraft:pink_shulker_box',
+  'minecraft:gray_shulker_box',
+  'minecraft:light_gray_shulker_box',
+  'minecraft:cyan_shulker_box',
+  'minecraft:purple_shulker_box',
+  'minecraft:blue_shulker_box',
+  'minecraft:brown_shulker_box',
+  'minecraft:green_shulker_box',
+  'minecraft:red_shulker_box',
+  'minecraft:black_shulker_box',
+] as const;
+
+export const SHULKER_BOX_IDS = [
+  'minecraft:shulker_box',
+  'minecraft:undyed_shulker_box',
+  ...COLORED_SHULKER_BOX_IDS,
+] as const;
+
 export const CONTAINER_SIZE: Record<string, number> = {
   'minecraft:chest': 27,
   'minecraft:trapped_chest': 27,
   'minecraft:barrel': 27,
-  'minecraft:shulker_box': 27,
-  'minecraft:undyed_shulker_box': 27,
+  ...Object.fromEntries(SHULKER_BOX_IDS.map((id) => [id, 27])),
   'minecraft:dispenser': 9,
   'minecraft:dropper': 9,
   'minecraft:hopper': 5,

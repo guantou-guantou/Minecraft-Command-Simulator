@@ -36,6 +36,7 @@ import { joinSequence } from '../netease/join.ts';
 import { buildConsoleBankCommands, buildConsoleCommands, cleanupConsoleCommands, cloneCommand, copyCommand, CONSOLE_FLOOR_BLOCK, makeConsoleBankLayout, makeConsoleLayout, type ConsoleBankLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { parseInventoryTransaction } from '../netease/inventory-transaction.ts';
+import { stackContainerForBlock } from '../container-support.ts';
 import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import type { AuthProvider, Identity } from '../auth/types.ts';
 import type { ConsoleSessionOptions, SendOutcome, SendResult, TargetTickingAreaOptions, Transport, TransportStats } from '../transport.ts';
@@ -1680,15 +1681,18 @@ export class NeteaseTransport implements Transport {
     }
     // 即使本批失败，也尝试把用户原来寄存的物品放回去；workSlot 被占时 place 会失败，物品仍留在 staging。
     if (state.borrow && !state.borrow.restored) {
+      // 失败时铁砧/箱子界面可能还开着；先关闭，否则打不开 staging 箱。
+      await this.closeCurrentContainer().catch(() => undefined);
       // 此时机器人可能还在目标位；staging 箱在控制台，必须回去才打得开。
       const back = await this.moveTo([state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]]).catch(() => false);
       if (!back) notes.push('没能回到控制台，暂无法取回寄存物');
     }
     if (state.borrow) {
-      if (!state.tainted) {
-        await this.sendBatch([`replaceitem entity @s slot.hotbar ${state.workSlot} air 1 0`], { lingerMs: 0 }).catch(() => undefined);
-        await wait(100);
-      }
+      // 无论会话是否 tainted，workSlot 里的内容都是本会话生成的临时物品：
+      // 原物品已经寄存在 staging 箱里。关闭失败界面后，临时物品可能被服务端退回
+      // workSlot；必须先清掉这个保留槽，才能把原物品放回去。
+      await this.sendBatch([`replaceitem entity @s slot.hotbar ${state.workSlot} air 1 0`], { lingerMs: 0 }).catch(() => undefined);
+      await wait(100);
       const restored = await this.restoreStagingItem(state).catch(() => false);
       if (!restored) {
         ok = false;
@@ -1805,11 +1809,18 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: '', item: current };
   }
 
+  /** Anvil naming costs one XP level in survival; without it the server returns InvalidCraftResult. */
+  private async ensureAnvilExperience(): Promise<void> {
+    await this.sendBatch(['xp 1L @s'], { lingerMs: 0 }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 80));
+  }
+
   private async renameWorkSlotItem(state: ConsoleSessionState, item: InvSlot, name: string): Promise<ItemBuildResult> {
     const stand: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+    await this.ensureAnvilExperience();
     if (!(await this.moveTo(stand))) return { ok: false, detail: `rename: 传送到铁砧站位 ${stand.join(' ')} 失败` };
     await new Promise((r) => setTimeout(r, 150));
-    const renamed = await this.anvilRename(name, { slot: state.workSlot, pos: state.layout.anvil, src: item, held: state.opener });
+    const renamed = await this.anvilRename(name, { slot: state.workSlot, pos: state.layout.anvil, src: item });
     if (!renamed.ok) return { ok: false, detail: renamed.detail };
     await this.closeCurrentContainer();
     const result = pickRenamedInventoryStack(this.lastAnvilContainers, state.workSlot, name);
@@ -1890,15 +1901,18 @@ export class NeteaseTransport implements Transport {
   private async prepareWorkbenchItem(state: ConsoleSessionState, spec: ConsoleItemSpec): Promise<ItemBuildResult> {
     let current = await this.setHotbarItemAndRead(state.workSlot, spec.id, spec.count, spec.data);
     if (!current) return { ok: false, detail: `放物品 ${spec.id} 后没收到槽 ${state.workSlot} 的背包快照` };
-    if (spec.enchantments) {
-      const enchanted = await this.applyEnchantmentsToWorkSlot(state, current, spec.enchantments);
-      if (!enchanted.ok || !enchanted.item) return enchanted;
-      current = enchanted.item;
-    }
+    // Name the plain base first, using the verified name-only anvil path, before
+    // appending server-generated enchant/trim NBT. The anvil still needs one XP
+    // level for the naming request (see ensureAnvilExperience).
     if (spec.customName) {
       const renamed = await this.renameWorkSlotItem(state, current, spec.customName);
       if (!renamed.ok || !renamed.item) return renamed;
       current = renamed.item;
+    }
+    if (spec.enchantments) {
+      const enchanted = await this.applyEnchantmentsToWorkSlot(state, current, spec.enchantments);
+      if (!enchanted.ok || !enchanted.item) return enchanted;
+      current = enchanted.item;
     }
     if (spec.trim) {
       const trimmed = await this.applyTrimToWorkSlot(state, current, spec.trim);
@@ -1978,6 +1992,8 @@ export class NeteaseTransport implements Transport {
         const rid = await this.placeChestSource(src, task.block);
         if (!rid) return failAll(`console: 源箱 ${src.join(',')} 拿不到 runtime id`);
         rids[i] = rid;
+        const sourceContainer = stackContainerForBlock(task.block.id);
+        if (sourceContainer === undefined) return failAll(`console: 容器 ${task.block.id} 暂无工作台容器映射`);
 
         const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
         if (ordinary.length) {
@@ -1990,6 +2006,7 @@ export class NeteaseTransport implements Transport {
         for (const item of task.items.filter((v) => v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
           const source = await this.setHotbarItemAndRead(state.workSlot, item.id, item.count, item.data);
           if (!source) return failAll(`console: 放物品后没收到槽 ${state.workSlot} 的背包快照`);
+          await this.ensureAnvilExperience();
           const renamed = await this.anvilRename(item.customName!, { slot: state.workSlot, pos: state.layout.anvil, src: source });
           if (!renamed.ok) return failAll('console: ' + renamed.detail);
           await this.closeCurrentContainer();
@@ -2005,7 +2022,7 @@ export class NeteaseTransport implements Transport {
           const tr = await this.awaitStackResponse(2500);
           if (!tr || tr.status !== 0) return failAll('console: 改名物品 take ' + raw(40, tr ? 'status=' + tr.status : 'timeout'));
           const place = new StackRequest(41)
-            .place(result.count, { container: 60, slot: 0, stackId: result.stackId }, { container: 7, slot: item.slot, stackId: 0 })
+            .place(result.count, { container: 60, slot: 0, stackId: result.stackId }, { container: sourceContainer, slot: item.slot, stackId: 0 })
             .withCause(-1);
           this.link!.send(place.build()); await this.link!.flush();
           const pr = await this.awaitStackResponse(2500);
@@ -2023,7 +2040,7 @@ export class NeteaseTransport implements Transport {
           const opened = await this.openAt(src, state.opener, { keepHeld: true, ridOverride: rid });
           if (!opened) return failAll('console: 没打开源箱');
           await wait(300);
-          const moved = await this.moveInventoryItemToContainer(state, built.item, 29, 7, item.slot, `item:${item.slot}`);
+          const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `item:${item.slot}`);
           if (!moved.ok) return failAll('console: ' + moved.detail);
           await this.closeCurrentContainer();
           await wait(250);
@@ -2355,6 +2372,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
           source = this.invSlots.find((v) => v.slot === workSlot && v.netId !== 0);
         }
         if (!source) return { ok: false, detail: `console: 放物品后没收到槽 ${workSlot} 的背包快照` };
+        await this.ensureAnvilExperience();
         const renamed = await this.anvilRename(name, { slot: workSlot, pos: layout.anvil });
         if (!renamed.ok) return { ok: false, detail: 'console: ' + renamed.detail };
         await closeOpen();
@@ -2720,7 +2738,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       .withCause(3);
     this.link.send(r3.build()); await this.link.flush();
     const s3 = await this.awaitStackResponse(2500);
-    if (!s3 || s3.status !== 0) return { ok: false, detail: 'anvilRename: req3 status=' + (s3 ? s3.status : 'timeout') };
+    if (!s3 || s3.status !== 0) return { ok: false, detail: 'anvilRename: req3 status=' + (s3 ? s3.status : 'timeout') + (s3?.status === 9 ? ' (InvalidCraftResult; anvil naming needs 1 XP level)' : '') };
     this.lastAnvilContainers = s3.containers ?? [];
     if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] containers=' + JSON.stringify(this.lastAnvilContainers) + '\n');
     return { ok: true, detail: `anvilRename ok name=${name} slot=${src.slot} count=${cnt}` };

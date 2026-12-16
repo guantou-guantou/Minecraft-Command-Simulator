@@ -14,6 +14,7 @@ import { containerProblem, CONTAINER_SIZE, maxStack } from '../language/items.ts
 import { containerItems } from '../nbt/items.ts';
 import { ENCHANT_DATA, conflictWith, enchantById } from '../engine/enchant-data.ts';
 import { trimMaterialItem, trimTemplateItem } from './trim-data.ts';
+import { containerExtraNbtFields, isConsoleNbtContainer } from './container-support.ts';
 import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 import type { ConsoleContainerTask, ConsoleItemSpec } from './console-task.ts';
@@ -288,7 +289,8 @@ function planContents(
     problems.push('unsupported block NBT');
   } else {
     let containerOk = true;
-    if (raw && Object.keys(raw).some(k => !containerFields.has(k))) {
+    const extraContainerFields = containerExtraNbtFields(block.id);
+    if (raw && Object.keys(raw).some(k => !containerFields.has(k) && !extraContainerFields.has(k))) {
       problems.push('additional block NBT');
       containerOk = false;
     }
@@ -306,7 +308,7 @@ function planContents(
         || item.count > maxStack(item.id) || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) {
         problems.push(`invalid item or slot ${slot}`);
       } else if (item.rawNbt || Object.keys(item.components).length) {
-        const spec = allowConsole && containerOk && block.id === 'minecraft:chest' ? nbtItemSpecOf(item) : null;
+        const spec = allowConsole && containerOk && isConsoleNbtContainer(block.id) ? nbtItemSpecOf(item) : null;
         if (!spec) problems.push(`unsupported item NBT in slot ${slot}`);
         else if ((spec.enchantments || spec.trim) && item.count !== 1) problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
         else valid.push({ slot, item, ...spec });
@@ -315,7 +317,7 @@ function planContents(
       }
     }
     const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined);
-    if (allowConsole && containerOk && block.id === 'minecraft:chest' && needsConsole) {
+    if (allowConsole && containerOk && isConsoleNbtContainer(block.id) && needsConsole) {
       const items: ConsoleItemSpec[] = valid.map((v) => ({
         slot: v.slot,
         id: v.item.id,

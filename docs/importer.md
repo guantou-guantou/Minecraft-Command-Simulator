@@ -579,6 +579,11 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   `CraftRecipeOptional` + `consume` + `place` request renames it. The third action must place the
   result back into the **source slot**; placing into the first empty slot answers `status=50`.
   The third 148 lists the new stack id and `custom_name` (container 12, same slot).
+- Anvil naming also costs one XP level in survival. With zero levels the server rejects the third
+  anvil request with `status=9` (`InvalidCraftResult`), which looks like an invalid name but is not.
+  `ensureAnvilExperience()` sends `xp 1L @s` immediately before each console naming operation; the
+  importer already requires command permission for `setblock`/`replaceitem`. A live test with the
+  bot at zero XP then created the combined named/enchanted/trimmed item successfully.
 - Opening a chest after the anvil works, but **not while holding a stale snapshot of the renamed
   item**: its NBT and stack id changed, and the server answers with a window-0 inventory refresh
   instead of `ContainerOpen`. Use an unchanged hotbar item (or a genuinely empty hotbar slot) to
@@ -590,15 +595,17 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   now completes on the live server and logs `consoleImport ok`. A new session then read the target
   chest back: slot 1 held the renamed item with its 87-byte NBT buffer containing the expected
   custom name.
-- The importer uses this workbench for chest items with supported NBT (the GUI/CLI live paths pass
-  `nbtItems: true` to the planner): `tag.display.Name`, `tag.ench`, `tag.Trim`, and combinations of
-  those fields. The whole chest is rebuilt on the workbench — ordinary stacks via `replaceitem`,
-  named stacks via the anvil, enchantments via `/enchant`, trims via a smithing table — then copied
-  to the target with the source chest's block states. Planning gives those items a
-  `consoleContainers` task and the runner counts their slots in `containerSlots`/`itemSlots`.
-  Scope remains narrow: only `minecraft:chest`; heads, banners, nested containers, unknown tags and
-  other container types still degrade. Enchanted/trimmed stacks must be count 1, and conflicting or
-  over-level enchantments are rejected at planning time.
+- The importer uses this workbench for supported container items with NBT (the GUI/CLI live paths
+  pass `nbtItems: true` to the planner): `tag.display.Name`, `tag.ench`, `tag.Trim`, and combinations
+  of those fields. The whole container is rebuilt on the workbench — ordinary stacks via
+  `replaceitem`, named stacks via the anvil, enchantments via `/enchant`, trims via a smithing
+  table — then copied to the target with the source container's block states. Planning gives those
+  items a `consoleContainers` task and the runner counts their slots in
+  `containerSlots`/`itemSlots`. Supported container types are chest, trapped chest, barrel, hopper,
+  dispenser, dropper, and all 16 dyed shulker boxes plus the undyed and base shulker IDs (capacity is
+  5/9/27 per `CONTAINER_SIZE`). Heads, banners, nested containers, unknown tags and other container
+  types still degrade. Enchanted/trimmed stacks must be count 1, and conflicting or over-level
+  enchantments are rejected at planning time.
 - Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
   `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
   next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
@@ -628,6 +635,20 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   - slot 0: diamond sword, `ench` sharpness 5 + unbreaking 3;
   - slot 1: diamond chestplate, `Trim` material `gold` / pattern `sentry`;
   - slot 2: plain apple ×5.
+
+### Additional container types (measured 2026-12-16)
+
+- Stack-request container ids are not the same as window types, and the protocol-898 server uses
+  different ids from newer Bedrock enum tables. Measured: chest / trapped chest / hopper / dispenser
+  / dropper → `container 7`; barrel → `container 59`; every shulker box → `container 31`. Window
+  types observed: chest/barrel/shulker `0`, hopper `8`, dispenser `6`, dropper `7`.
+- The planner now accepts all shulker box colors, plus the shulker block-entity `facing` field, and
+  the console batch maps each task's `block.id` to the measured stack container id. The source
+  container is created with the target block type and states, read back, and only then copied.
+- Live verification: `compat64.bdx` imported at `[450,-60,800]` with 56 console workbench containers
+  (seven per container type), zero degraded blocks, 136/136 item slots, 120/120 container slots,
+  zero rejected/timeouts and `importComplete=true` (about 8.4 minutes). The earlier failure at
+  `302,-59,720` was the zero-XP anvil case described above, not a container-id problem.
 
 ### Fixed console batches (measured 2026-12-16)
 
@@ -758,8 +779,9 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
 2. **Item stacks (`ItemStackRequest`, packet 147).** The anvil-rename, chest-transfer, enchant and
    smithing-trim pieces work on the live rental server (see the section above), the cloned chest was
    read back after a reconnect, and the runner executes `consoleContainers` for chest items whose
-   supported NBT is `display.Name`, `ench`, `Trim`, or a combination. Heads, banners, nested
-   containers and non-chest containers still need their own working flows; commands cannot write
+   supported NBT is `display.Name`, `ench`, `Trim`, or a combination, for chest/trapped chest,
+   barrel, hopper, dispenser, dropper and every shulker box color. Heads, banners, nested containers
+   and container types outside that set still need their own working flows; commands cannot write
    those NBT fields.
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
