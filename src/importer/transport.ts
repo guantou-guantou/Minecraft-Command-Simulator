@@ -44,6 +44,8 @@ export interface ConsoleSessionOptions {
 
 export interface Transport {
   readonly kind: string;
+  /** The transport already applies `commandRatePerSecond` itself; the runner must not pace a second time. */
+  readonly pacesCommands?: boolean;
   /** A match requires a fresh server read. Verify mode cannot send edits. */
   syncSign?(task: SignTask, mode: 'write' | 'verify'): Promise<SignResult>;
   /** Placement-based write (NetEase): place a sign on a temporary workbench, clone it into place, then verify. */
@@ -55,13 +57,17 @@ export interface Transport {
   /** Batch rebuild: prepare up to four source chests on the fixed console, then clone/verify targets. */
   consoleContainers?(tasks: ConsoleContainerTask[]): Promise<ConsoleContainerResult[]>;
   /** Short-lived ticking area around the import target, used only while placing the initial blocks. */
-  beginTargetTickingArea?(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string }>;
+  beginTargetTickingArea?(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string; active?: boolean }>;
   endTargetTickingArea?(): Promise<{ ok: boolean; detail: string }>;
   /** Fixed console with its own ticking area. One session covers all containers and signs. */
   beginConsole?(options: ConsoleSessionOptions): Promise<{ ok: boolean; detail: string }>;
   endConsole?(): Promise<{ ok: boolean; detail: string }>;
   /** 进服时服务端给的权限表（目前只有网易传输层有）；没有就返回 null。 */
   permissions?(): { build: boolean; teleport: boolean; raw: Record<string, unknown> } | null;
+  /** Optional in-game action-bar message (NetEase uses titleraw actionbar). May contain newlines and § colours. */
+  actionbar?(text: string): Promise<void>;
+  /** Optional cumulative counter for HUD retry numbers (container opens/readbacks retried). */
+  retryCount?(): number;
   /** Reliable teleport (NetEase waits for the server position); falls back to a raw tp command. */
   moveTo?(pos: [number, number, number]): Promise<boolean>;
   probe(): Promise<{ ok: boolean; detail: string }>;

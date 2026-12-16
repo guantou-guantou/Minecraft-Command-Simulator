@@ -7,6 +7,9 @@ import type { SignResult, SignTask } from './nbt/sign.ts';
 import type { SendResult, Transport } from './transport.ts';
 import type { ConsoleContainerResult } from './console-task.ts';
 import { CLIENT_PACKET_BUDGET, buildCommandBlockUpdate } from './netease/block-entity.ts';
+import { ProgressPanel, type ActionbarPhase } from './progress-panel.ts';
+
+export { formatActionBar, type ActionbarPhase } from './progress-panel.ts';
 
 export interface JournalEntry {
   phase: PhaseKind;
@@ -167,13 +170,26 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     }
   };
 
-  // 初始放置阶段用短时目标常加载区。它只覆盖目标区块，命令阶段结束就拆掉；
+  // 初始放置阶段用短时目标常加载区；含命令方块时会保留到 78 内容写完、flush 后再拆。
   // 之后固定控制台使用自己的小常加载区，符合“目标不长期 tick”的方案。
   let targetTickStarted = false;
+  let targetTickingActive = false;
+  const endTargetTick = async (): Promise<void> => {
+    if (!targetTickStarted || !transport.endTargetTickingArea) return;
+    targetTickStarted = false;
+    try {
+      const r = await transport.endTargetTickingArea();
+      if (!r.ok) process.stderr.write(`[ticking] 目标常加载移除未确认：${r.detail}\n`);
+    } catch (err) {
+      process.stderr.write(`[ticking] 目标常加载移除异常：${err instanceof Error ? err.message : String(err)}\n`);
+    }
+    targetTickingActive = false;
+  };
   if (plan.signMode !== 'verify' && plan.bounds && transport.beginTargetTickingArea) {
     targetTickStarted = true;
     try {
       const r = await transport.beginTargetTickingArea(plan.bounds);
+      targetTickingActive = r.active === true;
       process.stderr.write(`[ticking] ${r.ok ? '' : '跳过：'}${r.detail}\n`);
     } catch (err) {
       process.stderr.write(`[ticking] 目标常加载异常（继续逐批传送）：${err instanceof Error ? err.message : String(err)}\n`);
@@ -209,7 +225,11 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     rejectedCommands: [...(o.previous?.rejectedCommands ?? [])],
     longCommandBlocks: [],
   };
-  const pacer = new CommandPacer(o.commandRatePerSecond ?? 2400);
+  const panel = new ProgressPanel(plan, { startedAt: started });
+  const retryBase = typeof transport.retryCount === 'function' ? transport.retryCount() : 0;
+  // NetEase already paces every command in its transport; pacing again here halved throughput.
+  // Keep the old double-paced timing for command-block structures until the 78-content path is verified again.
+  const pacer = new CommandPacer(transport.pacesCommands && !plan.commandBlocks?.length ? 0 : (o.commandRatePerSecond ?? 2400));
   // 服务端只加载玩家附近约一两百格：大建筑如果只在开头 tp 一次，远处批次的 fill 会被判无效
   // （实测「另一个大文件没按区块分区」= 整片被拒）。所以按批中心挪人，阈值 NC_TP_RADIUS。
   const tpRadius = Number(process.env.NC_TP_RADIUS ?? 48);
@@ -229,18 +249,53 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   const batchTimeoutMs = Number(process.env.NC_BATCH_TIMEOUT_MS ?? o.batchTimeoutMs ?? 60_000);
   let doneBatches = 0;
   let progress = 0;
+  let lastActionAt = 0;
+  let lastActionText = '';
+  let currentActionPhase: ActionbarPhase = 'prepare';
+  let actionbarBusy = false;
+  const showActionBar = async (phase: ActionbarPhase, force = false): Promise<void> => {
+    currentActionPhase = phase;
+    if (typeof transport.actionbar !== 'function' || process.env.NC_ACTIONBAR === '0' || actionbarBusy) return;
+    const now = Date.now();
+    const interval = Math.max(0, Number(process.env.NC_ACTIONBAR_INTERVAL_MS ?? 600));
+    if (!force && now - lastActionAt < interval) return;
+    if (typeof transport.retryCount === 'function') {
+      panel.setRetries(Math.max(0, transport.retryCount() - retryBase));
+    }
+    const text = panel.render(phase, now);
+    if (!force && text === lastActionText) return;
+    lastActionAt = now;
+    lastActionText = text;
+    actionbarBusy = true;
+    try {
+      await pacerCount(pacer, 1);
+      await transport.actionbar(text);
+    } catch {
+      /* The HUD must never abort an import. */
+    } finally {
+      actionbarBusy = false;
+    }
+  };
+  const finalActionBar = async (phase: ActionbarPhase): Promise<void> => {
+    while (actionbarBusy) await new Promise((r) => setTimeout(r, 25));
+    await showActionBar(phase, true);
+  };
+  await showActionBar('prepare', true);
+  let phaseLoopDone = false;
   try {
   for (const [phaseIndex, phase] of plan.phases.entries()) {
     if (phaseIndex > 0 && o.phaseGapMs !== 0) await new Promise<void>((r) => setTimeout(r, o.phaseGapMs ?? 400));
     for (let i = 0; i < phase.batches.length; i++) {
       if (doneBatches < resumeFrom) {
+        panel.resumeCommandBatch(phase.kind, phase.batches[i]);
         progress += phase.batches[i].length;
         doneBatches += 1;
         continue;
       }
       if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
+      const batchStartedAt = Date.now();
       const target = phase.batchCenters?.[i] ?? null;
-      if (target && (!standing || !near(standing, target))) await moveTo(target);
+      if ((!targetTickingActive || plan.commandBlocks?.length) && target && (!standing || !near(standing, target))) await moveTo(target);
       await pacerCount(pacer, phase.batches[i].length);
       // 看门狗：一批卡住超过 batchTimeoutMs 就当作断线，抛出去让上层重连续导。
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -278,20 +333,18 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       });
       progress += results.length;
       doneBatches++;
+      panel.recordCommandBatch(phase.kind, phase.batches[i], results, Date.now() - batchStartedAt);
       o.onBatchDone?.(doneBatches, summary);
       o.onProgress?.(progress, total, phase.kind);
+      await showActionBar(phase.kind);
       if (o.batchDelayMs) await new Promise<void>((r) => setTimeout(r, o.batchDelayMs));
     }
   }
+  phaseLoopDone = true;
   } finally {
-    if (targetTickStarted && transport.endTargetTickingArea) {
-      try {
-        const r = await transport.endTargetTickingArea();
-        if (!r.ok) process.stderr.write(`[ticking] 目标常加载移除未确认：${r.detail}\n`);
-      } catch (err) {
-        process.stderr.write(`[ticking] 目标常加载移除异常：${err instanceof Error ? err.message : String(err)}\n`);
-      }
-    }
+    // Command-block content packets are sent after this loop. Keeping the target loaded until they
+    // are flushed avoids silently dropping 78 packets for command blocks in far chunks.
+    if (!phaseLoopDone || !plan.commandBlocks?.length) await endTargetTick();
   }
   // 命令方块的内容只能用 78 号包写（命令写不了 NBT）。方块本身在上面的 setblock/fill 里已经放好，
   // 所以在全部阶段结束后统一补发。
@@ -362,6 +415,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
             const pkt = buildCommandBlockUpdate({ position: cb.pos, ...cb.spec }, { maxPacket: Number.MAX_SAFE_INTEGER });
             sender.sendRawPacket(pkt);
             summary.commandBlocksSent++;
+            panel.recordCommandBlock(cb.spec.command.trim().length > 0);
             if (long) summary.longCommandBlocks.push({ pos: cb.pos, chars: cb.spec.command.length, bytes: pkt.length });
             const d = standing ? dist(cb.pos, standing).toFixed(1) : '?';
             process.stderr.write(`[cmdblock] → ${where} 距机器人 ${d} 格 mode=${cb.spec.mode} redstone=${cb.spec.needsRedstone} delay=${cb.spec.tickDelay} cmd=${JSON.stringify(cb.spec.command.slice(0, 80))}${cb.spec.command.length > 80 ? `…(共 ${cb.spec.command.length} 字符)` : ''} 包长=${pkt.length}B\n`);
@@ -370,6 +424,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
           }
         }
         await settleQueue();
+        await showActionBar('restore');
       }
     }
   }
@@ -380,10 +435,12 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     try {
       await flusher.flush?.();
     } catch (err) {
+      await endTargetTick();
       return finish(summary, started, `command-block flush failed: ${String(err)}`);
     }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_CMDBLOCK_LINGER_MS ?? 1200)));
   }
+  await endTargetTick();
   // 方案 A：固定控制台 + 常加载区；先在控制台做一批（最多 4 个），再逐个去目标搬运/回读。
   // 兼容没有这套 API 的传输层，下面仍保留旧的逐任务回退路径。
   const batchConsole = Boolean(transport.beginConsole && transport.endConsole && transport.consoleContainers && transport.writeSignsPlaced);
@@ -411,6 +468,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     let failure: string | null = null;
     let consoleStarted = false;
     let processedSigns = 0;
+    let actionTicker: ReturnType<typeof setInterval> | undefined;
     try {
       const begin = await transport.beginConsole!({ bounds, floorY });
       if (!begin.ok) {
@@ -419,19 +477,27 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       } else {
         consoleStarted = true;
         process.stderr.write(`[console] ${begin.detail}\n`);
+        if (typeof transport.actionbar === 'function' && process.env.NC_ACTIONBAR !== '0') {
+          await showActionBar('items', true);
+          const tickMs = Math.max(250, Number(process.env.NC_ACTIONBAR_HEARTBEAT_MS ?? 1500));
+          actionTicker = setInterval(() => { void showActionBar(currentActionPhase, true); }, tickMs);
+        }
         for (const group of chunksOf(containers, 4)) {
           if (o.shouldStop?.()) { failure = 'stopped by the caller'; break; }
+          const groupStartedAt = Date.now();
           let results: ConsoleContainerResult[];
           try {
             results = await transport.consoleContainers!(group);
           } catch (error) {
-            const detail = `控制台箱子批次异常：${error instanceof Error ? error.message : String(error)}`;
+            const detail = `控制台容器批次异常：${error instanceof Error ? error.message : String(error)}`;
             results = group.map(() => ({ ok: false, detail }));
             process.stderr.write(`[console] ${detail}\n`);
           }
+          const perTaskMs = (Date.now() - groupStartedAt) / Math.max(1, group.length);
           for (let i = 0; i < group.length; i++) {
             const task = group[i];
             const r = results[i] ?? { ok: false, detail: '控制台没有返回结果' };
+            panel.recordContainerTask(task, r.ok, perTaskMs);
             if (r.ok) {
               summary.itemSlotsOk += task.items.length;
               summary.containerSlotsOk += task.items.length;
@@ -441,15 +507,17 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
             }
             progress++;
             o.onProgress?.(progress, total, 'items');
+            await showActionBar('items');
           }
           if (results.length !== group.length || results.some((r) => !r.ok)) {
-            if (!failure) failure = '控制台箱子批次失败';
+            if (!failure) failure = '控制台容器批次失败';
             break;
           }
         }
         if (!failure && signs.length && plan.signMode === 'write') {
           for (const group of chunksOf(signs, 4)) {
             if (o.shouldStop?.()) { failure = 'stopped by the caller'; break; }
+            const groupStartedAt = Date.now();
             let results: SignResult[];
             try {
               results = await transport.writeSignsPlaced!(group);
@@ -458,9 +526,11 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
               results = group.map(() => ({ sent: false, status: 'error' as const, detail }));
               process.stderr.write(`[console] ${detail}\n`);
             }
+            const perSignMs = (Date.now() - groupStartedAt) / Math.max(1, group.length);
             for (let i = 0; i < group.length; i++) {
               const task = group[i];
               const r = results[i] ?? { sent: false, status: 'error' as const, detail: '控制台没有返回结果' };
+              panel.recordSignTask(r.status === 'match', perSignMs);
               if (r.sent) summary.signsSent++;
               if (r.status === 'match') summary.signsMatched++;
               else summary.signFailures.push({ pos: task.pos, status: r.status, detail: r.detail });
@@ -468,6 +538,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
               processedSigns++;
               progress++;
               o.onProgress?.(progress, total, 'signs');
+              await showActionBar('signs');
             }
             if (results.length !== group.length || results.some((r) => r.status !== 'match')) {
               if (!failure) failure = '控制台告示牌批次失败';
@@ -480,6 +551,10 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       failure = `控制台会话异常：${error instanceof Error ? error.message : String(error)}`;
       process.stderr.write(`[console] ${failure}\n`);
     } finally {
+      if (actionTicker) {
+        clearInterval(actionTicker);
+        actionTicker = undefined;
+      }
       if (consoleStarted) {
         try {
           const end = await transport.endConsole!();
@@ -505,20 +580,26 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         o.onSign?.(task.pos, r);
         progress++;
         o.onProgress?.(progress, total, 'signs');
+        await showActionBar('signs');
       }
     }
+    await finalActionBar(failure ? 'failed' : 'done');
     return finish(summary, started, failure);
   }
 
   if (containers.length) {
     for (const task of containers) {
       if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
+      let taskOk = false;
+      let taskMs = 0;
       if (!transport.consoleContainer) {
         process.stderr.write(`[console] ${task.pos.join(',')} 当前传输方式不支持控制台导入\n`);
       } else {
+        const taskStartedAt = Date.now();
         try {
           const floorY = plan.bounds ? Math.min(plan.bounds.to[1] + 16, 300) : undefined;
           const result = await transport.consoleContainer(task, floorY === undefined ? undefined : { floorY });
+          taskOk = result.ok;
           if (result.ok) {
             summary.itemSlotsOk += task.items.length;
             summary.containerSlotsOk += task.items.length;
@@ -526,10 +607,14 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
           else process.stderr.write(`[console] ${task.pos.join(',')} ${result.detail}\n`);
         } catch (error) {
           process.stderr.write(`[console] ${task.pos.join(',')} ${error instanceof Error ? error.message : String(error)}\n`);
+        } finally {
+          taskMs = Date.now() - taskStartedAt;
         }
+        panel.recordContainerTask(task, taskOk, taskMs);
       }
       progress++;
       o.onProgress?.(progress, total, 'items');
+      await showActionBar('items');
     }
   }
   if (signs.length) {
@@ -557,15 +642,19 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     };
     for (const task of signs) {
       if (o.shouldStop?.()) return finish(summary, started, 'stopped by the caller');
+      const signStartedAt = Date.now();
       const result = await runSign(task);
+      panel.recordSignTask(result.status === 'match', Date.now() - signStartedAt);
       if (result.sent) summary.signsSent++;
       if (result.status === 'match') summary.signsMatched++;
       else summary.signFailures.push({ pos: task.pos, status: result.status, detail: result.detail });
       o.onSign?.(task.pos, result);
       o.onProgress?.(++progress, total, 'signs');
+      await showActionBar('signs');
       if (result.status === 'disconnected') return finish(summary, started, '告示牌阶段断线，请重新回读确认');
     }
   }
+  await finalActionBar('done');
   return finish(summary, started, null);
 }
 

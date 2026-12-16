@@ -118,7 +118,7 @@ export interface ImportPlan {
   signs: SignTask[];
   /** 整个结构（非空气方块）的包围盒；导入器临时工作台放到它上方。 */
   bounds?: { from: Vec3; to: Vec3 };
-  /** 需要控制台工作台重建的箱子（含 display.Name 物品）；默认关闭，由真实导入路径开启。 */
+  /** 需要控制台工作台重建的容器（含 display.Name 物品）；默认关闭，由真实导入路径开启。 */
   consoleContainers: ConsoleContainerTask[];
   phases: PlanPhase[];
   /** 需要额外发 CommandBlockUpdate(78) 的命令方块（命令通道写不了它们的内容）。 */
@@ -521,7 +521,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     }
   }
 
-  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个箱子里的命名/附魔/纹饰物品将用控制台工作台导入`);
+  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个容器里的命名/附魔/纹饰物品将用控制台工作台导入`);
 
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');

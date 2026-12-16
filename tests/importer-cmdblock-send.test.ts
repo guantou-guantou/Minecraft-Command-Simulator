@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runPlan } from '../src/importer/runner.ts';
-import type { ImportPlan } from '../src/importer/plan.ts';
+import { planImport, type ImportPlan } from '../src/importer/plan.ts';
+import type { BdxCell } from '../src/bdx/bdx.ts';
+import type { Transport } from '../src/importer/transport.ts';
 
 const block = (i: number, command: string) => ({
   pos: [i, 64, 0] as [number, number, number],
@@ -84,5 +86,77 @@ test('命令方块：按位置分组，机器人逐组走过去再写（服务�
     assert.match(log[idx[2]], /tp @a\[name="Bot"\] 41 66 0/);
   } finally {
     for (const k of ['NC_CMDBLOCK_GAP_MS', 'NC_CMDBLOCK_SETTLE_MS', 'NC_CMDBLOCK_LINGER_MS', 'NC_CMDBLOCK_MOVE_MS']) delete process.env[k];
+  }
+});
+
+
+test('命令方块：目标常加载区在 78 内容包全部发完并 flush 之后才移除', async () => {
+  process.env.NC_CMDBLOCK_SETTLE_MS = '0';
+  process.env.NC_CMDBLOCK_LINGER_MS = '0';
+  process.env.NC_CMDBLOCK_GAP_MS = '0';
+  const command: BdxCell = {
+    pos: [3, 64, 0],
+    block: {
+      id: 'minecraft:command_block',
+      states: { facing_direction: 2 },
+      cb: { command: 'say kept', name: '', delay: 0, power: 'needs_redstone', firstTick: false, track: true, line: 0, rotation: [0, 0] },
+    } as never,
+  };
+  const plan = planImport([{ pos: [0, 64, 0], block: { id: 'minecraft:stone', states: {} } as never }, command], [], { at: [0, 0, 0] });
+  const events: string[] = [];
+  const transport = {
+    kind: 'fake',
+    pacesCommands: true,
+    stats: { sent: 0, rejected: 0, timeouts: 0, disconnected: 0 },
+    sendBatch: async (commands: string[]) => {
+      events.push(...commands.map((c) => `cmd:${c}`));
+      return commands.map((c) => ({ command: c, outcome: 'ok' as const, at: 0, ms: 0 }));
+    },
+    sendRawPacket: () => events.push('raw'),
+    flush: async () => events.push('flush'),
+    beginTargetTickingArea: async () => { events.push('tick:begin'); return { ok: true, detail: 'target', active: true }; },
+    endTargetTickingArea: async () => { events.push('tick:end'); return { ok: true, detail: 'target' }; },
+    probe: async () => ({ ok: true, detail: '' }),
+    send: async () => ({ command: '', outcome: 'ok' as const, at: 0, ms: 0 }),
+    close: async () => undefined,
+  } as unknown as Transport;
+  try {
+    await runPlan(transport, plan, { waitForPermission: false, commandRatePerSecond: 0 });
+    const rawAt = events.indexOf('raw');
+    const endAt = events.indexOf('tick:end');
+    assert.ok(rawAt >= 0, `expected a 78 packet, events=${JSON.stringify(events)}`);
+    assert.ok(endAt > rawAt, `target ticking area ended before command-block content: ${JSON.stringify(events)}`);
+  } finally {
+    for (const k of ['NC_CMDBLOCK_SETTLE_MS', 'NC_CMDBLOCK_LINGER_MS', 'NC_CMDBLOCK_GAP_MS']) delete process.env[k];
+  }
+});
+
+
+test('命令方块：只有有内容的内容进入数据进度', async () => {
+  process.env.NC_CMDBLOCK_SETTLE_MS = '0';
+  process.env.NC_CMDBLOCK_LINGER_MS = '0';
+  process.env.NC_CMDBLOCK_GAP_MS = '0';
+  const bars: string[] = [];
+  const transport = {
+    kind: 'fake',
+    pacesCommands: true,
+    stats: { sent: 0, rejected: 0, timeouts: 0, disconnected: 0 },
+    sendBatch: async (commands: string[]) => commands.map((c) => ({ command: c, outcome: 'ok' as const, at: 0, ms: 0 })),
+    sendRawPacket: () => undefined,
+    flush: async () => undefined,
+    actionbar: async (text: string) => { bars.push(text); },
+    probe: async () => ({ ok: true, detail: '' }),
+    send: async () => ({ command: '', outcome: 'ok' as const, at: 0, ms: 0 }),
+    close: async () => undefined,
+  } as unknown as Transport;
+  try {
+    const p = plan([block(0, 'say content'), block(1, '   ')]);
+    await runPlan(transport, p, { waitForPermission: false, commandRatePerSecond: 0 });
+    const last = bars.at(-1) ?? '';
+    assert.match(last, /数据 .*§f1\/1 §a100%/);
+    assert.match(last, /命令方块 §f1\/1/);
+    assert.doesNotMatch(last, /命令方块 §f[01]\/2/);
+  } finally {
+    for (const k of ['NC_CMDBLOCK_SETTLE_MS', 'NC_CMDBLOCK_LINGER_MS', 'NC_CMDBLOCK_GAP_MS']) delete process.env[k];
   }
 });

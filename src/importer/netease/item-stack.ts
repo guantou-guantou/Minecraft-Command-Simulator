@@ -19,7 +19,7 @@ import { Writer } from '../net/bytes.ts';
 /** 容器槽位类型（协议里的 `ContainerSlotType`）。 */
 export const SlotType = {
   inventory: 12,      // hotbar_and_inventory
-  container: 7,       // 箱子/潜影盒这类容器
+  container: 7,       // 方块容器（箱子、潜影盒等）
   hotbar: 12,
   armor: 6,
   offhand: 11,

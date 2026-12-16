@@ -272,6 +272,7 @@ export class NeteaseLink implements Link {
 
 export class NeteaseTransport implements Transport {
   readonly kind = 'netease';
+  readonly pacesCommands = true;
   readonly stats: TransportStats = { sent: 0, rejected: 0, timeouts: 0, disconnected: 0 };
   private readonly o: NeteaseTransportOptions;
   private session: RaknetSession | null = null;
@@ -449,10 +450,18 @@ export class NeteaseTransport implements Transport {
    * 于是后续所有交互都因为"离得太远"被拒——之前很多次测试就是死在这里。
    * 这里每次发完都等服务端回 `MovePlayer`，距离对不上就重试。
    */
-  async moveTo(target: [number, number, number], yaw?: number, pitch = 0): Promise<boolean> {
+  async moveTo(target: [number, number, number], yaw?: number, pitch = 0, tolerance = 6, skipWithin = 0): Promise<boolean> {
     if (!this.link) return false;
     const who = this.identity?.displayName;
     if (!who) return false;
+    if (yaw === undefined) {
+      const already = Math.hypot(
+        this.selfPos[0] - (target[0] + 0.5),
+        this.selfPos[1] - (target[1] + 1.62),
+        this.selfPos[2] - (target[2] + 0.5),
+      );
+      if (already < skipWithin) return true;
+    }
     const tries = Number(process.env.NC_TP_TRIES ?? 3);
     for (let i = 0; i < tries; i += 1) {
       const rotation = yaw === undefined ? '' : ` ${yaw} ${pitch}`;
@@ -465,7 +474,7 @@ export class NeteaseTransport implements Transport {
           this.selfPos[1] - (target[1] + 1.62),
           this.selfPos[2] - (target[2] + 0.5),
         );
-        if (d < 6) {
+        if (d < tolerance) {
           if (process.env.NC_DEBUG) process.stderr.write(`[tp] 第 ${i + 1} 次成功，距目标 ${d.toFixed(1)} 格\n`);
           return true;
         }
@@ -1071,6 +1080,8 @@ export class NeteaseTransport implements Transport {
   private invSeq = 0;
   /** 最近一次 ContainerOpen（0x2e）的窗口信息。 */
   private containerOpen: { win: number; type: number } | null = null;
+  /** 控制台容器打开/回读的重试计数，供游戏内面板显示。 */
+  private containerOpenRetries = 0;
   /** 已打开容器窗口的内容槽位（来自 InventoryContent 的非 0 窗口）。 */
   private containerSlots: Array<{ slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array }> = [];
 
@@ -1101,7 +1112,7 @@ export class NeteaseTransport implements Transport {
     if (process.env.NC_DEBUG) process.stderr.write(`[openAt] pos=${p.join(',')} rid=${rid} eye=${eye.join(',')} face=${face}\n`);
     this.selfYaw = Math.atan2(-adx, adz) * 180 / Math.PI;
     this.selfPitch = Math.atan2(-ady, Math.sqrt(adx * adx + adz * adz)) * 180 / Math.PI;
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 70));
     const ridBig = BigInt(this.runtimeEntityId ?? '0');
     const sendAction = async (action: number, pos: number[], result: number[], fc: number) => {
       const aw = new Writer();
@@ -1124,7 +1135,7 @@ export class NeteaseTransport implements Transport {
       }
       mw.u8(slot); mw.u8(slot); mw.u8(0);
       this.link!.send(mw.end()); await this.link!.flush();
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => setTimeout(r, 35));
     };
     // 背包快照可能在关界面/传送之后才补发。先用旧快照选一下槽，服务端会回新的 window0；
     // 等到新快照后再选一次，点击里带的才是改名物品的当前 NBT。
@@ -1145,7 +1156,7 @@ export class NeteaseTransport implements Transport {
     const hotbar = src.slot < 9 ? src.slot : 0;
     if (process.env.NC_DEBUG) process.stderr.write(`[openAt] click +${Date.now() - t0}ms held slot=${src.slot} net=${src.netId} extra=${src.extra.length} inv=${this.invSlots.length}\n`);
     await sendAction(28, [ax, ay, az], [ax, ay, az], face);
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 20));
     {
       const aw = new Writer();
       aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
@@ -1153,15 +1164,15 @@ export class NeteaseTransport implements Transport {
       aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
       this.link.send(aw.end()); await this.link.flush();
     }
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 20));
     this.containerOpen = null;
     this.link.send(buildClickBlock([ax, ay, az], rid, eye, face, src.netId, off, hotbar, src.count, src.blockRt, src.extra));
     await this.link.flush();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 20));
     await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
-    for (let t = 0; t < 2500; t += 50) {
+    for (let t = 0; t < 2500; t += 25) {
       if (this.containerOpen) return this.containerOpen;
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 25));
     }
     return null;
   }
@@ -1193,7 +1204,7 @@ export class NeteaseTransport implements Transport {
     await this.sendBatch([`setblock ${ax2} ${ay2} ${az2} air`], { lingerMs: 100 }).catch(() => undefined);
     await this.sendBatch([`setblock ${ax2} ${ay2} ${az2} anvil`], { lingerMs: 100 }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 300));
-    // 传到工作台中央（站在平台地板上）：远端区块不会加载，铁砧/箱子也点不到。
+    // 传到工作台中央（站在平台地板上）：远端区块不会加载，铁砧/容器也点不到。
     const landed = await this.moveTo([layout.anvil[0] + 2, cy, layout.anvil[2]]);
     if (!landed) return { ok: false, detail: 'console: 没能传送到工作台' };
     // 平台自检：地板、铁砧正下方的支撑、铁砧本身都要在位；铁砧少一格支撑就会往下掉。
@@ -1278,7 +1289,7 @@ export class NeteaseTransport implements Transport {
 
   // ---- 固定控制台：稳定的槽位、读取与清理工具 ----
 
-  private async closeCurrentContainer(waitMs = 250): Promise<void> {
+  private async closeCurrentContainer(waitMs = 150): Promise<void> {
     if (!this.link || !this.containerOpen) return;
     const win = (this.containerOpen as { win: number }).win;
     const cw = new Writer();
@@ -1295,26 +1306,43 @@ export class NeteaseTransport implements Transport {
    */
   private async setHotbarItemAndRead(slot: number, id: string, count: number, data: number): Promise<InvSlot | undefined> {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    await this.sendBatch([`replaceitem entity @s slot.hotbar ${slot} air 1 0`], { lingerMs: 0 }).catch(() => undefined);
-    await wait(140);
     const seq = this.invSeq;
-    await this.sendBatch([`replaceitem entity @s slot.hotbar ${slot} ${id} ${count} ${data}`], { lingerMs: 0 }).catch(() => undefined);
+    await this.sendBatch([
+      `replaceitem entity @s slot.hotbar ${slot} air 1 0`,
+      `replaceitem entity @s slot.hotbar ${slot} ${id} ${count} ${data}`,
+    ], { lingerMs: 0 }).catch(() => undefined);
     const deadline = Date.now() + 2500;
     while (Date.now() < deadline) {
       if (this.invSeq > seq) {
         const found = this.invSlots.find((v) => v.slot === slot && v.netId !== 0);
         if (found) return found;
       }
-      await wait(50);
+      await wait(20);
     }
     return undefined;
   }
 
-  /** 打开一个容器并读取它的全部非空槽；读不到 InventoryContent 时返回 null。 */
+  /** 打开一个容器并读取它的全部非空槽；UI/运行时 ID 竞争时重试。 */
   private async readChestContent(pos: [number, number, number], held: InvSlot, ridOverride?: number): Promise<InvSlot[] | null> {
     if (!this.link || !this.joined) return null;
     this.containerSlots = [];
-    const opened = await this.openAt(pos, held, { keepHeld: true, ...(ridOverride !== undefined ? { ridOverride } : {}) });
+    let opened: { win: number; type: number } | null = null;
+    for (let attempt = 1; attempt <= 5 && !opened; attempt += 1) {
+      await this.closeCurrentContainer(60).catch(() => undefined);
+      // A delayed UpdateBlock can change the RID while we retry; recompute each time.
+      const currentRid = this.blockRids.get(pos.join(','));
+      const candidates = [currentRid, ridOverride].filter((v, i, all): v is number => v !== undefined && all.indexOf(v) === i);
+      const candidate = candidates.length ? candidates[(attempt - 1) % candidates.length] : undefined;
+      opened = await this.openAt(pos, held, { keepHeld: true, ...(candidate !== undefined ? { ridOverride: candidate } : {}) });
+      if (!opened) {
+        this.containerOpenRetries += 1;
+        process.stderr.write(`[console] 容器打开失败，重试 ${attempt}/5：${pos.join(',')}\n`);
+        if (process.env.NC_DEBUG) {
+          process.stderr.write(`[read] candidate=${candidate ?? 'none'} ridOverride=${ridOverride ?? 'none'} blockRids=${this.blockRids.get(pos.join(',')) ?? 'none'} open=${JSON.stringify(this.containerOpen)} self=${this.selfPos.map(n => n.toFixed(2)).join(',')}\n`);
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
     if (!opened) return null;
     let slots: InvSlot[] | null = null;
     const deadline = Date.now() + 2000;
@@ -1326,7 +1354,7 @@ export class NeteaseTransport implements Transport {
     return slots;
   }
 
-  /** 把箱子方块放好并等到它的 UpdateBlock runtime id；同状态重复 setblock 不会推 UpdateBlock。 */
+  /** 把容器方块放好并等到它的 UpdateBlock runtime id；同状态重复 setblock 不会推 UpdateBlock。 */
   private async placeChestSource(pos: [number, number, number], block: ConsoleContainerTask['block']): Promise<number | undefined> {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const key = pos.join(',');
@@ -1358,20 +1386,20 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: `槽位回读一致 (${a.length} 个非空槽)` };
   }
 
-  /** 源箱内容是否符合任务预期（至少检查槽位、数量、命名物品名）。 */
+  /** 源容器内容是否符合任务预期（至少检查槽位、数量、命名物品名）。 */
   private validateSourceChest(task: ConsoleContainerTask, slots: InvSlot[]): { ok: boolean; detail: string } {
-    if (slots.length !== task.items.length) return { ok: false, detail: `源箱非空槽数 ${slots.length} != 预期 ${task.items.length}` };
+    if (slots.length !== task.items.length) return { ok: false, detail: `源容器非空槽数 ${slots.length} != 预期 ${task.items.length}` };
     for (const item of task.items) {
       const got = slots.find((s) => s.slot === item.slot);
-      if (!got) return { ok: false, detail: `源箱缺少槽 ${item.slot}` };
-      if (got.count !== item.count) return { ok: false, detail: `源箱槽 ${item.slot} 数量 ${got.count} != ${item.count}` };
+      if (!got) return { ok: false, detail: `源容器缺少槽 ${item.slot}` };
+      if (got.count !== item.count) return { ok: false, detail: `源容器槽 ${item.slot} 数量 ${got.count} != ${item.count}` };
       if (item.customName && !Buffer.from(got.extra).includes(Buffer.from(item.customName, 'utf8'))) {
-        return { ok: false, detail: `源箱槽 ${item.slot} 没有命名 ${item.customName}` };
+        return { ok: false, detail: `源容器槽 ${item.slot} 没有命名 ${item.customName}` };
       }
       const nbtCheck = this.validateItemNbt(got, item);
-      if (!nbtCheck.ok) return { ok: false, detail: `源箱槽 ${item.slot} ${nbtCheck.detail}` };
+      if (!nbtCheck.ok) return { ok: false, detail: `源容器槽 ${item.slot} ${nbtCheck.detail}` };
     }
-    return { ok: true, detail: `源箱 ${slots.length} 槽` };
+    return { ok: true, detail: `源容器 ${slots.length} 槽` };
   }
 
   /** 在目标附近找一格脚下是空气、下面是实心方块的站位；找不到就返回 null，绝不挖目标。 */
@@ -1379,7 +1407,7 @@ export class NeteaseTransport implements Transport {
     const [x, y, z] = pos;
     // 先把目标区块带起来，再选站位；否则 testforblock 在未加载区块里会全部失败。
     if (!(await this.moveTo([x, safeY, z]))) return null;
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 100));
     const candidates: [number, number, number][] = [
       [x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z],
     ];
@@ -1473,7 +1501,7 @@ export class NeteaseTransport implements Transport {
    * 只在结构放置阶段临时把目标区块全部常加载。
    * 目标超过 100 区块时返回 skipped，由 runner 的逐批可靠传送继续兜底。
    */
-  async beginTargetTickingArea(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string }> {
+  async beginTargetTickingArea(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string; active?: boolean }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
     const minX = Math.min(bounds.from[0], bounds.to[0]);
     const maxX = Math.max(bounds.from[0], bounds.to[0]);
@@ -1485,7 +1513,7 @@ export class NeteaseTransport implements Transport {
     const z2 = Math.floor(maxZ / 16) * 16 + 15;
     const chunks = ((x2 - x1 + 1) / 16) * ((z2 - z1 + 1) / 16);
     if (chunks > 100) {
-      return { ok: true, detail: `目标跨 ${chunks} 个区块，超过单区 100 区块上限，跳过目标常加载` };
+      return { ok: true, detail: `目标跨 ${chunks} 个区块，超过单区 100 区块上限，跳过目标常加载`, active: false };
     }
     const y1 = Math.floor(Math.min(bounds.from[1], bounds.to[1])) - 1;
     const y2 = Math.ceil(Math.max(bounds.from[1], bounds.to[1])) + 1;
@@ -1496,10 +1524,10 @@ export class NeteaseTransport implements Transport {
     const added = results?.[1];
     this.targetTickingActive = added?.outcome === 'ok';
     if (!this.targetTickingActive) {
-      return { ok: false, detail: `目标常加载失败: ${added?.outcome ?? 'no result'} ${added?.message ?? ''}`.trim() };
+      return { ok: false, detail: `目标常加载失败: ${added?.outcome ?? 'no result'} ${added?.message ?? ''}`.trim(), active: false };
     }
     await new Promise((r) => setTimeout(r, 1200));
-    return { ok: true, detail: `目标常加载 ${chunks} 区块` };
+    return { ok: true, detail: `目标常加载 ${chunks} 区块`, active: true };
   }
 
   async endTargetTickingArea(): Promise<{ ok: boolean; detail: string }> {
@@ -1542,7 +1570,7 @@ export class NeteaseTransport implements Transport {
       const k = p.join(',');
       if (!seen.has(k)) { seen.add(k); checkPositions.push(p); }
     }
-    // 控制台位置必须是空的。发现有箱子/告示牌/铁砧等遗留物时绝不覆盖，避免把上一轮失败留下的物品删掉。
+    // 控制台位置必须是空的。发现容器/告示牌/铁砧等遗留物时绝不覆盖，避免把上一轮失败留下的物品删掉。
     let occupied: [number, number, number][] = [];
     for (let attempt = 0; attempt < 3; attempt++) {
       const checks = await this.sendBatch(checkPositions.map((p) => `testforblock ${p.join(' ')} air`), { lingerMs: 100 }).catch(() => null);
@@ -1606,7 +1634,7 @@ export class NeteaseTransport implements Transport {
     await this.waitBlockRid(layout.smithing, 2500);
 
     for (let t = 0; t < 2500 && !this.joinInvSlots; t += 100) await wait(100);
-    const baseline = this.joinInvSlots;
+    const baseline = this.joinInvSlots ?? (this.invSeq > 0 && this.invSlots.length === 0 ? [] : null);
     if (!baseline) {
       await this.sendBatch(cleanupConsoleCommands(layout), { lingerMs: 100 }).catch(() => undefined);
       await this.sendBatch([`tickingarea remove ${CONSOLE_TICK_NAME}`], { lingerMs: 100 }).catch(() => undefined);
@@ -1681,7 +1709,7 @@ export class NeteaseTransport implements Transport {
     }
     // 即使本批失败，也尝试把用户原来寄存的物品放回去；workSlot 被占时 place 会失败，物品仍留在 staging。
     if (state.borrow && !state.borrow.restored) {
-      // 失败时铁砧/箱子界面可能还开着；先关闭，否则打不开 staging 箱。
+      // 失败时铁砧/容器界面可能还开着；先关闭，否则打不开 staging 箱。
       await this.closeCurrentContainer().catch(() => undefined);
       // 此时机器人可能还在目标位；staging 箱在控制台，必须回去才打得开。
       const back = await this.moveTo([state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]]).catch(() => false);
@@ -1731,7 +1759,7 @@ export class NeteaseTransport implements Transport {
     mw.u8(slot); mw.u8(slot); mw.u8(0);
     this.link.send(mw.end());
     await this.link.flush();
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 40));
   }
 
   /** 等这一轮 window0 出现指定槽位；不使用旧快照里的物品信息。 */
@@ -1742,7 +1770,7 @@ export class NeteaseTransport implements Transport {
         const found = this.invSlots.find((v) => v.slot === slot && v.netId !== 0);
         if (found) return found;
       }
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 20));
     }
     return undefined;
   }
@@ -1795,31 +1823,39 @@ export class NeteaseTransport implements Transport {
     const entries = Object.entries(enchantments);
     if (!entries.length) return { ok: true, detail: '', item };
     await this.selectHotbarItem(state.workSlot, item);
-    let current = item;
-    for (const [name, level] of entries) {
-      const seq = this.invSeq;
-      const result = await this.sendBatch([`enchant @s ${name} ${level}`], { lingerMs: 0 }).catch(() => []);
-      if (!result[0] || result[0].outcome !== 'ok') {
-        return { ok: false, detail: `enchant ${name} ${level}: ${result[0]?.outcome ?? 'no result'}` };
+    const seq = this.invSeq;
+    // Commands in one batch execute in order. Send all enchants together, then wait for the
+    // inventory snapshot that contains the complete enchant list (intermediate snapshots are ignored).
+    const results = await this.sendBatch(entries.map(([name, level]) => `enchant @s ${name} ${level}`), { lingerMs: 0 }).catch(() => []);
+    const failed = results.find((r) => r.outcome !== 'ok');
+    if (failed) return { ok: false, detail: `enchant ${failed.command}: ${failed.outcome}` };
+    let current: InvSlot | undefined;
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      if (this.invSeq > seq) {
+        const found = this.invSlots.find((v) => v.slot === state.workSlot && v.netId !== 0);
+        if (found && this.validateItemNbt(found, { slot: state.workSlot, id: '', count: found.count, data: 0, enchantments }).ok) {
+          current = found;
+          break;
+        }
       }
-      const updated = await this.waitInventorySlot(state.workSlot, seq, 2500);
-      if (!updated) return { ok: false, detail: `enchant ${name} ${level}: 没收到新的物品快照` };
-      current = updated;
+      await new Promise((r) => setTimeout(r, 20));
     }
+    if (!current) return { ok: false, detail: 'enchant: 没收到完整附魔快照' };
     return { ok: true, detail: '', item: current };
   }
 
   /** Anvil naming costs one XP level in survival; without it the server returns InvalidCraftResult. */
   private async ensureAnvilExperience(): Promise<void> {
     await this.sendBatch(['xp 1L @s'], { lingerMs: 0 }).catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 30));
   }
 
   private async renameWorkSlotItem(state: ConsoleSessionState, item: InvSlot, name: string): Promise<ItemBuildResult> {
     const stand: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
     await this.ensureAnvilExperience();
-    if (!(await this.moveTo(stand))) return { ok: false, detail: `rename: 传送到铁砧站位 ${stand.join(' ')} 失败` };
-    await new Promise((r) => setTimeout(r, 150));
+    if (!(await this.moveTo(stand, undefined, 0, 6, 0.35))) return { ok: false, detail: `rename: 传送到铁砧站位 ${stand.join(' ')} 失败` };
+    await new Promise((r) => setTimeout(r, 30));
     const renamed = await this.anvilRename(name, { slot: state.workSlot, pos: state.layout.anvil, src: item });
     if (!renamed.ok) return { ok: false, detail: renamed.detail };
     await this.closeCurrentContainer();
@@ -1852,7 +1888,7 @@ export class NeteaseTransport implements Transport {
     if (!material) return { ok: false, detail: `trim: 材料 ${materialId} 没拿到背包快照` };
 
     if (!(await this.moveTo(state.layout.smithingStand))) return { ok: false, detail: `trim: 传送到锻造台站位 ${state.layout.smithingStand.join(' ')} 失败` };
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 60));
     const tableKey = state.layout.smithing.join(',');
     let rid = this.blockRids.get(tableKey);
     if (!rid) {
@@ -1890,7 +1926,7 @@ export class NeteaseTransport implements Transport {
     const output = crafted.containers?.find((c) => c.container === 12 && c.slot === state.workSlot && c.count === 1);
     await this.closeCurrentContainer();
     await this.moveTo([state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]]).catch(() => false);
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 30));
     if (!output) return { ok: false, detail: 'trim: craft 响应里没有成品槽' };
     return {
       ok: true, detail: '',
@@ -1961,10 +1997,33 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: '' };
   }
 
+  /** 打开控制台源容器：确认落点、关闭残留界面，并在超时后重试。 */
+  private async openConsoleSource(
+    state: ConsoleSessionState,
+    pos: [number, number, number],
+    rid: number,
+  ): Promise<{ win: number; type: number } | null> {
+    const center: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await this.closeCurrentContainer(80).catch(() => undefined);
+      await this.moveTo(center, undefined, 0, 0.9, 0.9).catch(() => false);
+      await new Promise((r) => setTimeout(r, 40));
+      const currentRid = this.blockRids.get(pos.join(','));
+      const candidates = [currentRid, rid].filter((v, i, all): v is number => v !== undefined && all.indexOf(v) === i);
+      const candidate = candidates[(attempt - 1) % Math.max(1, candidates.length)];
+      const opened = await this.openAt(pos, state.opener, { keepHeld: true, ...(candidate !== undefined ? { ridOverride: candidate } : {}) });
+      if (opened) return opened;
+      this.containerOpenRetries += 1;
+      process.stderr.write(`[console] 源容器打开失败，重试 ${attempt}/5：${pos.join(',')}\n`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return null;
+  }
+
   /**
-   * 固定控制台批量导入容器：先在控制台把一批（最多 4 个）源箱做好，
-   * 再逐个传送到目标位 copy、回读、确认后 move 掉源箱。
-   * 任何一步失败都不删除源箱，因此不会重演“失败后清理把物品一起清掉”。
+   * 固定控制台批量导入容器：先在控制台把一批（最多 4 个）源容器做好，
+   * 再逐个传送到目标位 copy、回读、确认后 move 掉源容器。
+   * 任何一步失败都不删除源容器，因此不会重演“失败后清理把物品一起清掉”。
    */
   async consoleContainers(tasks: ConsoleContainerTask[]): Promise<ConsoleContainerResult[]> {
     const state = this.consoleSession;
@@ -1974,8 +2033,8 @@ export class NeteaseTransport implements Transport {
     };
     if (!state || !this.link || !this.joined) return failAll('console: 控制台会话不可用');
     if (state.tainted) return failAll('console: 控制台会话已中止');
-    if (tasks.length > state.layout.sources.length) return failAll(`console: 单批最多 ${state.layout.sources.length} 个箱子`);
-    // 上一批结束时机器人停在目标位；先回到固定控制台，否则开不了铁砧/箱子。
+    if (tasks.length > state.layout.sources.length) return failAll(`console: 单批最多 ${state.layout.sources.length} 个容器`);
+    // 上一批结束时机器人停在目标位；先回到固定控制台，否则开不了铁砧/容器。
     if (!(await this.moveTo([state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]]))) {
       return failAll('console: 没能回到固定控制台');
     }
@@ -1990,7 +2049,7 @@ export class NeteaseTransport implements Transport {
       const src = state.layout.sources[i];
       try {
         const rid = await this.placeChestSource(src, task.block);
-        if (!rid) return failAll(`console: 源箱 ${src.join(',')} 拿不到 runtime id`);
+        if (!rid) return failAll(`console: 源容器 ${src.join(',')} 拿不到 runtime id`);
         rids[i] = rid;
         const sourceContainer = stackContainerForBlock(task.block.id);
         if (sourceContainer === undefined) return failAll(`console: 容器 ${task.block.id} 暂无工作台容器映射`);
@@ -1999,8 +2058,8 @@ export class NeteaseTransport implements Transport {
         if (ordinary.length) {
           const writes = ordinary.map((item) =>
             `replaceitem block ${src.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
-          await this.sendBatch(writes, { lingerMs: 120 }).catch(() => undefined);
-          await wait(200);
+          await this.sendBatch(writes, { lingerMs: 0 }).catch(() => undefined);
+          await wait(80);
         }
 
         for (const item of task.items.filter((v) => v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
@@ -2012,9 +2071,9 @@ export class NeteaseTransport implements Transport {
           await this.closeCurrentContainer();
           const result = pickRenamedInventoryStack(this.lastAnvilContainers, state.workSlot, item.customName!);
           if (!result) return failAll(`console: 改名响应里没有槽 ${state.workSlot}`);
-          const opened = await this.openAt(src, state.opener, { keepHeld: true, ridOverride: rid });
-          if (!opened) return failAll('console: 没打开源箱');
-          await wait(300);
+          const opened = await this.openConsoleSource(state, src, rid);
+          if (!opened) return failAll('console: 没打开源容器');
+          await wait(100);
           const take = new StackRequest(40)
             .take(result.count, { container: 29, slot: state.workSlot, stackId: result.stackId }, { container: 60, slot: 0, stackId: 0 })
             .withCause(-1);
@@ -2027,27 +2086,24 @@ export class NeteaseTransport implements Transport {
           this.link!.send(place.build()); await this.link!.flush();
           const pr = await this.awaitStackResponse(2500);
           if (!pr || pr.status !== 0) return failAll('console: 改名物品 place ' + raw(41, pr ? 'status=' + pr.status : 'timeout'));
-          await this.closeCurrentContainer();
-          await wait(250);
+          await this.closeCurrentContainer(100);
+          await wait(100);
         }
 
         for (const item of task.items.filter((v) => v.enchantments !== undefined || v.trim !== undefined)) {
           const built = await this.prepareWorkbenchItem(state, item);
           if (!built.ok || !built.item) return failAll('console: ' + built.detail);
-          const center: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
-          if (!(await this.moveTo(center))) return failAll('console: 没能回到源箱站位');
-          await wait(150);
-          const opened = await this.openAt(src, state.opener, { keepHeld: true, ridOverride: rid });
-          if (!opened) return failAll('console: 没打开源箱');
-          await wait(300);
+          const opened = await this.openConsoleSource(state, src, rid);
+          if (!opened) return failAll('console: 没打开源容器');
+          await wait(100);
           const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `item:${item.slot}`);
           if (!moved.ok) return failAll('console: ' + moved.detail);
-          await this.closeCurrentContainer();
-          await wait(250);
+          await this.closeCurrentContainer(100);
+          await wait(100);
         }
 
         const sourceSlots = await this.readChestContent(src, state.opener, rid);
-        if (!sourceSlots) return failAll(`console: 源箱 ${src.join(',')} 回读失败`);
+        if (!sourceSlots) return failAll(`console: 源容器 ${src.join(',')} 回读失败`);
         const valid = this.validateSourceChest(task, sourceSlots);
         if (!valid.ok) return failAll(`console: ${valid.detail}`);
         expected[i] = sourceSlots;
@@ -2064,41 +2120,42 @@ export class NeteaseTransport implements Transport {
         const stand = await this.findChestStand(task.pos, state.safeTargetY);
         if (!stand) {
           state.tainted = true;
-          results[i] = { ok: false, detail: 'console: 找不到箱子旁安全站位' };
-          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的箱子失败，本批中止' };
+          results[i] = { ok: false, detail: 'console: 找不到容器旁安全站位' };
+          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的容器失败，本批中止' };
           return results;
         }
-        await this.sendBatch([copyCommand(src, task.pos)], { lingerMs: 120 }).catch(() => undefined);
-        await wait(300);
-        let targetSlots = await this.readChestContent(task.pos, state.opener, rid);
+        await this.sendBatch([copyCommand(src, task.pos)], { lingerMs: 0 }).catch(() => undefined);
+        await wait(150);
+        const copyRid = this.blockRids.get(src.join(',')) ?? rid;
+        let targetSlots = await this.readChestContent(task.pos, state.opener, copyRid);
         let cmp = targetSlots ? this.chestContentsMatch(expected[i], targetSlots) : { ok: false, detail: '目标箱回读失败' };
         if (!cmp.ok) {
           // 目标区块/方块可能刚加载，源还在；重试一次 copy。
-          await this.sendBatch([copyCommand(src, task.pos)], { lingerMs: 120 }).catch(() => undefined);
-          await wait(300);
-          targetSlots = await this.readChestContent(task.pos, state.opener, rid);
+          await this.sendBatch([copyCommand(src, task.pos)], { lingerMs: 0 }).catch(() => undefined);
+          await wait(150);
+          targetSlots = await this.readChestContent(task.pos, state.opener, copyRid);
           cmp = targetSlots ? this.chestContentsMatch(expected[i], targetSlots) : { ok: false, detail: '目标箱回读失败' };
         }
         if (!cmp.ok) {
           state.tainted = true;
           results[i] = { ok: false, detail: `console: 目标 ${task.pos.join(',')} 回读不一致：${cmp.detail}` };
-          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的箱子失败，本批中止' };
+          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的容器失败，本批中止' };
           return results;
         }
-        // 目标已经通过内容回读，才允许 move 掉源箱；move 只用于清源，不用于第一次写入。
+        // 目标已经通过内容回读，才允许 move 掉源容器；move 只用于清源，不用于第一次写入。
         const moved = await this.sendBatch([cloneCommand(src, task.pos)], { lingerMs: 120 }).catch(() => null);
         if (!moved || moved[0]?.outcome !== 'ok') {
           state.tainted = true;
-          results[i] = { ok: false, detail: `console: 目标已回读成功，但源箱 ${src.join(',')} 清理失败，源保留` };
-          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的箱子失败，本批中止' };
+          results[i] = { ok: false, detail: `console: 目标已回读成功，但源容器 ${src.join(',')} 清理失败，源保留` };
+          for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的容器失败，本批中止' };
           return results;
         }
-        await wait(200);
-        results[i] = { ok: true, detail: `consoleContainer ok chest=${task.pos.join(',')} items=${task.items.length} ${cmp.detail}` };
+        await wait(100);
+        results[i] = { ok: true, detail: `consoleContainer ok container=${task.pos.join(',')} items=${task.items.length} ${cmp.detail}` };
       } catch (error) {
         state.tainted = true;
         results[i] = { ok: false, detail: 'console: ' + (error instanceof Error ? error.message : String(error)) };
-        for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的箱子失败，本批中止' };
+        for (let j = i + 1; j < results.length; j++) results[j] = { ok: false, detail: '前面的容器失败，本批中止' };
         return results;
       }
     }
@@ -2259,7 +2316,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       if (!candidate || !other) return { ok: false, detail: 'console: 热键栏没有可腾出的槽' };
       const usedSlots = new Set(task.items.map((item) => item.slot));
       const parkSlot = Array.from({ length: 27 }, (_, i) => i).find((s) => !usedSlots.has(s));
-      if (parkSlot === undefined) return { ok: false, detail: 'console: 工作台箱子没有空档寄存热键栏物品' };
+      if (parkSlot === undefined) return { ok: false, detail: 'console: 工作台容器没有空档寄存热键栏物品' };
       workSlot = candidate.slot;
       opener = other;
       borrow = { slot: workSlot, item: candidate, parkSlot, parkedStackId: 0, restored: false };
@@ -2330,7 +2387,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
     try {
       await this.sendBatch(buildCommands, { lingerMs: 150 }).catch(() => undefined);
       await wait(300);
-      // 工作台箱子必须和目标任务同方块状态，clone 过去才不会把朝向改掉。
+      // 工作台容器必须和目标任务同方块状态，clone 过去才不会把朝向改掉。
       this.blockRids.delete([cx, cy, cz].join(','));
       await step(`setblock ${cx} ${cy} ${cz} air`, 100);
       await step(`setblock ${cx} ${cy} ${cz} ${task.block.id}${fmtStates(task.block.states)}`, 150);
@@ -2350,7 +2407,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
 
       if (borrow && !(await parkBorrowed())) {
         cleanupPlatform = false;
-        return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台箱子' };
+        return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台容器' };
       }
 
       const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
@@ -2379,7 +2436,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         const result = pickRenamedInventoryStack(this.lastAnvilContainers, workSlot, name);
         if (!result) return { ok: false, detail: `console: 改名响应里没有槽 ${workSlot}` };
         const opened = await this.openAt(layout.container, heldOpener, { keepHeld: true });
-        if (!opened) return { ok: false, detail: 'console: 没打开工作台箱子' };
+        if (!opened) return { ok: false, detail: 'console: 没打开工作台容器' };
         await wait(300);
         const take = new StackRequest(10)
           .take(result.count, { container: 29, slot: workSlot, stackId: result.stackId }, { container: 60, slot: 0, stackId: 0 })
@@ -2403,7 +2460,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       }
       await this.sendBatch([cloneCommand(layout.container, task.pos)], { lingerMs: 150 }).catch(() => undefined);
       await wait(450);
-      return { ok: true, detail: `consoleContainer ok chest=${task.pos.join(',')} items=${task.items.length}` };
+      return { ok: true, detail: `consoleContainer ok container=${task.pos.join(',')} items=${task.items.length}` };
     } finally {
       await closeOpen().catch(() => undefined);
       if (borrow && !borrow.restored) {
@@ -2692,10 +2749,10 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       mw.varint(held.extra.length); mw.bytes(held.extra);
       mw.u8(hotbar); mw.u8(hotbar); mw.u8(0);
       this.link.send(mw.end()); await this.link.flush();
-      await new Promise((r) => setTimeout(r, 80));
+      await new Promise((r) => setTimeout(r, 40));
     }
     await sendAction(28, [ax, ay, az], resPos, blockFace);
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 20));
     {
       const aw = new Writer();
       aw.varint(0x2c); aw.u8(1); aw.varint64(ridBig); aw.f32le(0); aw.bool(true);
@@ -2703,17 +2760,17 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       aw.varint(ss.length); aw.bytes(ss); aw.u8(1);
       this.link.send(aw.end()); await this.link.flush();
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 20));
     this.containerOpen = null;
     this.link.send(buildClickBlock([ax, ay, az], rid, eye, blockFace, held.netId, faceOff, hotbar, held.count, held.blockRt, held.extra));
     await this.link.flush();
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 20));
     await sendAction(29, [ax, ay, az], [0, 0, 0], 0);
 
     let opened = false;
-    for (let t = 0; t < 2500; t += 50) {
+    for (let t = 0; t < 2500; t += 25) {
       if (this.containerOpen && (this.containerOpen as { type: number }).type === 5) { opened = true; break; }
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 25));
     }
     if (process.env.NC_DEBUG) process.stderr.write('[anvilRename] after click containerOpen=' + JSON.stringify(this.containerOpen) + ' rid=' + rid + ' pos=' + [ax, ay, az].join(',') + '\n');
     if (!opened) return { ok: false, detail: 'anvilRename: 没收到 anvil 的 ContainerOpen' };
@@ -2854,7 +2911,13 @@ const TARGET_TICK_NAME = 'mcsimtarget';
           type = (r.u8() << 24) >> 24;
           server = r.bool();
         } catch { /* 旧服务端载荷可能更短 */ }
-        this.containerOpen = null;
+        // A close for an older window can arrive after we already opened the next container.
+        // Clearing unconditionally would hide the new window and make openAt time out.
+        if (!this.containerOpen || this.containerOpen.win === win || win === -1) {
+          this.containerOpen = null;
+        } else if (process.env.NC_DEBUG) {
+          process.stderr.write(`[container] ignore stale close win=${win} type=${type} (current=${this.containerOpen.win}) server=${server}\n`);
+        }
         if (process.env.NC_DEBUG) process.stderr.write(`[container] close win=${win} type=${type} server=${server}\n`);
       }
       if (id === 51) {
@@ -3798,8 +3861,29 @@ const TARGET_TICK_NAME = 'mcsimtarget';
     }
   }
 
+  async actionbar(text: string): Promise<void> {
+    if (!this.link || !this.joined) return;
+    const lines = String(text).replace(/\r/g, '').split('\n').map((line) => line.replace(/[\u0000-\u0008\u000B-\u001F]/g, ''));
+    const rawtext: Array<{ text: string } | { translate: string }> = [];
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) rawtext.push({ translate: '\n' });
+      rawtext.push({ text: line });
+    }
+    const raw = JSON.stringify({ rawtext });
+    const command = `titleraw @a actionbar ${raw}`;
+    const results = await this.sendBatch([command], { lingerMs: 0 }).catch(() => undefined);
+    if (process.env.NC_DEBUG) {
+      const r = results?.[0];
+      process.stderr.write(`[actionbar] ${r?.outcome ?? 'send-error'} len=${command.length}${r?.message ? ` ${r.message}` : ''}\n`);
+    }
+  }
+
   permissions(): PermissionState | null {
     return this.permission;
+  }
+
+  retryCount(): number {
+    return this.containerOpenRetries;
   }
 
   async probe() {

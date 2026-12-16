@@ -63,7 +63,7 @@ export function buildConsoleCommands(l: ConsoleLayout, floorBlock = CONSOLE_FLOO
   cmds.push(`fill ${l.minX} ${l.floorY} ${l.minZ} ${l.maxX} ${l.floorY} ${l.maxZ} ${floorBlock}`);
   // 清空操作面及其上方（避免旧方块干扰）
   cmds.push(`fill ${l.minX} ${l.floorY + 1} ${l.minZ} ${l.maxX} ${l.floorY + 2} ${l.maxZ} air`);
-  // 铁砧和箱子正下方各再补一块支撑，避免 fill 的某一段没生效时铁砧因重力下落。
+  // 铁砧和容器正下方各再补一块支撑，避免 fill 的某一段没生效时铁砧因重力下落。
   cmds.push(`setblock ${l.anvil[0]} ${l.anvil[1] - 1} ${l.anvil[2]} ${floorBlock}`);
   cmds.push(`setblock ${l.container[0]} ${l.container[1] - 1} ${l.container[2]} ${floorBlock}`);
   // 铁砧位
@@ -93,12 +93,12 @@ export function copyCommand(src: Vec3, dst: Vec3): string {
 /**
  * 固定控制台的批量工作台布局。
  *
- * 与 `makeConsoleLayout` 不同，这里所有源位都是固定的：箱子一批最多 4 个，
+ * 与 `makeConsoleLayout` 不同，这里所有源位都是固定的：容器一批最多 4 个，
  * 告示牌一批最多 4 块。搬运时用 copy（非 move）保留源，目标回读通过后再清源，
  * 这样任何一步失败都不会把物品/牌子提前销毁。
  */
 export interface ConsoleBankLayout extends ConsoleLayout {
-  /** 四个工作台箱子的源位（互不相邻，避免合并成双箱）。 */
+  /** 四个工作台容器的源位（互不相邻，避免合并成双箱）。 */
   sources: Vec3[];
   /** 四个告示牌的源位（供 `placeAndWriteSignAt` 真实放置）。 */
   signs: Vec3[];
@@ -148,7 +148,7 @@ export function makeConsoleBankLayout(cx: number, floorY: number, cz: number): C
   };
 }
 
-/** 固定控制台：只建平台和铁砧；源箱/牌按批次现场建，批次之间会清空。 */
+/** 固定控制台：只建平台和铁砧；源容器/牌按批次现场建，批次之间会清空。 */
 export function buildConsoleBankCommands(l: ConsoleBankLayout, floorBlock = CONSOLE_FLOOR_BLOCK): string[] {
   if (!/^[a-z0-9_:.-]+$/.test(floorBlock)) throw new Error('控制台地板材质必须是单个方块 id');
   return [

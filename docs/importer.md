@@ -650,6 +650,62 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   zero rejected/timeouts and `importComplete=true` (about 8.4 minutes). The earlier failure at
   `302,-59,720` was the zero-XP anvil case described above, not a container-id problem.
 
+### In-game progress panel (measured 2026-12-16)
+
+- `NeteaseTransport.actionbar()` sends a multi-line `titleraw @a actionbar`; each line is a rawtext
+  component, with `{"translate":"\n"}` between lines and `§` colour codes inside the text. The
+  action bar carries a five-line panel:
+  `[ＭＣＣＳ] 结构导入 | 阶段 物品 | 剩余 ~06:18 | 已用 03:12`, a block bar, an item bar, a data bar
+  (NBT items + sign NBT + command blocks whose command text is non-empty), and a stats line with
+  containers / slots / commands / signs / content command blocks / retries / rejects. Empty command
+  blocks are written with their update packet but excluded from the data bar and the command-block
+  count.
+- Rawtext rows start with `§6§lＭＣＣＳ` and use no square brackets around the title or bars;
+  block/item/data bars use 80 `▏` cells with aqua / green / light-purple fills, yellow leading
+  segment, dark-gray remainder. The title is format-neutral: direct `.bdx` and `.mcstructure` files
+  both use the same `cells → plan` path, so the panel says 结构导入 rather than naming BDX. Rows
+  whose total is zero are omitted (for example a run with no items loses the item row; no NBT work
+  loses the data row).
+- ETA replaces elapsed as the primary clock. It is estimated from measured per-command /
+  per-container / per-sign durations with initial values of 40 ms / 9 s / 3 s and 100 ms per
+  content command block, and pending phase work is included. The display shows `剩余 MM:SS` (no `~` prefix) and falls back to `--:--` until
+  work is scheduled. `已用` remains a secondary value in white.
+- Long workbench phases keep a heartbeat (default 1500 ms, `NC_ACTIONBAR_HEARTBEAT_MS`) so the
+  panel does not fade during slow container work. Normal updates are throttled by
+  `NC_ACTIONBAR_INTERVAL_MS` (default 600 ms). Set `NC_ACTIONBAR=0` to disable the HUD; HUD commands
+  are paced and never fail an import.
+- The container retry counter (`Transport.retryCount()`) is shown in the stats line. Source opens
+  and content readbacks re-read the current `blockRids` entry on every attempt, fall back to the
+  placement RID, and retry up to five times. This removes intermittent `源容器打开失败` / `回读失败`
+  failures after smithing or anvil operations.
+- Live verification after the server reset (manual op restored, new server address discovered by
+  search): `MCCS-panel-test.bdx` imported 56 blocks, 8/8 item slots and 5/5 NBT items in 23.2 s
+  (the same file took about 51.7 s on the earlier, already overloaded server). A sign-only plan
+  matched 2/2 signs; a command-block plan executed its content and reported `数据 1/1` /
+  `命令方块 1/1` while an empty command block in the same plan stayed out of both counters.
+
+### Import speed and command-block safety (measured after reset, 2026-12-16)
+
+- The NetEase transport already paces commands; the runner no longer applies a second 2400/s pacer
+  for ordinary plans. Plans containing command blocks keep the old paced path until their 78-content
+  writes are re-verified; a small content-bearing command-block test passed, large command-block
+  structures were not rerun.
+- When the target ticking area is active (structure fits in 100 chunks), ordinary plans skip the
+  per-batch teleports because the whole target stays loaded. Plans containing command blocks keep
+  the old per-batch teleports for now.
+- The target ticking area now stays active through the command-block content phase, including the
+  final flush and `NC_CMDBLOCK_LINGER_MS` wait; it is removed only after the 78 packets are sent. The
+  previous order removed the area before the content phase, which could silently drop contents for
+  large command-block structures.
+- NBT items: hotbar clear/set is one command batch, all enchant commands for an item are sent in one
+  batch and the final inventory NBT is verified, fixed waits and polling intervals in the
+  workbench/container paths were reduced, and already-at-target console moves are skipped.
+- A regression test covers the target-ticking cleanup order for command-block plans.
+- Fresh-server checks: a 100x100 ordinary structure (10,841 blocks, 246 commands) imported in
+  3.84 s with 0 rejected / 0 timeout and `importComplete=true`; command-block content was verified
+  by activating it and observing the marker block it set. Large command-block structures were not
+  run again in the same pass (the server had just been reset after command-block overload).
+
 ### Fixed console batches (measured 2026-12-16)
 
 - One import opens one **fixed console** at the centre of the structure, `min(planTop + 16, 300)`

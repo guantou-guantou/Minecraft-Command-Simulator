@@ -101,3 +101,19 @@ test('进度回报：单位与 total 一致，最后一批后能走到 total（�
   // 单调不减
   for (let i = 1; i < seen.length; i += 1) assert.ok(seen[i].done >= seen[i - 1].done);
 });
+
+test('目标常加载生效时，远处批次不重复传送', async () => {
+  const { transport, sent } = recorder();
+  Object.assign(transport, {
+    beginTargetTickingArea: async () => ({ ok: true, detail: 'target', active: true }),
+    endTargetTickingArea: async () => ({ ok: true, detail: 'target' }),
+  });
+  const cells = [stone(0, 64, 0), stone(1, 64, 0), stone(200, 64, 0), stone(201, 64, 0)];
+  const plan = planImport(cells, [], { at: [0, 0, 0], batchSize: 2 });
+  await runPlan(transport, plan, {
+    teleport: { name: 'bot', to: [0, 67, 0] },
+    waitForPermission: false,
+  });
+  const tps = sent.filter((c) => c.includes('tp @a[name="bot"]'));
+  assert.equal(tps.length, 1, `目标常加载时只应保留开头的居中传送，实际 ${JSON.stringify(tps)}`);
+});
