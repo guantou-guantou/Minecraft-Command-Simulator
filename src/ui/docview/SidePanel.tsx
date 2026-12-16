@@ -79,6 +79,8 @@ export function SidePanel({ group, text, cat, hidden, width, host, s, program, s
 
   const tabs: Tab[] = cat === 'world' || cat === 'tools' || cat === 'deliver' ? tabsOf[cat] : [];
   const current = tabs.find((x) => x.id === subs[cat]) ?? tabs[0];
+  // Keep drafts and pending conversations alive after the first visit.
+  if (!hidden && cat === 'ai') visited.current.add('ai');
   if (!hidden && current?.keepAlive) visited.current.add(current.id);
   const keep = Object.values(tabsOf).flat().filter((x) => x.keepAlive && visited.current.has(x.id));
   const shownKeep = !hidden && current?.keepAlive ? current.id : null;
@@ -98,7 +100,7 @@ export function SidePanel({ group, text, cat, hidden, width, host, s, program, s
         {cat === 'script' && <BreakpointList/>}
         {cat === 'script' && <Outline program={program} text={text} group={group} project={s.project}
           whole={whole} setWhole={setWhole} jump={jump}/>}
-        {cat === 'ai' && ai}
+        {visited.current.has('ai') && <div hidden={cat !== 'ai'} style={{ height: '100%' }}>{ai}</div>}
         {cat === 'settings' && <SettingsPanel resetLayout={resetLayout} />}
         {current && !current.keepAlive && <div key={current.id}>{current.render()}</div>}
         {keep.map((x) => <div key={x.id} style={{ display: x.id === shownKeep && (cat === 'tools' || cat === 'world' || cat === 'deliver') ? 'block' : 'none' }}>{x.render()}</div>)}

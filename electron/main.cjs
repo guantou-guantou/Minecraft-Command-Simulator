@@ -890,9 +890,9 @@ function runSmoke() {
         setDoc(['/nosuchcommand x'].concat(Array.from({ length: 4000 }, (_, i) => '# padding line number ' + i + ' of a long script')).join('\\n'), 0);
         await wait(1500);
         const bigLint = !!view().querySelector('.cm-errline');
-        [...view().querySelectorAll('.toolbar button')].find((b) => b.textContent.trim() === 'AI')?.click();
+        view().querySelector('.activitybar [data-cat="ai"]')?.click();
         await wait(400);
-        const aiPane = !!document.querySelector('.aipane');
+        const aiPane = !!view().querySelector('.activitybar [data-cat="ai"][aria-pressed="true"]') && !!view().querySelector('.aipane')?.offsetWidth;
         const aiSettings = await window.desktop.aiGetSettings();
         const aiIpc = typeof aiSettings.baseUrl === 'string' && aiSettings.hasKey !== undefined && typeof aiSettings.canEncrypt === 'boolean';
         setDoc(['/say a \\\\', '    b', '/say c'].join('\\n'));

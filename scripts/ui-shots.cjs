@@ -116,7 +116,7 @@ app.whenReady().then(async () => {
   await clickText('.sidebody tbody tr', 'gold_block');
   await sleep(500);
   await snap('inspect-block');
-  await clickText('.toolbar button', '^AI$');
+  await click('.activitybar [data-cat="ai"]');
   await sleep(600);
   await snap('ai');
   app.exit(0);

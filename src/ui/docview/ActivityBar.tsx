@@ -4,13 +4,14 @@ import { useT } from '../I18n.tsx';
 
 export type Cat = 'project' | 'script' | 'world' | 'tools' | 'deliver' | 'ai' | 'settings';
 
-type Section = Exclude<Cat, 'ai' | 'settings'>;
+type Section = Exclude<Cat, 'settings'>;
 const ITEMS: { cat: Section; icon: IconName; key: `cat.${Section}` }[] = [
   { cat: 'project', icon: 'project', key: 'cat.project' },
   { cat: 'script', icon: 'code', key: 'cat.script' },
   { cat: 'world', icon: 'world', key: 'cat.world' },
   { cat: 'tools', icon: 'tools', key: 'cat.tools' },
   { cat: 'deliver', icon: 'deliver', key: 'cat.deliver' },
+  { cat: 'ai', icon: 'ai', key: 'cat.ai' },
 ];
 
 interface Props {

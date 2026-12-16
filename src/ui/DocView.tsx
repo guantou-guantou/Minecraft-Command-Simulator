@@ -244,7 +244,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
 
   const size = (el: HTMLElement | null, axis: 'width' | 'height') => el?.getBoundingClientRect()[axis] ?? 0;
   const benchW = () => size(benchRef.current, 'width') || 1200;
-  const aiOpen = layout.sideOpen && cat === 'ai';
   const nudge = () => {
     setInstant(true);
     if (instantTimer.current) clearTimeout(instantTimer.current);
@@ -354,8 +353,6 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       <SimToolbar
         s={s}
         jump={jump}
-        aiOpen={aiOpen}
-        toggleAi={() => pick('ai')}
         inspectorOpen={layout.inspectorOpen}
         toggleInspector={() => setLayout({ ...layout, inspectorOpen: !layout.inspectorOpen })}
         bottomOpen={layout.bottomOpen}
