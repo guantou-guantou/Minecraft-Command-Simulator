@@ -64,7 +64,7 @@ export interface ImporterPlanSummary {
   setblocks: number;
   entities: number;
   commandBlocks: number;
-  containerCommands: number;
+  containerSlots: number;
   signs: number;
   signMode: string;
   degraded: { pos: [number, number, number]; block: string; reason: string }[];

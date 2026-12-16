@@ -6,7 +6,7 @@ import type { ImporterPlanSummary } from '../src/ui/desktop.ts';
 
 const plan = (over: Partial<ImporterPlanSummary> = {}): ImporterPlanSummary => ({
   name: 'a.bdx', format: 'bdx', blocks: 10, size: [1, 1, 1], from: [0, 0, 0], to: [0, 0, 0], commands: 100, fills: 5, setblocks: 5, entities: 0,
-  commandBlocks: 0, containerCommands: 0, signs: 0, signMode: 'skip', degraded: [], degradedTotal: 0, warnings: [], ...over,
+  commandBlocks: 0, containerSlots: 0, signs: 0, signMode: 'skip', degraded: [], degradedTotal: 0, warnings: [], ...over,
 });
 const summary = (over: Record<string, unknown> = {}) => ({
   signs: 0, signsSent: 0, signsMatched: 0, signFailures: [], itemSlots: 0, itemSlotsOk: 0, commandBlocks: 0, commandBlocksSent: 0, degradedBlocks: 0,

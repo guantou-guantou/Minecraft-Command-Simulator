@@ -72,7 +72,8 @@ export interface PlanSummary {
   setblocks: number;
   entities: number;
   commandBlocks: number;
-  containerCommands: number;
+  /** Non-empty container item slots that will be written: command items plus console/workbench items. */
+  containerSlots: number;
   signs: number;
   signMode: string;
   degraded: { pos: [number, number, number]; block: string; reason: string }[];
@@ -210,7 +211,9 @@ export function previewImport(config: GuiConfig, emit: (e: GuiEvent) => void): b
     }
     if (!loaded.cells.length) lo.fill(0), hi.fill(0);
     const size = [0, 1, 2].map((i) => hi[i] - lo[i] + 1) as [number, number, number];
-    const containerCommands = plan.phases.filter((p) => p.kind === 'items').reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), 0);
+    const commandContainerSlots = plan.phases.filter((p) => p.kind === 'items').reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), 0);
+    const consoleContainerSlots = plan.consoleContainers.reduce((n, task) => n + task.items.length, 0);
+    const containerSlots = commandContainerSlots + consoleContainerSlots;
     emit({
       type: 'plan',
       summary: {
@@ -225,7 +228,7 @@ export function previewImport(config: GuiConfig, emit: (e: GuiEvent) => void): b
         setblocks: plan.stats.setblocks,
         entities: loaded.entities.length,
         commandBlocks: plan.commandBlocks.length,
-        containerCommands,
+        containerSlots,
         signs: plan.signs.length,
         signMode: plan.signMode,
         degraded: plan.degraded.slice(0, 300).map((d) => ({ pos: d.pos, block: d.block, reason: d.reason })),

@@ -337,6 +337,17 @@ test('终端模式：配置不需要结构文件，main 进程的配置带 termi
   assert.equal('import' in built, false);
 });
 
+test('预览模式：不登录也能统计控制台 NBT 容器的物品槽位', async () => {
+  const { runGui } = await import('../src/importer/gui.ts');
+  const cfg = validateConfig({ previewOnly: true, import: { file: 'tests/fixtures/enchant-trim-test.bdx', at: [0, 0, 0] } });
+  const events: { type: string; summary?: Record<string, unknown> }[] = [];
+  assert.equal(await runGui(cfg, (e) => events.push(e as never)), true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'plan');
+  assert.equal(events[0].summary?.containerSlots, 3, 'all three items in the NBT chest must count, including the plain apple');
+  assert.equal(events[0].summary?.blocks, 10);
+});
+
 test('预览模式：不需要登录和服务器，读文件出计划就结束', async () => {
   const { runGui } = await import('../src/importer/gui.ts');
   const cfg = validateConfig({ previewOnly: true, import: { file: 'tests/fixtures/test_structure.mcstructure', at: [0, 64, 0] } });
@@ -345,10 +356,11 @@ test('预览模式：不需要登录和服务器，读文件出计划就结束',
   const ok = await runGui(cfg, (e) => events.push(e as never));
   assert.equal(ok, true);
   assert.deepEqual(events.map((e) => e.type), ['plan']);
-  const s = events[0].summary as { blocks: number; from: number[]; to: number[]; size: number[] };
+  const s = events[0].summary as { blocks: number; from: number[]; to: number[]; size: number[]; containerSlots: number };
   assert.equal(s.blocks, 12);
   assert.equal(s.from[1], 64);
   assert.equal(s.size.every((n) => n >= 1), true);
+  assert.equal(s.containerSlots, 1, 'plain container item from the items phase');
   const bad = await runGui(validateConfig({ previewOnly: true, import: { file: 'tests/fixtures/nope.bdx', at: [0, 0, 0] } }), (e) => events.push(e as never));
   assert.equal(bad, false);
   assert.equal(events[events.length - 1].type, 'error');

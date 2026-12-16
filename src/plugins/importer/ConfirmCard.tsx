@@ -33,7 +33,7 @@ export function ConfirmCard({ plan, loading, serverText, sceneDim, onConfirm, on
           {row(t('confirm.file'), `${plan.name} (${plan.format})`)}
           {row(t('confirm.area'), t('confirm.areaText', { from: plan.from.join(', '), to: plan.to.join(', '), size: plan.size.join(' x ') }))}
           {row(t('confirm.dim'), t('confirm.dimText'))}
-          {row(t('confirm.contents'), t('confirm.contentText', { blocks: plan.blocks, commands: plan.commands, fills: plan.fills, setblocks: plan.setblocks, cb: plan.commandBlocks, slots: plan.containerCommands }))}
+          {row(t('confirm.contents'), t('confirm.contentText', { blocks: plan.blocks, commands: plan.commands, fills: plan.fills, setblocks: plan.setblocks, cb: plan.commandBlocks, slots: plan.containerSlots }))}
         </tbody>
       </table>
       {sceneDim && sceneDim !== 'overworld' && <p className="muted">{t('confirm.sceneDim', { dim: sceneDim })}</p>}
