@@ -9,15 +9,15 @@ import type { BdxCell } from '../bdx/bdx.ts';
 import type { BlockData } from '../engine/types.ts';
 import { fmtStates } from '../engine/world.ts';
 import type { SavedEntity } from '../engine/structure.ts';
-import type { Vec3 } from '../language/types.ts';
+import type { BlockStates, Vec3 } from '../language/types.ts';
 import { containerProblem, CONTAINER_SIZE, maxStack } from '../language/items.ts';
 import { containerItems } from '../nbt/items.ts';
 import { ENCHANT_DATA, conflictWith, enchantById } from '../engine/enchant-data.ts';
 import { trimMaterialItem, trimTemplateItem } from './trim-data.ts';
-import { containerExtraNbtFields, isConsoleNbtContainer } from './container-support.ts';
+import { containerExtraNbtFields, isConsoleNbtContainer, nestedContainerProblem } from './container-support.ts';
 import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
 import type { Nbt } from '../nbt/nbt.ts';
-import type { ConsoleContainerTask, ConsoleItemSpec } from './console-task.ts';
+import type { ConsoleContainerTask, ConsoleItemSpec, NestedContainerSpec } from './console-task.ts';
 
 export interface PlanOptions {
   /** Sign text mode; structure imports default to `write`. `verify` checks existing signs without placing blocks. */
@@ -273,6 +273,145 @@ function nbtItemSpecOf(item: { rawNbt?: Nbt; components: Record<string, unknown>
   };
 }
 
+/** The creative +DATA pick adds this lore marker to copied items; it is not user data. */
+function markerOnlyDisplay(display: Nbt | undefined): boolean {
+  if (!display) return true;
+  if (display.t !== 'compound') return false;
+  const keys = Object.keys(display.v);
+  if (!keys.length) return true;
+  if (keys.some((k) => k !== 'Lore')) return false;
+  const lore = display.v.Lore;
+  return lore?.t === 'list' && lore.v.length === 1 && lore.v[0].t === 'string' && lore.v[0].v === '(+DATA)';
+}
+
+function invalidItemShape(item: { id: string; count: number; data: number }): string | null {
+  if (!/^(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+$/.test(item.id) || /^(?:minecraft:)?air$/.test(item.id)
+    || !Number.isInteger(item.count) || item.count < 1 || item.count > maxStack(item.id)
+    || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) return 'invalid item';
+  return null;
+}
+
+/** Bedrock block item `Block.states` uses string/byte/number NBT; commands want the same JS values. */
+function blockStatesFromNbt(n: Nbt | undefined): BlockStates | null {
+  if (!n) return {};
+  if (n.t !== 'compound') return null;
+  const out: BlockStates = {};
+  for (const [key, value] of Object.entries(n.v)) {
+    if (value.t === 'string') out[key] = value.v;
+    else if (value.t === 'byte') out[key] = value.v !== 0;
+    else if (value.t === 'short' || value.t === 'int' || value.t === 'float' || value.t === 'double') out[key] = value.v;
+    else return null;
+  }
+  return out;
+}
+
+function sameBlockId(a: string, b: string): boolean {
+  const norm = (v: string) => v.includes(':') ? v : `minecraft:${v}`;
+  return norm(a) === norm(b);
+}
+
+/**
+ * Recognize a container block item carrying block-entity NBT (the Bedrock +DATA layout:
+ * `tag.Items` plus primitive block-entity fields). The result is recursive, so a shulker box
+ * inside a chest can itself contain another shulker box. Anything outside the known container
+ * field set is rejected rather than silently dropped.
+ *
+ * Return null when this is not a nested-container item at all (so normal item NBT handling can
+ * try display.Name/ench/Trim). Return {problem} when it *is* one but cannot be rebuilt faithfully.
+ */
+function nestedContainerSpecOf(
+  item: { id: string; count: number; data: number; rawNbt?: Nbt; components: Record<string, unknown> },
+  depth: number,
+): { nested?: NestedContainerSpec; problem?: string } | null {
+  if (!isConsoleNbtContainer(item.id)) return null;
+  if (!item.rawNbt || item.rawNbt.t !== 'compound') return null;
+  const raw = item.rawNbt.v;
+  const tag = raw.tag;
+  if (tag?.t !== 'compound') return null;
+  let be = tag;
+  if (tag.v.Items?.t !== 'list') {
+    const wrapped = tag.v.BlockEntityTag ?? tag.v.block_entity_data;
+    if (wrapped?.t !== 'compound' || wrapped.v.Items?.t !== 'list') return null;
+    be = wrapped;
+  }
+  if (depth > 8) return { problem: 'nested containers exceed depth 8' };
+  const problems: string[] = [];
+  if (Object.keys(item.components).length) problems.push('nested container item has components');
+  if (Object.keys(raw).some((k) => !['Slot', 'Name', 'Count', 'Damage', 'WasPickedUp', 'tag', 'Block'].includes(k))) {
+    problems.push('nested container item has extra NBT fields');
+  }
+  if (item.count !== 1 || item.data !== 0) problems.push('nested container item must have count 1 and data 0');
+  let blockStates: BlockStates = {};
+  const block = raw.Block;
+  if (block) {
+    if (block.t !== 'compound') {
+      problems.push('nested container has invalid Block record');
+    } else {
+      const blockName = block.v.name;
+      if (blockName?.t !== 'string' || !sameBlockId(blockName.v, item.id)) problems.push('nested container Block name mismatch');
+      const parsedStates = blockStatesFromNbt(block.v.states);
+      if (!parsedStates) problems.push('nested container has unsupported Block states');
+      else blockStates = parsedStates;
+    }
+  }
+  const entries = be.v.Items;
+  if (entries?.t !== 'list') {
+    problems.push('nested container lacks Items');
+  } else {
+    const extra = containerExtraNbtFields(item.id);
+    for (const key of Object.keys(be.v)) {
+      if (key === 'Items') continue;
+      if (key === 'display') {
+        if (!markerOnlyDisplay(be.v.display)) problems.push('nested container has display data');
+        continue;
+      }
+      if (containerFields.has(key) || extra.has(key)) continue;
+      problems.push(`nested container has unsupported NBT field ${key}`);
+    }
+    const inventory = containerItems(entries);
+    if (entries.v.length > Object.keys(inventory).length) problems.push('nested container has unmapped entries');
+    const items: ConsoleItemSpec[] = [];
+    for (const [key, inner] of Object.entries(inventory)) {
+      const match = /^slot\.container:(\d+)$/.exec(key);
+      const slot = match ? Number(match[1]) : -1;
+      const shape = invalidItemShape(inner);
+      if (containerProblem(item.id, slot) || shape) {
+        problems.push(`invalid nested item or slot ${slot}`);
+        continue;
+      }
+      if (inner.rawNbt || Object.keys(inner.components).length) {
+        const nested = nestedContainerSpecOf(inner, depth + 1);
+        if (nested) {
+          const nestProblem = nestedContainerProblem(item.id, inner.id);
+          if (nested.problem || !nested.nested) {
+            problems.push(`unsupported nested item NBT in slot ${slot}${nested.problem ? ': ' + nested.problem : ''}`);
+          } else if (nestProblem) {
+            problems.push(`unsupported nested item in slot ${slot}: ${nestProblem}`);
+          } else if (inner.count !== 1 || inner.data !== 0) {
+            problems.push(`nested stack in slot ${slot} must have count 1 and data 0`);
+          } else {
+            items.push({ slot, id: inner.id, count: inner.count, data: inner.data, nested: nested.nested });
+          }
+          continue;
+        }
+        const spec = nbtItemSpecOf(inner);
+        if (!spec) {
+          problems.push(`unsupported item NBT in slot ${slot}`);
+        } else if ((spec.enchantments || spec.trim) && inner.count !== 1) {
+          problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
+        } else {
+          items.push({ slot, id: inner.id, count: inner.count, data: inner.data, ...spec });
+        }
+      } else {
+        items.push({ slot, id: inner.id, count: inner.count, data: inner.data });
+      }
+    }
+    if (problems.length) return { problem: problems.join(', ') };
+    return { nested: { block: { id: item.id, states: blockStates }, items } };
+  }
+  return { problem: problems.join(', ') || 'invalid nested container' };
+}
+
 /** Never synthesize an untagged copy of an item with unsupported data. */
 function planContents(
   { pos, block }: BdxCell,
@@ -298,7 +437,7 @@ function planContents(
       problems.push('unmapped container entries');
       containerOk = false;
     }
-    type ValidItem = { slot: number; item: (typeof inventory)[string] } & NbtItemSpec;
+    type ValidItem = { slot: number; item: (typeof inventory)[string] } & NbtItemSpec & { nested?: NestedContainerSpec };
     const valid: ValidItem[] = [];
     for (const [key, item] of Object.entries(inventory)) {
       const match = /^slot\.container:(\d+)$/.exec(key);
@@ -308,15 +447,31 @@ function planContents(
         || item.count > maxStack(item.id) || !Number.isInteger(item.data) || item.data < 0 || item.data > 65535) {
         problems.push(`invalid item or slot ${slot}`);
       } else if (item.rawNbt || Object.keys(item.components).length) {
-        const spec = allowConsole && containerOk && isConsoleNbtContainer(block.id) ? nbtItemSpecOf(item) : null;
-        if (!spec) problems.push(`unsupported item NBT in slot ${slot}`);
-        else if ((spec.enchantments || spec.trim) && item.count !== 1) problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
-        else valid.push({ slot, item, ...spec });
+        if (allowConsole && containerOk && isConsoleNbtContainer(block.id)) {
+          const nested = nestedContainerSpecOf(item, 0);
+          if (nested) {
+            const nestProblem = nestedContainerProblem(block.id, item.id);
+            if (nested.problem || !nested.nested) {
+              problems.push(`unsupported item NBT in slot ${slot}${nested.problem ? ': ' + nested.problem : ''}`);
+            } else if (nestProblem) {
+              problems.push(`unsupported nested item in slot ${slot}: ${nestProblem}`);
+            } else if (item.count !== 1 || item.data !== 0) {
+              problems.push(`nested container stack in slot ${slot} must have count 1 and data 0`);
+            } else {
+              valid.push({ slot, item, nested: nested.nested });
+            }
+          } else {
+            const spec = nbtItemSpecOf(item);
+            if (!spec) problems.push(`unsupported item NBT in slot ${slot}`);
+            else if ((spec.enchantments || spec.trim) && item.count !== 1) problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
+            else valid.push({ slot, item, ...spec });
+          }
+        } else problems.push(`unsupported item NBT in slot ${slot}`);
       } else {
         valid.push({ slot, item });
       }
     }
-    const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined);
+    const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined || v.nested !== undefined);
     if (allowConsole && containerOk && isConsoleNbtContainer(block.id) && needsConsole) {
       const items: ConsoleItemSpec[] = valid.map((v) => ({
         slot: v.slot,
@@ -326,6 +481,7 @@ function planContents(
         ...(v.customName !== undefined ? { customName: v.customName } : {}),
         ...(v.enchantments !== undefined ? { enchantments: v.enchantments } : {}),
         ...(v.trim !== undefined ? { trim: v.trim } : {}),
+        ...(v.nested !== undefined ? { nested: v.nested } : {}),
       }));
       containers.push({ pos, block: { id: block.id, states: block.states }, items });
     } else {
@@ -521,7 +677,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     }
   }
 
-  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个容器里的命名/附魔/纹饰物品将用控制台工作台导入`);
+  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个容器里的嵌套/命名/附魔/纹饰物品将用控制台工作台导入`);
 
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');

@@ -1,5 +1,13 @@
 # 更新日志
 
+## 未发布
+
+### 网易版导入器
+
+- 支持嵌套容器 NBT 导入：规划器把带 `Block`/`tag.Items` 的容器方块物品递归解析为 `ConsoleItemSpec.nested`；固定控制台构建临时内层容器，填充普通/命名/附魔/纹饰及更深层嵌套物品，再用创造模式 `BlockPickRequest +DATA` 拾取并放入父容器。已实测 `chest -> red_shulker_box -> chest` 结构并回读嵌套 NBT。
+- `BlockPickRequest` 现在会先选择目标热键栏槽位；新增 `pickBlockItemWithData`、`insertHotbarItemIntoOpenContainer`、`pickBlockWithDataIntoContainer`。实测 24 种受支持容器作为源和目标均可保留物品 NBT 并回读一致；潜影盒内嵌潜影盒按服务端规则降级。
+- 修复 `+DATA` 物品只能读取、不能写入容器的问题；`ItemStackRequest` 保持完整 NBT，目标容器号继续使用实测的 7/59/31。
+
 版本号规则:修复一批问题发补丁版本(0.2.x),新增功能或行为变化发小版本(0.x.0)。
 
 ## 0.10.0（2026-12-16）

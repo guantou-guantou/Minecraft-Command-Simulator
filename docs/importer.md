@@ -613,9 +613,10 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   items a `consoleContainers` task and the runner counts their slots in
   `containerSlots`/`itemSlots`. Supported container types are chest, trapped chest, barrel, hopper,
   dispenser, dropper, and all 16 dyed shulker boxes plus the undyed and base shulker IDs (capacity is
-  5/9/27 per `CONTAINER_SIZE`). Heads, banners, nested containers, unknown tags and other container
-  types still degrade. Enchanted/trimmed stacks must be count 1, and conflicting or over-level
-  enchantments are rejected at planning time.
+  5/9/27 per `CONTAINER_SIZE`). Supported nested container items use the recursive +DATA path below;
+  nested items with other display data, shulker-inside-shulker, unknown tags and container types
+  outside that set still degrade. Enchanted/trimmed stacks must be count 1, and conflicting or
+  over-level enchantments are rejected at planning time.
 - Reading a pre-existing chest after a reconnect has one extra wrinkle: the server does not resend
   `UpdateBlock` for a block that was already there, so its runtime id is unknown. A temporary chest
   next to it (same state) yields the chest runtime id; clicking the target with that id opens it.
@@ -659,6 +660,51 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   (seven per container type), zero degraded blocks, 136/136 item slots, 120/120 container slots,
   zero rejected/timeouts and `importComplete=true` (about 8.4 minutes). The earlier failure at
   `302,-59,720` was the zero-XP anvil case described above, not a container-id problem.
+
+### Nested container NBT via creative +DATA (measured 2026-12-17)
+
+- `BlockPickRequest(34).selected_slot` is the **currently selected** hotbar slot, not a destination.
+  Selecting a different slot first (MobEquipment 31) is required before the pick request. The new
+  `NeteaseTransport.pickBlockWithData` does that selection, and `pickBlockItemWithData` waits for
+  the picked stack and parses its block-entity NBT.
+- A +DATA item can be moved into an open container with a direct `ItemStackRequest` place:
+  source container `29` for the selected hotbar slot, destination `stackContainerForBlock` value
+  (`7` storage/hopper/dispenser/dropper, `59` barrel, `31` shulker box). The source slot becomes
+  empty and the destination stack keeps its whole NBT. The server adds
+  `display.Lore = ["(+DATA)"]` to the picked item; a nested block item also carries `Block` (its
+  block id/states) and `tag` (the block-entity NBT, including `Items`). The low-level sequence is
+  `pickBlockItemWithData` + `insertHotbarItemIntoOpenContainer`; `pickBlockWithDataIntoContainer`
+  performs pick/open/place/close for a target block in one call.
+- Live source matrix: chest, trapped chest, barrel, hopper, dispenser, dropper, `shulker_box`,
+  `undyed_shulker_box` and all 16 colored shulker boxes were placed with a known item, picked with
+  +DATA, inserted into a chest, reopened and compared byte-for-byte. Every one preserved `Items`
+  containing the known item. Live target matrix: a +DATA chest item was inserted into every one of
+  those 24 target container types; all answered `status=0` and the reopened slot matched. This
+  required the measured destination ids above.
+- Additional source blocks tested with +DATA: furnace, blast furnace and smoker (`Items`), brewing
+  stand (`Items`), chiseled bookshelf (with a valid book; `Items`), jukebox (`RecordItem`), lectern
+  (`book`), decorated pot (`item`), campfire/soul campfire, beacon, command/repeating/chain command
+  blocks and structure block all returned block-entity NBT. They are not in `CONTAINER_SIZE` and
+  are not planned for import yet.
+- A shulker box item inside another shulker box is rejected by the server (`ItemStackRequest`
+  status 55). `nestedContainerProblem` rejects that at planning time and the workbench builder
+  refuses it instead of flattening the item.
+- Importer integration: a container block item with `Block.states` and `tag.Items` becomes a
+  recursive `ConsoleItemSpec.nested`. The fixed-console batch path builds a temporary inner block
+  on the platform, fills ordinary items with commands, special items through the existing
+  workbench, recursively builds deeper nested items, picks the finished block with +DATA, and moves
+  the item into its parent slot. `ConsoleItemSpec` keeps the `Block.states` so chest facing and
+  similar states survive.
+- Live nested test: a chest containing a red shulker box whose slot 1 held a chest with 2 apples
+  was built with `consoleContainers`; the result was `ok`, and after `endConsole` a fresh clone of
+  the target was read back with the red shulker's nested chest NBT intact. The fully nested item
+  had `(+DATA)` lore added by the server. A second live run placed a diamond sword with
+  `display.Name = "Nested Blade"` and Sharpness II inside the nested shulker box; the clone
+  readback preserved both `display.Name` and the `ench` list.
+- Limits: nested items whose block NBT carries unsupported fields (for example `display.Name` on
+  the nested container) still degrade. The single-container `consoleContainer` fallback only
+  accepts non-nested items; imports use the fixed-console batch path. Recursive item slots count
+  as one outer slot in the progress totals.
 
 ### In-game progress panel (measured 2026-12-16)
 
@@ -851,9 +897,9 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
    smithing-trim pieces work on the live rental server (see the section above), the cloned chest was
    read back after a reconnect, and the runner executes `consoleContainers` for chest items whose
    supported NBT is `display.Name`, `ench`, `Trim`, or a combination, for chest/trapped chest,
-   barrel, hopper, dispenser, dropper and every shulker box color. Heads, banners, nested containers
-   and container types outside that set still need their own working flows; commands cannot write
-   those NBT fields.
+   barrel, hopper, dispenser, dropper and every shulker box color. Nested containers are now handled
+   recursively by building the inner block, picking it with +DATA and moving the item into its parent;
+   heads, banners and container types outside that set still need their own working flows.
 3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
 4. A performance baseline on a large structure, recorded next to the plan numbers.
 5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.

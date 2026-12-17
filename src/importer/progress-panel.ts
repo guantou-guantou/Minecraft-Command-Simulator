@@ -65,8 +65,14 @@ function itemWeight(kind: PhaseKind, command: string): number {
   return kind === 'items' && command.startsWith('replaceitem ') ? 1 : 0;
 }
 
+function nbtItemsInItems(items: ConsoleContainerTask['items']): number {
+  return items.reduce((n, item) => n
+    + (item.customName !== undefined || item.enchantments !== undefined || item.trim !== undefined || item.nested !== undefined ? 1 : 0)
+    + (item.nested ? nbtItemsInItems(item.nested.items) : 0), 0);
+}
+
 function nbtItemsIn(task: ConsoleContainerTask): number {
-  return task.items.filter((item) => item.customName !== undefined || item.enchantments !== undefined || item.trim !== undefined).length;
+  return nbtItemsInItems(task.items);
 }
 
 export interface PanelTotals {

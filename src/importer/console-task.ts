@@ -12,6 +12,18 @@ export interface ConsoleItemSpec {
   enchantments?: Record<string, number>;
   /** `tag.Trim`: generated with a smithing table. */
   trim?: { material: string; pattern: string };
+  /**
+   * A nested container item: place this container block in a temporary spot, fill it with
+   * `items`, pick it with creative +DATA, and move the resulting item into this slot. The
+   * block's items may themselves contain nested container specs.
+   */
+  nested?: NestedContainerSpec;
+}
+
+/** A container item's block plus its recursive contents. */
+export interface NestedContainerSpec {
+  block: { id: string; states: BlockStates };
+  items: ConsoleItemSpec[];
 }
 
 /** A whole container rebuilt in a temporary chest and cloned into the imported world. */

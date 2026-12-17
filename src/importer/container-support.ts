@@ -31,6 +31,11 @@ export function isShulkerBox(blockId: string): boolean {
   return SHULKERS.has(blockId);
 }
 
+/** A shulker box item cannot be put inside another shulker box (vanilla server rule). */
+export function nestedContainerProblem(parentBlockId: string, childBlockId: string): string | null {
+  return isShulkerBox(parentBlockId) && isShulkerBox(childBlockId) ? 'shulker box cannot contain another shulker box' : null;
+}
+
 /** Extra block-entity fields accepted in a BDX container record. */
 export function containerExtraNbtFields(blockId: string): ReadonlySet<string> {
   return isShulkerBox(blockId) ? SHULKER_EXTRA_NBT : NO_EXTRA_NBT;

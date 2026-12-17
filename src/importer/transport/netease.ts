@@ -25,10 +25,11 @@ import { readJwt } from '../net/crypto.ts';
 import { StackRequest, SlotType, pickRenamedInventoryStack, type StackResponseItem } from '../netease/item-stack.ts';
 import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
 import { readNbtPrefix, type Nbt } from '../../nbt/nbt.ts';
+import { containerItems } from '../../nbt/items.ts';
 import { enchantById } from '../../engine/enchant-data.ts';
 import { DEFAULT_SMITHING_TRIM_RECIPE_NET_ID, trimMaterialItem, trimTemplateItem } from '../trim-data.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
-import type { ConsoleContainerResult, ConsoleContainerTask, ConsoleItemSpec } from '../console-task.ts';
+import type { ConsoleContainerResult, ConsoleContainerTask, ConsoleItemSpec, NestedContainerSpec } from '../console-task.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
@@ -36,7 +37,7 @@ import { joinSequence } from '../netease/join.ts';
 import { buildConsoleBankCommands, buildConsoleCommands, cleanupConsoleCommands, cloneCommand, copyCommand, CONSOLE_FLOOR_BLOCK, makeConsoleBankLayout, makeConsoleLayout, type ConsoleBankLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { parseInventoryTransaction } from '../netease/inventory-transaction.ts';
-import { stackContainerForBlock } from '../container-support.ts';
+import { nestedContainerProblem, stackContainerForBlock } from '../container-support.ts';
 import { buildPlayerAuthInput, DEFAULT_INPUT_DATA, readMovePlayer, readStartGameSpawn } from '../proto/player-auth-input.ts';
 import { ABILITY_FLYING, buildRequestAbility, parseUpdateAbilities, type AbilitiesSnapshot } from '../netease/abilities.ts';
 import { buildBlockPickRequest } from '../netease/block-pick.ts';
@@ -47,7 +48,26 @@ import { fmtStates } from '../../engine/world.ts';
 
 export const NETEASE_PROTOCOL_VERSION = 898;
 
-type InvSlot = { slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array };
+export type InvSlot = { slot: number; count: number; stackId: number; netId: number; blockRt: number; extra: Uint8Array };
+
+export interface PickBlockWithDataResult {
+  ok: boolean;
+  detail: string;
+  item?: InvSlot;
+  nbt?: Nbt | null;
+}
+
+export interface PickBlockIntoContainerOptions {
+  /** Block to pick with creative +DATA. */
+  source: [number, number, number];
+  /** An already-placed target container block. */
+  target: [number, number, number];
+  targetBlockId: string;
+  /** The selected hotbar slot. It must be empty: the picked item overwrites this slot. */
+  hotbarSlot: number;
+  targetSlot?: number;
+  timeoutMs?: number;
+}
 type StackResult = { status: number; rid: number; containers?: StackResponseItem[] } | null;
 interface ItemBuildResult { ok: boolean; detail: string; item?: InvSlot }
 
@@ -1400,6 +1420,34 @@ export class NeteaseTransport implements Transport {
     return { ok: true, detail: `槽位回读一致 (${a.length} 个非空槽)` };
   }
 
+  /** Compare a block-entity tag's Items list with the nested spec we built (recursive). */
+  private validateNestedContainerNbt(tag: Nbt | null | undefined, nested: NestedContainerSpec): { ok: boolean; detail: string } {
+    if (!tag || tag.t !== 'compound' || tag.v.Items?.t !== 'list') return { ok: false, detail: '缺少嵌套容器 Items NBT' };
+    const inventory = containerItems(tag.v.Items);
+    for (const expected of nested.items) {
+      const got = inventory[`slot.container:${expected.slot}`];
+      if (!got) return { ok: false, detail: `嵌套槽 ${expected.slot} 缺失` };
+      if (got.id !== expected.id || got.count !== expected.count || got.data !== expected.data) {
+        return { ok: false, detail: `嵌套槽 ${expected.slot} 物品不一致` };
+      }
+      if (expected.nested) {
+        const itemRaw = got.rawNbt?.t === 'compound' ? got.rawNbt.v : undefined;
+        const rawTag = itemRaw?.tag;
+        let inner: Nbt | undefined;
+        if (rawTag?.t === 'compound') {
+          inner = rawTag.v.Items?.t === 'list'
+            ? rawTag
+            : rawTag.v.BlockEntityTag?.t === 'compound'
+              ? rawTag.v.BlockEntityTag
+              : rawTag.v.block_entity_data?.t === 'compound' ? rawTag.v.block_entity_data : undefined;
+        }
+        const childCheck = this.validateNestedContainerNbt(inner, expected.nested);
+        if (!childCheck.ok) return { ok: false, detail: `嵌套槽 ${expected.slot} ${childCheck.detail}` };
+      }
+    }
+    return { ok: true, detail: '' };
+  }
+
   /** 源容器内容是否符合任务预期（至少检查槽位、数量、命名物品名）。 */
   private validateSourceChest(task: ConsoleContainerTask, slots: InvSlot[]): { ok: boolean; detail: string } {
     if (slots.length !== task.items.length) return { ok: false, detail: `源容器非空槽数 ${slots.length} != 预期 ${task.items.length}` };
@@ -1412,6 +1460,10 @@ export class NeteaseTransport implements Transport {
       }
       const nbtCheck = this.validateItemNbt(got, item);
       if (!nbtCheck.ok) return { ok: false, detail: `源容器槽 ${item.slot} ${nbtCheck.detail}` };
+      if (item.nested) {
+        const nestedCheck = this.validateNestedContainerNbt(this.itemExtraNbt(got.extra), item.nested);
+        if (!nestedCheck.ok) return { ok: false, detail: `源容器槽 ${item.slot} ${nestedCheck.detail}` };
+      }
     }
     return { ok: true, detail: `源容器 ${slots.length} 槽` };
   }
@@ -2036,6 +2088,110 @@ export class NeteaseTransport implements Transport {
   }
 
   /**
+   * Temporary container positions used while a nested container item is being built.
+   * They sit on the fixed console platform, are not sources/signs/anvil/smithing/staging,
+   * and stay within block-pick reach of the centre stand. The pool is allocated per depth;
+   * a path deeper than the pool is rejected instead of silently flattening the nesting.
+   */
+  private nestedStagingPool(state: ConsoleSessionState): Array<[number, number, number]> {
+    const [cx, y, cz]: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+    return [
+      [cx - 3, y, cz],
+      [cx - 1, y, cz - 2],
+      [cx + 1, y, cz - 1],
+      [cx + 1, y, cz + 1],
+      [cx - 1, y, cz + 2],
+      [cx - 3, y, cz - 2],
+      [cx + 1, y, cz + 2],
+      [cx - 3, y, cz + 2],
+      [cx - 1, y, cz + 1],
+    ];
+  }
+
+  /**
+   * Build one nested container item: set the container block at a staging spot, fill its
+   * ordinary items with commands, prepare named/enchanted/trimmed items through the existing
+   * workbench, recursively build deeper nested items, then pick the finished block with
+   * creative +DATA into the reserved work slot. The returned item is ready to be moved into
+   * the parent container (or the outer source chest).
+   */
+  private async buildNestedContainerItem(
+    state: ConsoleSessionState,
+    spec: NestedContainerSpec,
+    pool: Array<[number, number, number]>,
+    depth: number,
+  ): Promise<ItemBuildResult> {
+    const pos = pool.pop();
+    if (!pos) return { ok: false, detail: `nested: 嵌套层数超过临时位置数量 (depth=${depth})` };
+    const containerId = stackContainerForBlock(spec.block.id);
+    if (containerId === undefined) {
+      pool.push(pos);
+      return { ok: false, detail: `nested: 没有测过 ${spec.block.id} 的栈容器号` };
+    }
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let placed = false;
+    try {
+      const rid = await this.placeChestSource(pos, spec.block);
+      if (!rid) return { ok: false, detail: `nested: 临时容器 ${pos.join(',')} 拿不到 runtime id` };
+      placed = true;
+      const ordinary = spec.items.filter((item) =>
+        item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
+      if (ordinary.length) {
+        const writes = ordinary.map((item) =>
+          `replaceitem block ${pos.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
+        await this.sendBatch(writes, { lingerMs: 0 }).catch(() => undefined);
+        await wait(80);
+      }
+
+      // Named / enchanted / trimmed items use the normal workbench then a direct stack move.
+      for (const item of spec.items.filter((v) => v.nested === undefined
+        && (v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined))) {
+        const built = await this.prepareWorkbenchItem(state, item);
+        if (!built.ok || !built.item) return { ok: false, detail: `nested: ${built.detail}` };
+        const opened = await this.openConsoleSource(state, pos, rid);
+        if (!opened) return { ok: false, detail: `nested: 没打开临时容器 ${pos.join(',')}` };
+        await wait(100);
+        const moved = await this.moveInventoryItemToContainer(state, built.item, 29, containerId, item.slot, `nested:${depth}:item`);
+        if (!moved.ok) return { ok: false, detail: `nested: ${moved.detail}` };
+        await this.closeCurrentContainer(100);
+        await wait(100);
+      }
+
+      // Recurse for nested container items, then put the picked child item into this block.
+      for (const item of spec.items.filter((v) => v.nested !== undefined)) {
+        if (item.customName !== undefined || item.enchantments !== undefined || item.trim !== undefined) {
+          return { ok: false, detail: `nested: 嵌套物品槽 ${item.slot} 不支持额外名称/附魔/纹饰` };
+        }
+        const nestProblem = nestedContainerProblem(spec.block.id, item.nested!.block.id);
+        if (nestProblem) return { ok: false, detail: `nested: ${nestProblem}` };
+        const child = await this.buildNestedContainerItem(state, item.nested!, pool, depth + 1);
+        if (!child.ok || !child.item) return { ok: false, detail: child.detail };
+        const opened = await this.openConsoleSource(state, pos, rid);
+        if (!opened) return { ok: false, detail: `nested: 没打开父临时容器 ${pos.join(',')}` };
+        await wait(100);
+        const moved = await this.moveInventoryItemToContainer(state, child.item, 29, containerId, item.slot, `nested:${depth}:child`);
+        if (!moved.ok) return { ok: false, detail: `nested: ${moved.detail}` };
+        await this.closeCurrentContainer(100);
+        await wait(100);
+      }
+
+      // Pick the finished block with +DATA into the reserved (empty) work slot.
+      await this.sendBatch([`replaceitem entity @s slot.hotbar ${state.workSlot} air 1 0`], { lingerMs: 0 }).catch(() => undefined);
+      await wait(100);
+      const center: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+      if (!(await this.moveTo(center))) return { ok: false, detail: `nested: 不能移动到控制台中心 ${center.join(',')}` };
+      await wait(220);
+      const picked = await this.pickBlockItemWithData(pos, state.workSlot);
+      if (!picked.ok || !picked.item) return { ok: false, detail: `nested: +DATA 拾取失败：${picked.detail}` };
+      if (spec.items.length && !picked.nbt) return { ok: false, detail: `nested: +DATA 物品没有方块实体 NBT（${spec.block.id}）` };
+      return { ok: true, detail: '', item: picked.item };
+    } finally {
+      if (placed) await this.sendBatch([`setblock ${pos.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+      pool.push(pos);
+    }
+  }
+
+  /**
    * 固定控制台批量导入容器：先在控制台把一批（最多 4 个）源容器做好，
    * 再逐个传送到目标位 copy、回读、确认后 move 掉源容器。
    * 任何一步失败都不删除源容器，因此不会重演“失败后清理把物品一起清掉”。
@@ -2057,6 +2213,7 @@ export class NeteaseTransport implements Transport {
     const results: ConsoleContainerResult[] = tasks.map(() => ({ ok: false, detail: '未处理' }));
     const expected: InvSlot[][] = [];
     const rids: number[] = [];
+    const nestedPool = this.nestedStagingPool(state);
     const raw = (n: number, r: string) => (r ? `${r} (request ${n})` : `request ${n}`);
 
     for (let i = 0; i < tasks.length; i++) {
@@ -2069,7 +2226,7 @@ export class NeteaseTransport implements Transport {
         const sourceContainer = stackContainerForBlock(task.block.id);
         if (sourceContainer === undefined) return failAll(`console: 容器 ${task.block.id} 暂无工作台容器映射`);
 
-        const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
+        const ordinary = task.items.filter((item) => item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
         if (ordinary.length) {
           const writes = ordinary.map((item) =>
             `replaceitem block ${src.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -2077,7 +2234,7 @@ export class NeteaseTransport implements Transport {
           await wait(80);
         }
 
-        for (const item of task.items.filter((v) => v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
+        for (const item of task.items.filter((v) => v.nested === undefined && v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
           const source = await this.setHotbarItemAndRead(state.workSlot, item.id, item.count, item.data);
           if (!source) return failAll(`console: 放物品后没收到槽 ${state.workSlot} 的背包快照`);
           await this.ensureAnvilExperience();
@@ -2105,13 +2262,30 @@ export class NeteaseTransport implements Transport {
           await wait(100);
         }
 
-        for (const item of task.items.filter((v) => v.enchantments !== undefined || v.trim !== undefined)) {
+        for (const item of task.items.filter((v) => v.nested === undefined && (v.enchantments !== undefined || v.trim !== undefined))) {
           const built = await this.prepareWorkbenchItem(state, item);
           if (!built.ok || !built.item) return failAll('console: ' + built.detail);
           const opened = await this.openConsoleSource(state, src, rid);
           if (!opened) return failAll('console: 没打开源容器');
           await wait(100);
           const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `item:${item.slot}`);
+          if (!moved.ok) return failAll('console: ' + moved.detail);
+          await this.closeCurrentContainer(100);
+          await wait(100);
+        }
+
+        for (const item of task.items.filter((v) => v.nested !== undefined)) {
+          if (item.customName !== undefined || item.enchantments !== undefined || item.trim !== undefined) {
+            return failAll(`console: nested: 嵌套物品槽 ${item.slot} 不支持额外名称/附魔/纹饰`);
+          }
+          const nestProblem = nestedContainerProblem(task.block.id, item.nested!.block.id);
+          if (nestProblem) return failAll(`console: nested: ${nestProblem}`);
+          const built = await this.buildNestedContainerItem(state, item.nested!, nestedPool, 0);
+          if (!built.ok || !built.item) return failAll('console: ' + built.detail);
+          const opened = await this.openConsoleSource(state, src, rid);
+          if (!opened) return failAll('console: 没打开源容器');
+          await wait(100);
+          const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `nested:${item.slot}`);
           if (!moved.ok) return failAll('console: ' + moved.detail);
           await this.closeCurrentContainer(100);
           await wait(100);
@@ -2293,6 +2467,9 @@ export class NeteaseTransport implements Transport {
     if (task.items.some((item) => item.enchantments !== undefined || item.trim !== undefined)) {
       return { ok: false, detail: 'console: 附魔/纹饰物品需要固定控制台批量路径' };
     }
+    if (task.items.some((item) => item.nested !== undefined)) {
+      return { ok: false, detail: 'console: 嵌套容器物品需要固定控制台批量路径' };
+    }
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const step = async (cmd: string, ms = 180) => {
       await this.sendBatch([cmd], { lingerMs: 0 }).catch(() => undefined);
@@ -2425,7 +2602,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台容器' };
       }
 
-      const ordinary = task.items.filter((item) => item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
+      const ordinary = task.items.filter((item) => item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
       if (ordinary.length) {
         const writes = ordinary.map((item) =>
           `replaceitem block ${cx} ${cy} ${cz} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -2676,6 +2853,9 @@ const TARGET_TICK_NAME = 'mcsimtarget';
     const s2 = await this.awaitStackResponse(2500);
     return { ok: !!(s2 && s2.status === 0), detail: 'chestTest: open=' + JSON.stringify(opened) + ' req1=' + s1.status + ' req2=' + (s2 ? s2.status : 'timeout') };
   }
+
+  /** High request ids for nested picked-item placement, away from fixed probe ids. */
+  private nestedStackRequestSeq = 10000;
 
   /** 等待 ItemStackResponse(148) 的队列。 */
   private readonly stackWaiters: Array<(r: { status: number; rid: number; containers?: Array<{ container: number; slot: number; count: number; stackId: number; customName: string }> }) => void> = [];
@@ -3941,14 +4121,116 @@ const TARGET_TICK_NAME = 'mcsimtarget';
     return { ok: false, detail: 'creative requested but UpdateAbilities did not confirm flying' };
   }
 
-  /** Send BlockPickRequest(34) for a block in reach; the server updates window 0 with the item. */
-  async pickBlockWithData(pos: [number, number, number], hotbarSlot: number): Promise<{ ok: boolean; detail: string }> {
+  /**
+   * Select a hotbar slot before picking. BlockPickRequest.selected_slot is the **currently
+   * selected** slot (not a destination): sending slot 2 while slot 0 is selected makes the
+   * server ignore the pick. The empty-item MobEquipment is enough to change selection; the
+   * server resolves the actual item from the selected slot.
+   */
+  private async selectHotbarSlot(slot: number): Promise<void> {
+    if (!this.link || !this.runtimeEntityId) return;
+    this.link.send(buildMobEquipment(this.runtimeEntityId, slot));
+    await this.link.flush();
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  private async sendPickBlockRequest(pos: [number, number, number], hotbarSlot: number): Promise<{ ok: boolean; detail: string }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
-    if (hotbarSlot < 0 || hotbarSlot > 8) return { ok: false, detail: 'hotbar slot must be 0..8' };
+    if (!Number.isInteger(hotbarSlot) || hotbarSlot < 0 || hotbarSlot > 8) {
+      return { ok: false, detail: 'hotbar slot must be 0..8' };
+    }
     this.link.send(buildBlockPickRequest({ pos, withData: true, hotbarSlot }));
     await this.link.flush();
     if (process.env.NC_DEBUG) process.stderr.write(`[pick] BlockPickRequest pos=${pos.join(',')} withData=true slot=${hotbarSlot}\n`);
     return { ok: true, detail: `BlockPickRequest(34) withData hotbar=${hotbarSlot} sent` };
+  }
+
+  /** Send BlockPickRequest(34) for a block in reach; the server updates window 0 with the item. */
+  async pickBlockWithData(pos: [number, number, number], hotbarSlot: number): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    await this.selectHotbarSlot(hotbarSlot);
+    return this.sendPickBlockRequest(pos, hotbarSlot);
+  }
+
+  /**
+   * Pick a block with +DATA and wait for its item stack (including the block-entity NBT) to
+   * appear in the selected hotbar slot. The slot must be empty; the caller can then put the
+   * returned item into a container with `insertHotbarItemIntoOpenContainer`.
+   *
+   * The returned `nbt` is the item's root NBT (the same bytes the server stores under the item
+   * stack). For a container it contains `Items`, plus `display.Lore = ["(+DATA)"]` added by
+   * the server. A block with no block-entity data still yields an item, but `nbt` is null.
+   */
+  async pickBlockItemWithData(pos: [number, number, number], hotbarSlot: number, timeoutMs = 3000): Promise<PickBlockWithDataResult> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (!Number.isInteger(hotbarSlot) || hotbarSlot < 0 || hotbarSlot > 8) {
+      return { ok: false, detail: 'hotbar slot must be 0..8' };
+    }
+    await this.selectHotbarSlot(hotbarSlot);
+    const seq = this.invSeq;
+    const sent = await this.sendPickBlockRequest(pos, hotbarSlot);
+    if (!sent.ok) return sent;
+    const item = await this.waitInventorySlot(hotbarSlot, seq, timeoutMs);
+    if (!item) return { ok: false, detail: `没有收到选中槽 ${hotbarSlot} 的 +DATA 物品更新` };
+    const nbt = this.itemExtraNbt(item.extra);
+    if (process.env.NC_DEBUG) {
+      process.stderr.write(`[pick] item slot=${item.slot} id=${item.netId} count=${item.count} extra=${item.extra.length} nbt=${nbt ? 'yes' : 'no'}\n`);
+    }
+    return {
+      ok: true,
+      detail: `picked ${item.netId}x${item.count} with ${item.extra.length}B extra${nbt ? '' : ' (no NBT)'}`,
+      item,
+      nbt,
+    };
+  }
+
+  /**
+   * Put a selected-hotbar item into an already-open block container. This is the direct
+   * ItemStackRequest path measured on the rental server: source container 29, destination id
+   * from `stackContainerForBlock` (7 storage/hopper/dispenser/dropper, 59 barrel, 31 shulker).
+   * The item keeps its whole NBT, so a +DATA block item becomes a nested container item.
+   */
+  async insertHotbarItemIntoOpenContainer(item: InvSlot, destContainer: number, destSlot: number): Promise<{ ok: boolean; detail: string }> {
+    if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
+    if (!this.containerOpen) return { ok: false, detail: 'no container is open' };
+    // Opening a container can clear the client's window-0 snapshot; the item captured before
+    // opening still has the valid stack id. Prefer a fresh snapshot only when it matches.
+    const live = this.invSlots.find((v) => v.slot === item.slot && v.netId === item.netId && v.count === item.count) ?? item;
+    const id = ++this.nestedStackRequestSeq;
+    const req = new StackRequest(id)
+      .place(live.count, { container: 29, slot: live.slot, stackId: live.stackId }, { container: destContainer, slot: destSlot, stackId: 0 })
+      .withCause(-1);
+    this.link.send(req.build());
+    await this.link.flush();
+    const res = await this.awaitStackResponse(2500);
+    if (!res || res.status !== 0) {
+      return { ok: false, detail: `容器放入失败：status=${res ? res.status : 'timeout'}` };
+    }
+    this.invSlots = this.invSlots.filter((v) => v.slot !== live.slot || v.netId !== live.netId);
+    this.invSeq += 1;
+    return { ok: true, detail: `已放入容器 ${destContainer} 槽 ${destSlot}` };
+  }
+
+  /**
+   * One-call helper for nested-container import: pick `source` with +DATA into `hotbarSlot`,
+   * open the target block, move the whole item stack (NBT included) into `targetSlot`, and
+   * close the UI. The target block must already be placed and its UpdateBlock recorded; the
+   * target slot must be empty. The picked item remains in the hotbar on failure.
+   */
+  async pickBlockWithDataIntoContainer(opts: PickBlockIntoContainerOptions): Promise<PickBlockWithDataResult> {
+    const destContainer = stackContainerForBlock(opts.targetBlockId);
+    if (destContainer === undefined) return { ok: false, detail: `没有测过栈容器 ${opts.targetBlockId} 的 StackRequest 容器号` };
+    const picked = await this.pickBlockItemWithData(opts.source, opts.hotbarSlot, opts.timeoutMs);
+    if (!picked.ok || !picked.item) return picked;
+    const rid = this.blockRids.get(opts.target.join(',')) ?? await this.waitBlockRid(opts.target, 2500);
+    if (!rid) return { ...picked, ok: false, detail: `目标容器 ${opts.target.join(',')} 没有可用的 runtime id（先 setblock 并等 UpdateBlock）` };
+    const opened = await this.openAt(opts.target, picked.item, { keepHeld: true });
+    if (!opened) return { ...picked, ok: false, detail: '没能打开目标容器' };
+    await new Promise((r) => setTimeout(r, 200));
+    const inserted = await this.insertHotbarItemIntoOpenContainer(picked.item, destContainer, opts.targetSlot ?? 0);
+    await this.closeCurrentContainer();
+    if (!inserted.ok) return { ...picked, ok: false, detail: inserted.detail };
+    return { ...picked, ok: true, detail: `${picked.detail}；${inserted.detail}` };
   }
 
   async probe() {
