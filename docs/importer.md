@@ -710,8 +710,10 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   readback preserved both `display.Name` and the `ench` list.
 - Limits: nested items whose block NBT carries unsupported fields (for example `display.Name` on
   the nested container) still degrade. The single-container `consoleContainer` fallback only
-  accepts non-nested items; imports use the fixed-console batch path. Recursive item slots count
-  as one outer slot in the progress totals.
+  accepts non-nested items; imports use the fixed-console batch path. Each nested stack occupies one
+  outer slot in the confirmation and item totals. The data bar counts the nested container item
+  and recursively counts nested containers and named, enchanted or trimmed items inside it.
+  An item with several of these properties counts once.
 
 ### In-game progress panel (measured 2026-12-16)
 
