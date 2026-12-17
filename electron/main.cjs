@@ -7,6 +7,7 @@ const { RECENT_MAX, isTemporary, validatePack, packPath, diagnosticsText, addRec
 const { tr } = require('./i18n.cjs');
 const aiCore = require('./ai-core.cjs');
 const importerCore = require('./importer-core.cjs');
+const { createImporterRuns } = require('./importer-run.cjs');
 const acpProc = require('./acp-process.cjs');
 
 const DEV_URL = process.env.MC_SIM_DEV_URL || '';
@@ -477,8 +478,9 @@ function registerIpc() {
   const importerSend = (payload) => {
     if (win && !win.isDestroyed()) win.webContents.send('importer:event', payload);
   };
-  let importerRun = null;
-  ipcMain.handle('importer:status', () => importerCore.status(importerCtx()));
+  const importerRuns = createImporterRuns(importerCore.run, importerSend);
+  app.on('before-quit', () => importerRuns.cancel(importerRuns.state()?.id));
+  ipcMain.handle('importer:status', () => ({ ...importerCore.status(importerCtx()), run: importerRuns.state() }));
   ipcMain.handle('importer:set-enabled', (_e, enabled) => importerCore.setEnabled(importerCtx(), enabled));
   ipcMain.handle('importer:accept-consent', () => importerCore.acceptConsent(importerCtx()));
   ipcMain.handle('importer:import-link-key', async () => {
@@ -510,7 +512,7 @@ function registerIpc() {
     return event?.type === 'device' || event?.type === 'key' ? null : event;
   };
   ipcMain.handle('importer:start', (_e, req) => {
-    if (importerRun) throw new Error('已经有一轮导入在跑');
+    importerRuns.requireIdle();
     const ctx = importerCtx();
     importerCore.requireConsent(ctx);
     if (importerCore.riskRemainingMs(ctx) > 0) throw new Error(`账号不久前触发过风控，冷却中（还剩约 ${Math.ceil(importerCore.riskRemainingMs(ctx) / 60000)} 分钟）`);
@@ -545,26 +547,13 @@ function registerIpc() {
       terminal: Boolean(req.terminal),
       displayName: req.displayName,
     });
-    importerRun = importerCore.run({
-      ...ctx,
-      onEvent: (event) => {
-        const shown = importerKeep(ctx, event);
-        if (shown) importerSend(shown);
-      },
-      onExit: (code) => {
-        importerRun = null;
-        importerSend({ type: 'exit', code });
-      },
+    importerRuns.start(ctx, config, (event) => {
+      const shown = importerKeep(ctx, event);
+      if (shown) importerSend(shown);
     });
-    importerRun.stdin.write(`${JSON.stringify(config)}\n`);
-    if (!req.terminal) importerRun.stdin.end();
     return { started: true };
   });
-  ipcMain.handle('importer:terminal-send', (_e, line) => {
-    const text = String(line ?? '').replace(/[\r\n]+/g, ' ').trim();
-    if (!importerRun || !importerRun.stdin.writable) throw new Error('终端没有连接');
-    if (text) importerRun.stdin.write(`${text}\n`);
-  });
+  ipcMain.handle('importer:terminal-send', (_e, id, line) => importerRuns.write(id, line));
   ipcMain.handle('importer:preview', (_e, req) => new Promise((resolve, reject) => {
     if (!req?.file || !Array.isArray(req?.at)) return reject(new Error('缺少结构文件或目标坐标'));
     let done = false;
@@ -612,7 +601,7 @@ function registerIpc() {
   });
   ipcMain.handle('importer:forget-session', () => importerCore.clearSession(importerCtx()));
   ipcMain.handle('importer:login', (_e, req) => {
-    if (importerRun) throw new Error('已经有一轮导入在跑');
+    importerRuns.requireIdle();
     const ctx = importerCtx();
     importerCore.requireConsent(ctx);
     if (importerCore.riskRemainingMs(ctx) > 0) throw new Error(`账号不久前触发过风控，冷却中（还剩约 ${Math.ceil(importerCore.riskRemainingMs(ctx) / 60000)} 分钟）`);
@@ -627,30 +616,15 @@ function registerIpc() {
     if (kind === 'password' && (!login.account || !login.password)) throw new Error('还没有保存账号密码');
     const config = { login, loginOnly: true, device: importerCore.loadDevice(ctx), key: importerCore.loadKeyPem(ctx) || undefined };
     return new Promise((resolve, reject) => {
-      importerRun = importerCore.run({
-        ...ctx,
-        onEvent: (event) => {
-          const shown = importerKeep(ctx, event);
-          if (shown) importerSend(shown);
-          if (event?.type === 'error') {
-            importerRun = null;
-            reject(new Error(event.message));
-          }
-        },
-        onExit: (code) => {
-          importerRun = null;
-          importerSend({ type: 'exit', code });
-          resolve({ ok: code === 0 });
-        },
-      });
-      importerRun.stdin.write(JSON.stringify(config));
-      importerRun.stdin.end();
+      importerRuns.start(ctx, config, (event) => {
+        const shown = importerKeep(ctx, event);
+        if (shown) importerSend(shown);
+        if (event?.type === 'error') reject(new Error(event.message));
+      }, (code) => resolve({ ok: code === 0 }));
     });
   });
-  ipcMain.handle('importer:cancel', () => {
-    importerRun?.kill();
-    importerRun = null;
-  });  ipcMain.handle('chat:save-as', (_e, suggested, content) => saveDialog(suggested, content, [{ name: 'AI conversation', extensions: ['mcchat'] }, { name: 'All files', extensions: ['*'] }], false, 'lf'));
+  ipcMain.handle('importer:cancel', (_e, id) => importerRuns.cancel(id));
+  ipcMain.handle('chat:save-as', (_e, suggested, content) => saveDialog(suggested, content, [{ name: 'AI conversation', extensions: ['mcchat'] }, { name: 'All files', extensions: ['*'] }], false, 'lf'));
   ipcMain.handle('chat:open', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'AI conversation', extensions: ['mcchat'] }, { name: 'All files', extensions: ['*'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

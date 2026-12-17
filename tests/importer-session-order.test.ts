@@ -38,3 +38,14 @@ test('有序流：被缓冲后放出的包，服务端重发时算重复，不�
   feed(4, 1, 11); // retransmission of 1
   assert.deepEqual(linkHandler, [10, 11, 12], 'retransmissions are dropped');
 });
+
+test('RakNet disconnect notification closes the active session without becoming a game payload', () => {
+  const states: string[] = [];
+  const session = new RaknetSession({ address: '127.0.0.1:1', protocol: 898,
+    onPayload: () => assert.fail('unexpected game payload'), onState: state => states.push(state) });
+  session.state = 'connected';
+  const packet = encodeDatagram({ sequence: 1, packets: [{ reliability: Reliability.ReliableOrdered,
+    reliableIndex: 0, sequenceIndex: 0, orderIndex: 0, orderChannel: 0, split: null, body: Uint8Array.of(0x15) }] });
+  (session as unknown as { receive(b: Uint8Array): void }).receive(packet);
+  assert.deepEqual(states, ['closed']);
+});

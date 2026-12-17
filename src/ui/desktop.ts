@@ -1,6 +1,15 @@
 
+/** Shared child state, including an idle terminal held after an import. */
+export interface ImporterRun {
+  id: number;
+  terminal: boolean;
+  holding: boolean;
+  stopping: boolean;
+}
+
 /** 导入器状态：凭据和会话密钥都在主进程，界面只拿到这些。 */
 export interface ImporterStatus {
+  run: ImporterRun | null;
   cli: string;
   cliExists: boolean;
   canEncrypt: boolean;
@@ -73,6 +82,7 @@ export interface ImporterPlanSummary {
 }
 
 export type ImporterEvent =
+  | { type: 'run'; run: ImporterRun }
   | { type: 'stage'; name: string; status: 'start' | 'done'; message?: string }
   | { type: 'progress'; phase: string; done: number; total: number }
   | { type: 'log'; level: 'info' | 'warn'; message: string }
@@ -81,7 +91,7 @@ export type ImporterEvent =
   | { type: 'terminal'; command: string; outcome: string; ms: number; message?: string }
   | { type: 'permission'; state: 'waiting' | 'granted' | 'timeout'; attempts: number; waitedMs: number }
   | { type: 'session'; uid: string; token: string; displayName: string; reused: boolean; sdkuid?: string; mpayToken?: string }
-  | { type: 'exit'; code: number | null };
+  | { type: 'exit'; code: number | null; terminal: boolean };
 
 export interface FileResult {
   path: string;
@@ -198,8 +208,8 @@ export interface DesktopApi {
   importerSaveCredentials(payload: { account?: string; password?: string; mobile?: string }): Promise<{ saved: boolean }>;
   importerClearCredentials(): Promise<{ saved: boolean }>;
   importerStart(req: ImporterRequest): Promise<{ started: boolean }>;
-  importerCancel(): Promise<void>;
-  importerTerminalSend(line: string): Promise<void>;
+  importerCancel(id: number): Promise<void>;
+  importerTerminalSend(id: number, line: string): Promise<void>;
   /** 只登录、不导入：成功后会留下登录态，之后的导入直接复用。 */
   importerLogin(req: { kind: 'password' | 'sms'; code?: string; upstream?: string }): Promise<{ ok: boolean }>;
   /** 忘掉登录态，下次强制重新登录。 */

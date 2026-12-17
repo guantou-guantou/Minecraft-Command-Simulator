@@ -4,7 +4,7 @@ import { importOrigin } from '../../ui/importPosition.ts';
 import type { Vec3 } from '../../language/types.ts';
 import type { ImportArtifact } from '../../project/preview.ts';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { desktop, type ImporterEvent, type ImporterPlanSummary, type ImporterStatus } from '../../ui/desktop.ts';
+import { desktop, type ImporterEvent, type ImporterPlanSummary, type ImporterStatus, type ImporterRun } from '../../ui/desktop.ts';
 import { useLang, useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
 import type { Dimension } from '../../language/dimension.ts';
@@ -57,7 +57,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [upstream, setUpstream] = useState<{ number: string; content: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [agreed, setAgreed] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [run, setRun] = useState<ImporterRun | null>(null);
+  const [starting, setStarting] = useState(false);
+  const running = starting || !!run;
+  const termOn = !!run?.terminal && !run.stopping;
   const [stage, setStage] = useState('');
   const [perm, setPerm] = useState('');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -67,21 +70,22 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const [confirm, setConfirm] = useState<ImportTarget | null>(null);
   const [lastSummary, setLastSummary] = useState<Record<string, unknown> | null>(null);
   const [logCopied, setLogCopied] = useState(false);
-  const [termOn, setTermOn] = useState(false);
   const [withTerm, setWithTerm] = useState(true);
   const [term, setTerm] = useState<string[]>([]);
   const [termInput, setTermInput] = useState('');
   const history = useRef<{ list: string[]; at: number }>({ list: [], at: 0 });
   const termRef = useRef<HTMLDivElement | null>(null);
-  const termLive = useRef(false);
-  termLive.current = termOn;
 
   const api = desktop;
   useEffect(() => {
     if (!api) return;
-    void api.importerStatus().then(setStatus);
-    return api.onImporterEvent((event: ImporterEvent) => {
-      if (event.type === 'stage') setStage(event.status === 'start' ? `${event.name}…` : `${event.name} ✓`);
+    // A panel may mount in another script while the shared child is already active.
+    let snapshotValid = true;
+    const off = api.onImporterEvent((event: ImporterEvent) => {
+      if (event.type === 'run') {
+        snapshotValid = false;
+        setRun(event.run);
+      } else if (event.type === 'stage') setStage(event.status === 'start' ? `${event.name}…` : `${event.name} ✓`);
       else if (event.type === 'progress') setProgress({ done: event.done, total: event.total });
       else if (event.type === 'permission') {
         setPerm(
@@ -102,12 +106,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       else if (event.type === 'error') {
         if (event.kind === 'risk') void api.importerStatus().then(setStatus);
         setResult(`${t('importer.failed')}: ${event.message}`);
-        if (termLive.current) setTerm((l) => [...l, `! ${event.message}`]);
-        setRunning(false);
+        setTerm((l) => [...l, `! ${event.message}`]);
       } else if (event.type === 'result') {
         const s = event.summary;
         if (s.loginOnly || s.terminal) return;
-        if (termLive.current) setRunning(false);
         const n = (key: string) => Number(s[key] ?? 0);
         const verifyOnly = s.signMode === 'verify';
         if (!verifyOnly) {
@@ -125,11 +127,18 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       } else if (event.type === 'session') {
         void api.importerStatus().then(setStatus);
       } else if (event.type === 'exit') {
-        setRunning(false);
-        if (termLive.current) setTerm((l) => [...l, '— disconnected']);
-        setTermOn(false);
+        snapshotValid = false;
+        setRun(null);
+        setPerm('');
+        setStage('');
+        if (event.terminal) setTerm((l) => [...l, t('importer.disconnected')]);
       }
     });
+    void api.importerStatus().then((next) => {
+      setStatus(next);
+      if (snapshotValid) setRun(next.run);
+    });
+    return () => { snapshotValid = false; off(); };
   }, [api, t]);
 
   useEffect(() => {
@@ -237,7 +246,8 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       // otherwise a new number is verified as the old one and the (correct) code is rejected.
       if (tab === 'sms' && mobile) await api.importerSaveCredentials({ mobile });
       else if (tab === 'password' && account && password) await api.importerSaveCredentials({ account, password });
-      await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code, ...(upstream && !code ? { upstream: upstream.content } : {}) } : {}) });
+      const loginResult = await api.importerLogin({ kind: tab, ...(tab === 'sms' ? { code, ...(upstream && !code ? { upstream: upstream.content } : {}) } : {}) });
+      if (!loginResult.ok) return;
       setUpstream(null);
       setStatus(await api.importerStatus());
       setCode('');
@@ -269,27 +279,35 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const termConnect = async () => {
     setTerm([]);
     setResult('');
-    setRunning(true);
-    setTermOn(true);
+    setStarting(true);
     try {
       await api.importerStart({ kind: useSession ? 'session' : tab, ...(!useSession && tab === 'sms' ? { code } : {}), ...serverReq(), terminal: true });
     } catch (err) {
       setTerm((l) => [...l, `! ${err instanceof Error ? err.message : String(err)}`]);
-      setRunning(false);
-      setTermOn(false);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const cancel = async () => {
+    if (!run || run.stopping) return;
+    try {
+      await api.importerCancel(run.id);
+    } catch (err) {
+      setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const termSend = async () => {
     const line = termInput.trim();
-    if (!line) return;
+    if (!line || !run || !termOn) return;
     setTermInput('');
     const h = history.current;
     if (h.list[h.list.length - 1] !== line) h.list.push(line);
     h.at = h.list.length;
     setTerm((l) => [...l.slice(-499), `> ${line}`]);
     try {
-      await api.importerTerminalSend(line);
+      await api.importerTerminalSend(run.id, line);
     } catch (err) {
       setTerm((l) => [...l, `! ${err instanceof Error ? err.message : String(err)}`]);
     }
@@ -314,7 +332,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
     setResult('');
     setLastSummary(null);
     setProgress(null);
-    setRunning(true);
+    setStarting(true);
     try {
       await api.importerStart({
         kind: useSession ? 'session' : tab,
@@ -325,10 +343,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         at: target.at,
         ...(withTerm ? { terminal: true } : {}),
       });
-      if (withTerm) setTermOn(true);
     } catch (err) {
       setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
-      setRunning(false);
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -428,7 +446,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
         </p>
       )}
       <p className="muted">
-        <button onClick={async () => { await api.importerSetEnabled(false); setStatus(await api.importerStatus()); }}>{t('importer.disable')}</button>
+        <button disabled={running} onClick={async () => { await api.importerSetEnabled(false); setStatus(await api.importerStatus()); }}>{t('importer.disable')}</button>
       </p>
 
       <h4>{t('importer.server')}</h4>
@@ -529,7 +547,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       )}
       {tab === 'sms' && upstream && <p className="warn">{sms}</p>}
       <div className="row">
-        <button className="primary" onClick={login}>{tab === 'sms' && upstream && !code ? t('importer.upstreamSent') : t('importer.doLogin')}</button>
+        <button className="primary" disabled={running} onClick={login}>{tab === 'sms' && upstream && !code ? t('importer.upstreamSent') : t('importer.doLogin')}</button>
         <button onClick={saveCredentials}>{t('importer.save')}</button>
         <span className="muted">{saved || credText}</span>
         {session && (
@@ -549,15 +567,15 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
 
       <div className="row">
         <button className="primary" disabled={running || staging || !destination || !file || !serverNumber || !useSession} onClick={() => destination && void request({ file, at: destination })}>
-          {running ? t('importer.running') : t(signMode === 'verify' ? 'importer.startSignCheck' : 'importer.start')}
+          {running && !run?.holding ? t('importer.running') : t(signMode === 'verify' ? 'importer.startSignCheck' : 'importer.start')}
         </button>
         <button disabled={signMode === 'verify' || running || staging || !destination || !serverNumber || !useSession} title={t('importer.saveImportTip')} onClick={() => void saveAndImport()}>
           {t('importer.saveImport')}
         </button>
-        <button disabled={!running} onClick={() => void api.importerCancel()}>
-          {t('importer.cancel')}
+        <button disabled={!run || run.stopping} onClick={() => void cancel()}>
+          {t(run?.holding ? 'importer.termDisconnect' : 'importer.cancel')}
         </button>
-        <span className="muted">{stage}</span>
+        <span className="muted">{run?.stopping ? t('importer.stopping') : run?.holding ? t('importer.terminalHeld') : stage}</span>
       </div>
       {!useSession && <p className="muted">{t('importer.needLogin')}</p>}
       {perm && <p className="warn">{perm}</p>}
@@ -574,7 +592,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       <label className="nxrow"><input type="checkbox" checked={withTerm} disabled={running} onChange={(e) => setWithTerm(e.target.checked)} /> {t('importer.termWithImport')}</label>
       <div className="row">
         <button disabled={running || !serverNumber || !useSession} onClick={() => void termConnect()}>{t('importer.termConnect')}</button>
-        <button disabled={!termOn} onClick={() => void api.importerCancel()}>{t('importer.termDisconnect')}</button>
+        <button disabled={!termOn} onClick={() => void cancel()}>{t('importer.termDisconnect')}</button>
         <button onClick={() => setTerm([])}>{t('importer.termClear')}</button>
         <button onClick={() => void copyLog()}>{logCopied ? t('res.copied') : t('res.copyLog')}</button>
       </div>

@@ -208,3 +208,21 @@ test('client info uses the current account and never falls back to a captured UI
   }
   for (const invalid of ['', 'bad', '1'.repeat(21)]) assert.equal(clientInfo236(invalid), undefined);
 });
+
+test('server disconnect releases a held terminal even when stdin is still open', { timeout: 15000 }, async () => {
+  const { waitForTerminalEnd } = await import('../src/importer/gui.ts');
+  const auth = new LocalChainAuth({ uid: '1', displayName: 'robot' });
+  const server = new FakeRental(auth.key);
+  const transport = new NeteaseTransport({ address: '127.0.0.1:1', auth, connectRaw: async () => server.clientChannel });
+  try {
+    await transport.connect();
+    assert.equal((await transport.probe()).ok, true);
+    server.link.send(Uint8Array.of(0x05, 0));
+    const stdinOpen = new Promise<void>(() => {});
+    await waitForTerminalEnd(transport.disconnected, stdinOpen, async () => assert.fail('stdin is open'));
+    assert.equal((await transport.probe()).ok, false);
+  } finally {
+    await transport.close();
+    server.link.close();
+  }
+});

@@ -51,7 +51,7 @@ interface Pending {
 }
 
 /** RakNet packet ids that arrive as ordered encapsulated packets (not game payloads). */
-const CONTROL_IDS = new Set([0x00, 0x03, 0x10, 0x13]);
+const CONTROL_IDS = new Set([0x00, 0x03, 0x10, 0x13, 0x15]);
 
 const RTO = 300;
 const MAX_TRIES = 8;
@@ -424,6 +424,9 @@ export class RaknetSession {
 
   private offline(id: number, bytes: Uint8Array) {
     switch (id) {
+      case 0x15: // RakNet DisconnectionNotification.
+        if (this.state === 'connected') this.close();
+        break;
       case 0x06: {
         const reply = decodeOpenConnectionReply1(bytes);
         this.mtu = Math.min(this.mtu, reply.mtu);

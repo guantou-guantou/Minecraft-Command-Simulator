@@ -191,6 +191,11 @@ export interface CommandInput {
   closed: Promise<void>;
 }
 
+/** A remote disconnect also ends the terminal, even with stdin or a command still pending. */
+export function waitForTerminalEnd(disconnected: Promise<void>, inputClosed: Promise<void>, drain: () => Promise<void>) {
+  return Promise.race([disconnected, inputClosed.then(drain)]);
+}
+
 /** Loads the file and plans the import without any network: what the confirmation page shows. */
 export function previewImport(config: GuiConfig, emit: (e: GuiEvent) => void): boolean {
   const target = config.import;
@@ -386,8 +391,9 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
       }
       const holdTerminal = async () => {
         if (!config.terminal) return;
-        await (input?.closed ?? Promise.resolve());
-        await queue;
+        // Only the final transport owns the idle terminal. A retired connection
+        // must not terminate an import that successfully resumed on a new one.
+        await waitForTerminalEnd(active.disconnected, input?.closed ?? Promise.resolve(), () => queue);
         stage('terminal', 'done');
       };
       if (config.terminal && !config.import) {

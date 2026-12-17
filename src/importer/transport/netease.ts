@@ -303,6 +303,19 @@ export class NeteaseTransport implements Transport {
   private pacer: CommandPacer;
   private entityUniqueId = '0';
   private joined = false;
+  private lost = false;
+  private notifyDisconnected!: () => void;
+  readonly disconnected = new Promise<void>((resolve) => { this.notifyDisconnected = resolve; });
+
+  private markDisconnected() {
+    this.joined = false;
+    this.lost = true;
+    this.notifyDisconnected();
+    this.ready?.();
+    this.signWait?.resolve(undefined);
+    if (this.authTimer) clearInterval(this.authTimer);
+    this.authTimer = null;
+  }
 
   constructor(o: NeteaseTransportOptions) {
     this.o = o;
@@ -345,6 +358,8 @@ export class NeteaseTransport implements Transport {
           address: this.o.address,
           protocol: RAKNET_PROTOCOL_RENTAL,
           onPayload: () => {},
+          // Ignore failed handshake attempts that never became the active session.
+          onState: (state) => { if (state === 'closed' && this.session === s) this.markDisconnected(); },
           onDatagram: this.o.trace ? (dir, bytes) => this.o.trace!(dir, bytes, 'raknet') : undefined,
         });
         try {
@@ -370,10 +385,7 @@ export class NeteaseTransport implements Transport {
     }
     // NetEase 不发尾部校验和（见构造函数里的说明）。
     const link = new NeteaseLink(raw, { checksum: this.o.checksum ?? process.env.NC_CHECKSUM === '1' });
-    link.onDead = () => {
-      this.joined = false;
-      this.signWait?.resolve(undefined);
-    };
+    link.onDead = () => this.markDisconnected();
     if (this.o.compressFromStart) link.setCompression('deflate');
     this.link = link;
     const key = keyFor(this.o.auth, this.o.key);
@@ -948,10 +960,13 @@ export class NeteaseTransport implements Transport {
     // auth input 会被判违规（Disconnect(180)）。等下面 ready 之后再启动。
     // 等"命令通道就绪"：服务端发来第一条 PyRpc（权限表）之前发命令会被忽略，
     // 可用客户端也是等到这一步才执行初始化命令。
+    if (this.lost) throw new Error('连接在进服时断开');
     await new Promise<void>((resolve) => {
       this.ready = resolve;
       setTimeout(resolve, Number(process.env.NC_READY_TIMEOUT_MS ?? 12000));
     });
+    this.ready = null;
+    if (this.lost) throw new Error('连接在进服时断开');
     this.joined = true;
     this.startAuthTicker();
     // 进服后立刻声明手持状态，避免服务端用默认值渲染"手里拿着东西"。
@@ -3030,12 +3045,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
           /* 载荷不完整 */
         }
         process.stderr.write(`[netease] 服务端断开我们：reason=${reason}\n`);
-        this.joined = false;
-        this.signWait?.resolve(undefined);
-        if (this.authTimer) {
-          clearInterval(this.authTimer);
-          this.authTimer = null;
-        }
+        this.markDisconnected();
         continue;
       }
       if (id === 30) {
@@ -4311,12 +4321,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
   }
 
   async close(): Promise<void> {
-    this.joined = false;
-    this.signWait?.resolve(undefined);
-    if (this.authTimer) {
-      clearInterval(this.authTimer);
-      this.authTimer = null;
-    }
+    this.markDisconnected();
     this.link?.close();
     this.link = null;
     this.session = null;
