@@ -29,7 +29,7 @@ Offline simulator for Minecraft Bedrock (NetEase) commands. TypeScript engine, R
 ## Layout
 - `src/language`: parser, program types, item and slot tables.
 - `src/engine`: world model, command registry and implementations, scheduler (`simulation.ts`).
-- `src/plugins`: plugin host, nx tree generator and verifier, particle viewer.
+- `src/plugins`: plugin host, nx tree generator and verifier, particle viewer. `structures` registers two panels: `structures:panel` (Tools: import, convert to script, library) and `structures:export` (shown in Deliver > Export files).
 - `src/language`: also the command grammar (`grammar.ts`), completion (`complete.ts`), hover and signature help (`hint.ts`) and the `test name:` block parser (`testdsl.ts`).
 - `src/ui`: the editor is CodeMirror 6 (`CodeEditor.tsx`, `hints.ts`, `highlight.ts`). React app, editor, inspector, desktop bridge types.
 - `electron`: main process, preload, pure helpers (`lib.cjs`).

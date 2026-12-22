@@ -54,7 +54,7 @@ export function SimToolbar({ s, jump, inspectorOpen, toggleInspector, bottomOpen
       )}
       </>}
       <span className="grow" />
-      <button className={`iconbtn${bottomOpen ? ' on' : ''}`} title={t('tb.bottomTip')} aria-label={t('tb.bottomTip')} aria-pressed={bottomOpen} onClick={toggleBottom}><Icon name="console" />{alert ? <span className="alertdot" aria-label="!" /> : null}</button>
+      <button className={`iconbtn${bottomOpen ? ' on' : ''}`} title={t('tb.bottomTip')} aria-label={t('tb.bottomTip')} aria-pressed={bottomOpen} onClick={toggleBottom}><Icon name="bottomPanel" />{alert ? <span className="alertdot" aria-label="!" /> : null}</button>
       <button className={`iconbtn${inspectorOpen ? ' on' : ''}`} title={t('tb.inspectorTip')} aria-label={t('tb.inspectorTip')} aria-pressed={inspectorOpen} onClick={toggleInspector}><Icon name="inspector" /></button>
       <button className="iconbtn" title={t('tb.resetLayout')} aria-label={t('tb.resetLayout')} onClick={resetLayout}><Icon name="layout" /></button>
     </div>

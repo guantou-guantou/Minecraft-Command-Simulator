@@ -1,24 +1,15 @@
-import type { Dimension } from '../../language/dimension.ts';
 import { useState } from 'react';
-import { bdxToCells, buildBdx, cellsToTemplate, parseBdx, templateCells, type BdxCell } from '../../bdx/bdx.ts';
-import { prepareBdxCells } from '../../bdx/scene.ts';
+import { bdxToCells, cellsToTemplate, parseBdx, templateCells, type BdxCell } from '../../bdx/bdx.ts';
 import { cellsToMcsim } from '../../convert/to-mcsim.ts';
-import { SceneExportError, exportScene, exportSceneBlocks } from '../../engine/scene-export.ts';
 import { AIR } from '../../engine/world.ts';
-import { normalizeStructureName, type SavedEntity, type StructureTemplate } from '../../engine/structure.ts';
+import type { SavedEntity, StructureTemplate } from '../../engine/structure.ts';
 import type { Vec3 } from '../../language/types.ts';
 import { exportMcstructure, importMcstructure } from '../../nbt/mcstructure.ts';
-import { baseName } from '../../ui/desktop.ts';
 import { platform } from '../../ui/platform.ts';
-import { guardFunctions } from '../../ui/functionsGuard.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
+import { BdxOptionBoxes, libraryName, toBase64, useBdxExport } from './bdxExport.tsx';
 
-const toBase64 = (b: Uint8Array) => {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
 const fromBase64 = (t: string) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 
 interface Pending {
@@ -30,13 +21,11 @@ interface Pending {
   warnings: string[];
 }
 
+/** Tools > Structures: bringing structure files in (to the library or as a script) and the library itself. */
 export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
   const t = useT();
   const [msg, setMsg] = useState('');
-  const [chosenDim, setChosenDim] = useState<Dimension | null>(null);
-  const [addToLibrary, setAddToLibrary] = useState(true);
-  const [entityCmds, setEntityCmds] = useState(true);
-  const [selfDestruct, setSelfDestruct] = useState(true);
+  const { base, options, setOptions, saveBdx } = useBdxExport(ctx, setMsg);
   const [pending, setPending] = useState<Pending | null>(null);
   const [offset, setOffset] = useState<[string, string, string]>(['0', '0', '0']);
   const [fills, setFills] = useState(true);
@@ -45,8 +34,6 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     ...[...ctx.sim.library].map(([name, tpl]) => ({ name, kind: 'disk' as const, tpl })),
     ...[...ctx.sim.world.structures].map(([name, tpl]) => ({ name, kind: 'memory' as const, tpl })),
   ];
-  const base = (p: Vec3) => t('struct.base', { pos: p.join(', ') });
-  const libraryName = (file: string) => normalizeStructureName(file.replace(/\.(mcstructure|bdx)$/i, '').replace(/\s+/g, '_'));
 
   const readFile = async (): Promise<{ name: string; template?: StructureTemplate; cells: BdxCell[]; entities: SavedEntity[]; origin: Vec3 | null; warnings: string[] } | null> => {
     const f = await platform?.importStructure();
@@ -94,50 +81,6 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     setPending(null);
   };
 
-  /** The dimension to export (structure files have no dimension): the one picked here, else the one the View panel shows. */
-  const exportDim = (): Dimension => chosenDim ?? (ctx.panelState.get('dim') as Dimension | undefined) ?? 'overworld';
-  const declaredDims = (): Dimension[] => [...new Set<Dimension>(['overworld', exportDim(), ...[...ctx.program.blocks, ...ctx.program.fills, ...ctx.program.entities, ...ctx.program.chains].map((d) => d.dm ?? 'overworld')])];
-  const dimNote = (others: Dimension[]) => (exportDim() !== 'overworld' || others.length ? t('struct.sceneDim', { dim: exportDim(), others: others.join(', ') || '-' }) : '');
-  const sceneCommands = () => ctx.program.chains.flatMap((c) => c.nodes.map((n) => n.command));
-  const doScene = async () => {
-    try {
-      if (!(await guardFunctions(ctx.program, sceneCommands(), t))) return;
-      const r = exportScene(ctx.program, exportDim());
-      const path = await platform?.exportStructure('scene.mcstructure', toBase64(exportMcstructure(r.template)));
-      if (!path) return;
-      if (addToLibrary) ctx.sim.library.set(libraryName(baseName(path)), r.template);
-      const blocks = r.template.blocks.filter((b) => b.id !== AIR).length;
-      const placed = r.placed.map((p) => t('struct.scenePlaced', { chain: p.chain, pos: p.pos.join(', ') })).join('; ');
-      setMsg([t('struct.sceneDone', { size: r.template.size.join('x'), blocks, entities: r.template.entities.length }), placed, dimNote(r.otherDimensions), base(r.template.origin)].filter(Boolean).join('. '));
-      ctx.refresh();
-    } catch (e) {
-      if (!(e instanceof SceneExportError)) throw e;
-      setMsg(e.line ? `${e.message} (${t('struct.sceneLine', { line: e.line })})` : e.message);
-      if (e.line) ctx.jump(e.line);
-    }
-  };
-
-  /** Writes a BDX; entities become a chain of command blocks when that option is on. `origin` is the point the structure's lowest corner stands at. */
-  const saveBdx = async (suggested: string, cells: BdxCell[], entities: SavedEntity[], origin: Vec3, extra = '') => {
-    const parts: string[] = [];
-    const { cells: all, helper, omitted } = prepareBdxCells(cells, entities, { entityCommands: entityCmds, selfDestruct });
-    if (helper) parts.push(t('struct.entityChain', { n: helper.stats.entities, blocks: helper.stats.commandBlocks }), ...helper.notes);
-    if (omitted) parts.push(t('struct.bdxSkipped', { n: omitted }));
-    const { content, stats } = buildBdx(all);
-    const path = await platform?.exportBdx(suggested, toBase64(content));
-    if (!path) return;
-    setMsg([t('struct.bdxDone', { blocks: stats.blocks, commands: stats.commandBlocks, entities: stats.blockEntities }), ...parts, extra, base(origin)].filter(Boolean).join('. '));
-  };
-  const doSceneBdx = async () => {
-    try {
-      if (!(await guardFunctions(ctx.program, sceneCommands(), t))) return;
-      const r = exportSceneBlocks(ctx.program, exportDim());
-      await saveBdx('scene.bdx', r.cells, r.entities, r.origin, [r.placed.map((p) => t('struct.scenePlaced', { chain: p.chain, pos: p.pos.join(', ') })).join('; '), dimNote(r.otherDimensions)].filter(Boolean).join('. '));
-    } catch (e) {
-      if (!(e instanceof SceneExportError)) throw e;
-      setMsg(e.message);
-    }
-  };
   const doExport = async (name: string, tpl: StructureTemplate) => {
     const path = await platform?.exportStructure(`${name.replace(/^.*:/, '')}.mcstructure`, toBase64(exportMcstructure(tpl)));
     if (path) setMsg(base(tpl.origin));
@@ -146,21 +89,12 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     (kind === 'disk' ? ctx.sim.library : ctx.sim.world.structures).delete(name);
     ctx.refresh();
   };
+  const bdx = !!platform?.caps.bdxExport;
   return (
     <div className="nx">
       <div className="nxrow">
         <button onClick={doImport}>{t('struct.import')}</button>
         <button onClick={doToScript}>{t('struct.toScript')}</button>
-        <label title={t('struct.dimTitle')}>{t('dim.label')}{' '}
-          <select value={exportDim()} onChange={(e) => setChosenDim(e.target.value as Dimension)}>
-            {declaredDims().map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        </label>
-        <button onClick={doScene}>{t('struct.scene')}</button>
-        <button onClick={doSceneBdx}>{t('struct.sceneBdx')}</button>
-        <label><input type="checkbox" checked={addToLibrary} onChange={(e) => setAddToLibrary(e.target.checked)} /> {t('struct.sceneAdd')}</label>
-        <label><input type="checkbox" checked={entityCmds} onChange={(e) => setEntityCmds(e.target.checked)} /> {t('struct.entityCmds')}</label>
-        <label><input type="checkbox" checked={selfDestruct} disabled={!entityCmds} onChange={(e) => setSelfDestruct(e.target.checked)} /> {t('struct.selfDestruct')}</label>
       </div>
       {msg && <div className="muted">{msg}</div>}
       {pending && (
@@ -181,12 +115,14 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
           </div>
         </div>
       )}
+      <h3>{t('struct.library')}</h3>
       {!rows.length && <div className="muted">{t('struct.empty')}</div>}
+      {bdx && rows.length > 0 && <div className="nxrow"><BdxOptionBoxes options={options} set={setOptions} /></div>}
       {rows.map((r) => (
         <div key={`${r.kind}:${r.name}`} className="nxrow">
           <b>{r.name}</b> <span className="muted">[{t(`struct.${r.kind}`)}] {t('struct.row', { size: r.tpl.size.join('x'), blocks: r.tpl.blocks.filter((b) => b.id !== AIR).length, entities: r.tpl.entities.length })}</span>{' '}
           <button onClick={() => doExport(r.name, r.tpl)}>{t('struct.export')}</button>
-          <button onClick={() => saveBdx(`${r.name.replace(/^.*:/, '')}.bdx`, templateCells(r.tpl), r.tpl.entities, r.tpl.origin)}>{t('struct.bdx')}</button>
+          {bdx && <button onClick={() => saveBdx(`${r.name.replace(/^.*:/, '')}.bdx`, templateCells(r.tpl), r.tpl.entities, r.tpl.origin)}>{t('struct.bdx')}</button>}
           <button onClick={() => openConvert({ name: r.name, cells: templateCells(r.tpl), entities: r.tpl.entities, fileOrigin: r.tpl.origin, warnings: [] })}>{t('struct.rowToScript')}</button>
           <button onClick={() => remove(r.name, r.kind)}>{t('struct.delete')}</button>
         </div>

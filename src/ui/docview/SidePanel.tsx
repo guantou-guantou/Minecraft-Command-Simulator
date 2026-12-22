@@ -72,7 +72,7 @@ export function SidePanel({ group, text, cat, hidden, width, host, s, program, s
     tools: host.panels.filter((p) => p.category === 'tools').map(panelTab),
     deliver: [
       ...(group ? [{id:'build',label:zh?'构建':'Build',render:()=> <BuildPane g={group} files={files}/>}] : []),
-      { id: 'export', label: t('deliver.export'), render: () => (<><ExportFiles s={s} files={files} />{panel('structures:panel')?.render(ctx)}</>) },
+      { id: 'export', label: t('deliver.export'), render: () => (<><ExportFiles s={s} files={files} />{panel('structures:export')?.render(ctx)}</>) },
       ...named('importer:panel').map((tab) => ({ ...tab, label: t('deliver.import') })),
     ],
   };

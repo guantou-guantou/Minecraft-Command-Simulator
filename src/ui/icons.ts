@@ -25,6 +25,7 @@ export const ICONS = {
   reset: 'M4 12a8 8 0 1 0 2.5-5.8 M4 4v4h4',
   sliders: 'M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5v4 M8 15v4',
   inspector: 'M4 5h16v14H4z M15 5v14',
+  bottomPanel: 'M4 5h16v14H4z M4 14h16',
   layout: 'M4 5h16v14H4z M4 11h16 M11 11v8',
   warning: 'M12 4l9 16H3z M12 10v4 M12 17v.5',
   error: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9l6 6 M15 9l-6 6',
