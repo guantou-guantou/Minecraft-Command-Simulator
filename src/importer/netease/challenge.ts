@@ -11,7 +11,7 @@
  * The AES keys come from the NetEase client, each byte XORed with 0x7c; the key index is the
  * high nibble of the last byte of the challenge blob.
  */
-import { createDecipheriv } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 /** 16 keys, as stored by ncbuilder `internal/netease/challenge.go` (already XORed with 0x7c at load). */
 export const NETEASE_KEY_HEX = [
@@ -64,6 +64,52 @@ export function neteaseDec(content: string): string {
   return out.replace(/[\0\n\r]+$/, '');
 }
 
+
+const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+const randomBase62 = (length: number): string => {
+  const out: string[] = [];
+  const bytes = randomBytes(length);
+  for (let i = 0; i < length; i += 1) out.push(BASE62[bytes[i] % BASE62.length]);
+  return out.join('');
+};
+
+/**
+ * Builds the SetStartType answer the official client sends back.
+ *
+ * The challenge is IV (16) + AES-128-CBC ciphertext + key-index byte. Its plaintext is
+ * a 36-character server session string followed by a 16-character nonce. The reply is a
+ * fresh AES-128-CBC blob, not the decrypted text: IV (16) + ciphertext + key-index byte,
+ * with plaintext `uid + session-string + client-nonce`. The raw blob is hex-encoded.
+ *
+ * Both official captures (2026-12-17 and 2026-12-18) show this exact shape:
+ * challenge plaintext = 36-char session + 16-char nonce; reply plaintext = uid + same
+ * 36-char session + a fresh 16-char nonce. The client may pick any key index; the low
+ * nibble of the trailing byte stays 4.
+ */
+export function neteaseStartTypeAnswer(content: string, uid: string): string {
+  const raw = Buffer.from(content.trim(), 'hex');
+  if (raw.length < 33) throw new RangeError(`StartType content is ${raw.length} bytes, expected at least 33`);
+  const iv = raw.subarray(0, 16);
+  const ciphertext = raw.subarray(16, raw.length - 1);
+  const tail = raw[raw.length - 1];
+  if (ciphertext.length % 16 !== 0) throw new RangeError(`StartType ciphertext is ${ciphertext.length} bytes, not a multiple of 16`);
+  const decipher = createDecipheriv('aes-128-cbc', NETEASE_KEYS[(tail >> 4) & 0x0f], iv);
+  decipher.setAutoPadding(false);
+  const decoded = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  const plain = decoded.toString('utf8').replace(/[\0\n\r]+$/, '');
+  // The last 16 chars are the server nonce; the reply replaces them with a client nonce.
+  const session = plain.length >= 16 ? plain.slice(0, -16) : plain;
+  const response = Buffer.from(`${uid}${session}${randomBase62(16)}`, 'utf8');
+  const padded = Buffer.concat([response, Buffer.alloc((16 - (response.length % 16)) % 16)]);
+  const keyIndex = randomBytes(1)[0] & 0x0f;
+  const responseIv = Buffer.from(randomBase62(16), 'utf8');
+  const cipher = createCipheriv('aes-128-cbc', NETEASE_KEYS[keyIndex], responseIv);
+  cipher.setAutoPadding(false);
+  const responseCipher = Buffer.concat([cipher.update(padded), cipher.final()]);
+  return Buffer.concat([responseIv, responseCipher, Buffer.from([(keyIndex << 4) | (tail & 0x0f)])]).toString('hex');
+}
+
 export type ChallengeAction =
   | { kind: 'reply'; name: string; value: unknown }
   | { kind: 'check-num'; first: string; second: string }
@@ -72,7 +118,7 @@ export type ChallengeAction =
 const asString = (v: unknown): string => (typeof v === 'string' ? v : v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : '');
 
 /** Decides what to do with an inbound PyRpc value. */
-export function handleChallenge(value: unknown): ChallengeAction {
+export function handleChallenge(value: unknown, options: { uid?: string } = {}): ChallengeAction {
   if (!Array.isArray(value) || value.length < 2) return { kind: 'none', name: '' };
   const name = asString(value[0]);
   const args = Array.isArray(value[1]) ? value[1] : [];
@@ -82,7 +128,7 @@ export function handleChallenge(value: unknown): ChallengeAction {
     case Challenge.getStartType: {
       const content = asString(args[0]);
       try {
-        const answer = neteaseDec(content);
+        const answer = options.uid ? neteaseStartTypeAnswer(content, options.uid) : neteaseDec(content);
         return { kind: 'reply', name: Challenge.setStartType, value: [Challenge.setStartType, [answer], null] };
       } catch {
         return { kind: 'none', name };

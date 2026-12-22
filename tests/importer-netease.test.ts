@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCipheriv } from 'node:crypto';
+import { createCipheriv, createDecipheriv } from 'node:crypto';
 import { decodeMsgpack, encodeMsgpack } from '../src/importer/net/msgpack.ts';
 import { PyRpcOp, decodePyRpc, encodePyRpc } from '../src/importer/netease/frame.ts';
 import { encodeAiCommand, aiCommandValue } from '../src/importer/netease/commands.ts';
-import { NETEASE_KEYS, handleChallenge, neteaseDec } from '../src/importer/netease/challenge.ts';
+import { NETEASE_KEYS, handleChallenge, neteaseDec, neteaseStartTypeAnswer } from '../src/importer/netease/challenge.ts';
 import { joinSequence } from '../src/importer/netease/join.ts';
 import { buildNeteaseChain, neteaseExtraData } from '../src/importer/netease/chain.ts';
 import { generateIdentityKey, readJwt, verifyJwt } from '../src/importer/net/crypto.ts';
@@ -62,6 +62,36 @@ test('challenge: GetStartType content decrypts with the indexed key', () => {
   assert.equal(neteaseDec(content), 'answer-42');
 });
 
+test('challenge: SetStartType reply is a fresh encrypted uid+session+nonce blob', () => {
+  const index = 5;
+  const iv = Buffer.from('0123456789abcdef', 'utf8');
+  const session = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const nonce = 'ABCDEFGHIJKLMNOP';
+  const plain = Buffer.from(session + nonce, 'ascii');
+  const padded = Buffer.concat([plain, Buffer.alloc(64 - plain.length)]);
+  const cipher = createCipheriv('aes-128-cbc', NETEASE_KEYS[index], iv);
+  cipher.setAutoPadding(false);
+  const ct = Buffer.concat([cipher.update(padded), cipher.final()]);
+  const content = Buffer.concat([iv, ct, Buffer.from([(index << 4) | 0x04])]).toString('hex');
+  const answer = neteaseStartTypeAnswer(content, '1000000001');
+  assert.equal(answer.length, 162);
+  const raw = Buffer.from(answer, 'hex');
+  assert.equal(raw.length, 81);
+  const answerIndex = (raw[raw.length - 1] >> 4) & 0x0f;
+  const answerPlain = (() => {
+    const d = createDecipheriv('aes-128-cbc', NETEASE_KEYS[answerIndex], raw.subarray(0, 16));
+    d.setAutoPadding(false);
+    return Buffer.concat([d.update(raw.subarray(16, raw.length - 1)), d.final()]);
+  })();
+  const text = answerPlain.toString('utf8').replace(/\0+$/, '');
+  assert.ok(text.startsWith('1000000001' + session));
+  assert.equal(text.length, 10 + 36 + 16);
+  assert.match(text.slice(-16), /^[0-9A-Za-z]{16}$/);
+  const single = handleChallenge(['GetStartType', [content], null], { uid: '1000000001' });
+  assert.equal(single.kind, 'reply');
+  assert.equal((single as { value: unknown }).value && ((single as { value: unknown[] }).value[1] as string[])[0].length, 162);
+});
+
 test('challenge: heartbeat and GetStartType produce replies, check-num defers to the server', () => {
   const hb = handleChallenge(['S2CHeartBeat', [{ is_64: null, t: 9 }], null]);
   assert.deepEqual(hb, { kind: 'reply', name: 'C2SHeartBeat', value: ['C2SHeartBeat', [{ is_64: null, t: 9 }], null] });
@@ -82,12 +112,12 @@ test('challenge: heartbeat and GetStartType produce replies, check-num defers to
 });
 
 test('join: the burst follows the known order and starts with LOGIN_UID', () => {
-  // 实测对照（docs/导入器-网易-gdb发射明文.md §16）：可用客户端的进服突发里没有
-  // ClientLoadAddonsFinishedFromGac，所以默认不发；NC_JOIN_MCP=1 才加回来。
-  const msgs = joinSequence({ uid: '123456', entityUniqueId: '999', uiVariant: 1 });
+  // 顺序对照 2026-12-18 的官方 1.21.130 抓包：权限/鞘翅请求 → addons finished →
+  // 七参数 SyncUsingMod → 后续 UI/RPC。ClientLoadAddonsFinishedFromGac 默认发送。
+  const msgs = joinSequence({ uid: '123456', entityUniqueId: '999', uiVariant: 1, skinId: 'Standard_Custom' });
   assert.deepEqual(
     msgs.map((m) => m.name),
-    ['e', 'LOGIN_UID', 'SyncUsingMod', 'SyncVipSkinUuid', 'ClientLoadAddonsFinishedFromGac', 'GetLoadedInstances', 'arenaGamePlayerFinishLoad', 'PlayerUiInit'],
+    ['e', 'LOGIN_UID', 'RequestElytraInitState', 'RequestPermissionState', 'ClientLoadAddonsFinishedFromGac', 'SyncUsingMod', 'SyncVipSkinUuid', 'AiCommandSwitchChanged', 'OnPing', 'C2SHeartBeat', 'GetLoadedInstances', 'arenaGamePlayerFinishLoad', 'PlayerUiInit'],
   );
   // MCP 校验默认开（NBT/命令方块那一路的前置），skipMcp 仍然能把它拿掉
   const withMcp = joinSequence({ uid: '1', entityUniqueId: '2', uiVariant: 0, skipMcp: false });
@@ -97,7 +127,9 @@ test('join: the burst follows the known order and starts with LOGIN_UID', () => 
   assert.equal(r.u8(), 203);
   const text = Buffer.from(r.bytes(r.varint())).toString('utf8');
   assert.deepEqual(JSON.parse(text), { eventName: 'LOGIN_UID', resid: '', uid: '123456' });
-  const loaded = decodePyRpc(msgs[5].pyRpc!).value as unknown[];
+  const synced = decodePyRpc(msgs.find((m) => m.name === 'SyncUsingMod')!.pyRpc!).value as unknown[];
+  assert.deepEqual(synced, ['SyncUsingMod', [[], 'Standard_Custom', null, false, {}, '-1', {}], null]);
+  const loaded = decodePyRpc(msgs.find((m) => m.name === 'GetLoadedInstances')!.pyRpc!).value as unknown[];
   assert.deepEqual(loaded, ['ModEventC2S', ['Minecraft', 'Preset', 'GetLoadedInstances', { playerId: '999' }], null]);
 });
 

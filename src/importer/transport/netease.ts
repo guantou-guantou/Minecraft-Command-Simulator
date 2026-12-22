@@ -923,9 +923,21 @@ export class NeteaseTransport implements Transport {
       this.onPackets(early);
     }
     await this.initWorld();
+    // The skin id in SyncUsingMod must match the one already signed into clientData. The
+    // template-less login uses Standard_Custom, while an official client sends its real id.
+    let skinId = '';
+    try {
+      const parts = this.identity!.clientData.split('.');
+      const data = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) as { SkinId?: unknown };
+      if (typeof data.SkinId === 'string') skinId = data.SkinId;
+    } catch {
+      /* keep the empty default */
+    }
     const messages = joinSequence({
       uid: this.o.uid ?? uidFromChain(this.identity!),
       entityUniqueId: this.entityUniqueId,
+      skinId,
+      skinItemId: null,
       uiVariant: 1,
     });
     // 进服时序实测：先发基础几条，**等约 5 秒**再把
@@ -3408,7 +3420,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       if (permission) this.permission = permission;
       this.o.onPyRpc?.(frame.value, frame.op);
       this.ready?.();
-      const action = handleChallenge(frame.value);
+      const action = handleChallenge(frame.value, { uid: this.o.uid ?? uidFromChain(this.identity!) });
       if (action.kind === 'reply') this.link?.send(new Uint8Array([...packetWithId(200), ...encodeReply(action.value)]));
       if (action.kind === 'check-num') {
         // 先把挑战内容记下来（研究"能不能本地算"需要它），再决定要不要应答。
