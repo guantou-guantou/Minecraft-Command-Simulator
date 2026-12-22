@@ -3,17 +3,21 @@ import { PANES, panesAt, togglePane, type Panes } from '../layout.ts';
 import { useT } from '../I18n.tsx';
 
 interface Props {
+  /** The panes really shown. */
   value: Panes;
+  /** Whether there is room for both; if not, the control picks one of the two. */
+  both: boolean;
   onChange: (p: Panes) => void;
 }
 
 /**
  * Two joined buttons for the centre: Write and View. A shaded button is a pane that is shown, so the three states are
  * Write, Write + View and View. Click a button to add or remove its pane (the last one stays), or press and drag across
- * the control to move between the three states.
+ * the control to move between the three states. Without room for both it is a plain choice of one.
  */
-export function PaneToggle({ value, onChange }: Props) {
+export function PaneToggle({ value, both, onChange }: Props) {
   const t = useT();
+  const tip = t(both ? 'pane.tip' : 'pane.tipOne');
   const box = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; dragged: boolean; which: 'a' | 'b' } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -22,8 +26,9 @@ export function PaneToggle({ value, onChange }: Props) {
     return r && r.width > 0 ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0.5;
   };
   const onKey = (e: KeyboardEvent) => {
-    const at = PANES.indexOf(value);
-    const to = e.key === 'ArrowRight' ? PANES[Math.min(2, at + 1)] : e.key === 'ArrowLeft' ? PANES[Math.max(0, at - 1)] : e.key === 'End' ? 'b' : e.key === 'Home' ? 'a' : null;
+    const states: Panes[] = both ? PANES : ['a', 'b'];
+    const at = states.indexOf(value);
+    const to = e.key === 'ArrowRight' ? states[Math.min(states.length - 1, at + 1)] : e.key === 'ArrowLeft' ? states[Math.max(0, at - 1)] : e.key === 'End' ? 'b' : e.key === 'Home' ? 'a' : null;
     if (!to) return;
     e.preventDefault();
     onChange(to);
@@ -37,8 +42,8 @@ export function PaneToggle({ value, onChange }: Props) {
       ref={box}
       className={`panetoggle${dragging ? ' dragging' : ''}`}
       role="group"
-      aria-label={t('pane.tip')}
-      title={t('pane.tip')}
+      aria-label={tip}
+      title={tip}
       onKeyDown={onKey}
       onPointerDown={(e) => {
         const which = frac(e) < 0.5 ? 'a' : 'b';
@@ -51,14 +56,14 @@ export function PaneToggle({ value, onChange }: Props) {
         if (!p.dragged && Math.abs(e.clientX - p.x) < 5) return;
         p.dragged = true;
         setDragging(true);
-        const to = panesAt(frac(e));
+        const to = panesAt(frac(e), both);
         if (to !== value) onChange(to);
       }}
       onPointerUp={() => {
         const p = press.current;
         press.current = null;
         setDragging(false);
-        if (p && !p.dragged) onChange(togglePane(value, p.which));
+        if (p && !p.dragged) onChange(togglePane(value, p.which, both));
       }}
       onPointerCancel={() => { press.current = null; setDragging(false); }}
     >

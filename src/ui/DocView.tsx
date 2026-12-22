@@ -18,7 +18,7 @@ import { EditorView } from '@codemirror/view';
 import { type EditorHandle } from './CodeEditor.tsx';
 import { docName, type Doc } from './docs.ts';
 import { type Selection } from './Inspector.tsx';
-import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, paneState, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, fitsBoth, paneState, pickPanes, withEditor, type Layout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
 import { ProjectDialog } from './docview/ProjectBuild.tsx';
@@ -190,7 +190,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     if (project) {
       const target = project.locate(line, span);
       if (!target || target.file === 'mcsim.json') return;
-      if (!ps.editor) setLayout({ ...layout, panes: 'ab' });
+      if (!ps.editor) setLayout(withEditor(layout));
       if (group) return group.visit(target.file, target);
       if (target.file !== name && doc.path) {
         void desktop!.dependency(doc.path, target.file).then((f) => files.openPath(f.path));
@@ -199,15 +199,14 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       return jumpNow(target.logical, target);
     }
     if (ps.editor) return jumpNow(line, span);
-    setLayout({ ...layout, panes: centerWidth >= 2 * MIN_PANE + SPLITTER ? 'ab' : 'a' });
+    setLayout(withEditor(layout));
     setTimeout(() => jumpNow(line, span), 340);
   };
 
   const bp=useBreakpoints(doc,group,program,project,jump);
   // Revealing a paused instruction must not persistently change a view-only layout.
   const [reveal,setReveal]=useState(false);
-  const panes=reveal && s.debugging && layout.panes==='b'?'ab':layout.panes;
-  const ps = paneState(panes, layout.share, centerWidth);
+  const ps = paneState(reveal && s.debugging ? withEditor(layout) : layout, centerWidth);
   useEffect(()=>{if(!s.debugging)setReveal(false);},[s.debugging]);
   const debug=useDebugger(s,bp,active,s.invalid||!!diagnostics.length,text,name,line=>{
     if(s.debugging && !ps.editor){
@@ -272,7 +271,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   useEffect(() => {
     if (!request || request.file !== name || handled.current === request) return;
     if (!ps.editor) {
-      setLayout({ ...layout, panes: 'ab' });
+      setLayout(withEditor(layout));
       return;
     }
     const id = requestAnimationFrame(() => {
@@ -395,7 +394,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
         <div className="centercol" ref={centerRef}>
           <div className="centerbar">
             {bp.notice&&<span className="bpNotice" role="status">{bp.notice}</span>}
-            <PaneToggle value={panes} onChange={(panes) => {setReveal(false);setLayout({ ...layout, panes });}} />
+            <PaneToggle value={ps.panes} both={fitsBoth(centerWidth)} onChange={(to) => {setReveal(false);setLayout(pickPanes(layout, to, fitsBoth(centerWidth)));}} />
           </div>
           <div className={`stage${instant ? ' instant' : ''}`}>
             <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>

@@ -8,7 +8,7 @@ import {
   type Docs,
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
-import { DEFAULT_LAYOUT, loadLayout, saveLayout, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, loadLayout, saveLayout, withEditor, type Layout } from './layout.ts';
 import { useLang } from './I18n.tsx';
 import { loadWelcome, WelcomePreference } from './Settings.tsx';
 import { StartPage, EmptyWorkspace } from './StartPage.tsx';
@@ -117,7 +117,7 @@ function Workspace({ d }: { d: DesktopApi }) {
   };
   const actions: Record<string, () => void | Promise<unknown>> = {
     new: () => {
-      if (layout.panes === 'b') setLayout({ ...layout, panes: 'ab' });
+      setLayout(withEditor(layout));
       setS((prev) => addDoc(prev, NEW_TEXT));
     },
     open: openFromDialog,

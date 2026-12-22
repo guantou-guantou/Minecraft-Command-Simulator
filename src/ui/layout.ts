@@ -5,6 +5,8 @@ export interface Layout {
   version: 2;
   /** What the centre shows: the editor alone (`a`), both side by side (`ab`) or the view alone (`b`). */
   panes: Panes;
+  /** The pane shown while both are chosen but the centre has room for only one. */
+  solo: 'a' | 'b';
   /** The view's part of the width when both are shown. */
   share: number;
   /** Width of the side panel (the part next to the activity bar) and whether it is shown. */
@@ -18,7 +20,7 @@ export interface Layout {
   bottomOpen: boolean;
 }
 
-export const DEFAULT_LAYOUT: Layout = { version: 2, panes: 'a', share: 0.5, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true };
+export const DEFAULT_LAYOUT: Layout = { version: 2, panes: 'a', solo: 'a', share: 0.5, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true };
 export const MIN = { side: 220, inspector: 200, bottom: 100 } as const;
 /** Narrowest either pane may get while both are shown. */
 export const MIN_PANE = 300;
@@ -40,6 +42,7 @@ export function sanitize(raw: unknown): Layout {
   else if (typeof r.split === 'number' && Number.isFinite(r.split)) out.panes = r.split <= 0.04 ? 'a' : r.split >= 0.96 ? 'b' : 'ab';
   else if (r.preset === 'debug') out.panes = 'ab';
   else if (r.preset === 'scene') out.panes = 'b';
+  if (r.solo === 'a' || r.solo === 'b') out.solo = r.solo;
   if (typeof r.share === 'number' && Number.isFinite(r.share)) out.share = Math.min(0.9, Math.max(0.1, r.share));
   else if (typeof r.split === 'number' && r.split > 0.04 && r.split < 0.96) out.share = r.split;
   for (const k of ['side', 'inspector', 'bottom'] as const) {
@@ -71,21 +74,40 @@ export function saveLayout(l: Layout): void {
 /** Widest the side panel may get: the centre keeps MIN_CENTER and the inspector (when shown) keeps its width. */
 export const maxSide = (total: number, l: Layout) => total - ACTIVITY - (l.inspectorOpen ? l.inspector + SPLITTER : 0) - 2 * SPLITTER - MIN_CENTER;
 export const maxInspector = (total: number, l: Layout) => total - ACTIVITY - (l.sideOpen ? l.side + SPLITTER : 0) - 2 * SPLITTER - MIN_CENTER;
-/** Which panes the centre shows, and how the width is shared between them (`share` is the view's part). */
-export function paneState(panes: Panes, share: number, centerWidth: number): { editor: boolean; scene: boolean; share: number } {
+/** Whether the centre is wide enough for both panes side by side. */
+export const fitsBoth = (centerWidth: number) => centerWidth - SPLITTER >= 2 * MIN_PANE;
+
+/**
+ * Which panes the centre really shows (`panes`, also what the Write/View control shows), and how the width is shared between
+ * them (`share` is the view's part). With no room for both, a choice of both shows `solo` alone.
+ */
+export function paneState(l: Pick<Layout, 'panes' | 'solo' | 'share'>, centerWidth: number): { panes: Panes; editor: boolean; scene: boolean; share: number } {
+  const panes = l.panes === 'ab' && !fitsBoth(centerWidth) ? l.solo : l.panes;
+  if (panes === 'a') return { panes, editor: true, scene: false, share: 0 };
+  if (panes === 'b') return { panes, editor: false, scene: true, share: 1 };
   const room = centerWidth - SPLITTER;
-  if (panes === 'a' || (panes === 'ab' && room < 2 * MIN_PANE)) return { editor: true, scene: false, share: 0 };
-  if (panes === 'b') return { editor: false, scene: true, share: 1 };
-  return { editor: true, scene: true, share: clamp(share, MIN_PANE / room, 1 - MIN_PANE / room) };
+  return { panes, editor: true, scene: true, share: clamp(l.share, MIN_PANE / room, 1 - MIN_PANE / room) };
 }
 
-/** What a click on the editor button (`a`) or the view button (`b`) does: it adds or removes that pane, but never hides the last one. */
-export function togglePane(panes: Panes, which: 'a' | 'b'): Panes {
+/**
+ * The layout after picking `to` in the control. While both are chosen but do not fit, the pick only says which one to show,
+ * so both come back once there is room.
+ */
+export function pickPanes(l: Layout, to: Panes, both: boolean): Layout {
+  return !both && l.panes === 'ab' && to !== 'ab' ? { ...l, solo: to } : { ...l, panes: to };
+}
+
+/** The layout with the editor in view: beside the view when both fit, else alone. */
+export const withEditor = <T extends Pick<Layout, 'panes' | 'solo'>>(l: T): T => ({ ...l, panes: l.panes === 'a' ? 'a' : 'ab', solo: 'a' });
+
+/** What a click on the editor button (`a`) or the view button (`b`) does: it adds or removes that pane, but never hides the last one. Without room for `both` it shows that pane alone. */
+export function togglePane(panes: Panes, which: 'a' | 'b', both = true): Panes {
+  if (!both) return which;
   if (which === 'a') return panes === 'a' ? 'a' : panes === 'ab' ? 'b' : 'ab';
   return panes === 'b' ? 'b' : panes === 'ab' ? 'a' : 'ab';
 }
 
-/** Which of the three states a pointer position over the control means (`x` from 0 to 1): left third, middle, right third. */
-export const panesAt = (x: number): Panes => (x < 0.34 ? 'a' : x > 0.66 ? 'b' : 'ab');
+/** Which of the three states a pointer position over the control means (`x` from 0 to 1): left third, middle, right third; left or right half without room for `both`. */
+export const panesAt = (x: number, both = true): Panes => (!both ? (x < 0.5 ? 'a' : 'b') : x < 0.34 ? 'a' : x > 0.66 ? 'b' : 'ab');
 
 export const maxBottom = (height: number) => height - MIN_CENTER_HEIGHT - SPLITTER;
