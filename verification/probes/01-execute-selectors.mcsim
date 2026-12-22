@@ -1,0 +1,154 @@
+# 游戏内核对 · 探测包 01：execute 与选择器
+#
+# 用法：用导入器导入当前场景（粘贴到哪里都行，所有指令只用相对坐标），
+# 然后按顺序按下 5 个按钮：准备 → E 组 → S 组(上) → S 组(下) → 清理。
+# 每按一个，截一张聊天栏的图（打开聊天栏可以往上翻）。核对清单见同名 .md 文件。
+#
+# 约定：每条链第一个方块是脉冲型（需要红石，顶上有按钮），先把 commandblockoutput 设为 true；
+# 后面全是连锁型，没有循环方块。所有探测实体都带标签 vp 或 vp_tmp，名字以 vp 开头。
+#
+# 布局：地面是 y=0 的石头；实体区以 vp_O 为原点，vp_O 在场景坐标 (10.5, 1, 8.5)。
+#   vp_A  O+(1,0,0)   标签 vp_t1，分数 1
+#   vp_E2 O+(2,0,0)   标签 vp_t1 vp_t2，分数 3
+#   vp_W2 O+(-2,0,0)
+#   vp_S2 O+(0,0,2)   分数 5
+#   vp_N2 O+(0,0,-2)
+#   vp 远 O+(4,0,0)   名字带空格和中文
+#   vp_M  O+(-3,0,-3) 矿车
+# 准备完成后 vp_O 的偏航是 180（面向北，-z）。
+
+fill(type=stone, from=(-1, 0, -13), to=(40, 0, 14))
+player = ent(type=player, pos=(-0.5, 1, -1.5), name=玩家)
+
+# ---------- 按钮 1：准备 ----------
+block(type=stone_button, pos=(0, 2, 0), states=["facing_direction"=1])
+chain setup(pos=(0, 1, 0), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /kill @e[tag=vp_tmp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives add vp_s dummy
+    /summon armor_stand ~5 ~-0.5 ~8 0 0 minecraft:entity_spawned vp_O
+    /execute at @e[name=vp_O] run summon armor_stand ~1 ~ ~ 0 0 minecraft:entity_spawned vp_A
+    /execute at @e[name=vp_O] run summon armor_stand ~2 ~ ~ 0 0 minecraft:entity_spawned vp_E2
+    /execute at @e[name=vp_O] run summon armor_stand ~-2 ~ ~ 0 0 minecraft:entity_spawned vp_W2
+    /execute at @e[name=vp_O] run summon armor_stand ~ ~ ~2 0 0 minecraft:entity_spawned vp_S2
+    /execute at @e[name=vp_O] run summon armor_stand ~ ~ ~-2 0 0 minecraft:entity_spawned vp_N2
+    /execute at @e[name=vp_O] run summon armor_stand ~4 ~ ~ 0 0 minecraft:entity_spawned "vp 远"
+    /execute at @e[name=vp_O] run summon minecart ~-3 ~ ~-3 0 0 minecraft:entity_spawned vp_M
+    /tag @e[name=vp_O] add vp
+    /tag @e[name=vp_A] add vp
+    /tag @e[name=vp_E2] add vp
+    /tag @e[name=vp_W2] add vp
+    /tag @e[name=vp_S2] add vp
+    /tag @e[name=vp_N2] add vp
+    /tag @e[name="vp 远"] add vp
+    /tag @e[name=vp_M] add vp
+    /tag @e[name=vp_A] add vp_t1
+    /tag @e[name=vp_E2] add vp_t1
+    /tag @e[name=vp_E2] add vp_t2
+    /scoreboard players set @e[name=vp_A] vp_s 1
+    /scoreboard players set @e[name=vp_E2] vp_s 3
+    /scoreboard players set @e[name=vp_S2] vp_s 5
+    # V01：明确写了偏航 0 的 summon
+    /querytarget @e[name=vp_O]
+    /execute as @e[name=vp_O] at @s run tp @s ~ ~ ~ 180 0
+    # V02：在 execute at（偏航 180）下不写朝向的 summon
+    /execute at @e[name=vp_O] run summon armor_stand ~ ~ ~5
+    /execute at @e[name=vp_O] positioned ~ ~ ~5 run tag @e[type=armor_stand,r=0.01] add vp_R1
+    /tag @e[tag=vp_R1] add vp_tmp
+    # V03：命令方块直接 summon、不写朝向（这个方块在 x=32，落点 (5.5, 1, 13.5)）
+    /summon armor_stand ~-27 ~-0.5 ~13
+    /execute positioned ~-28 ~-0.5 ~13 run tag @e[type=armor_stand,r=0.01] add vp_R2
+    /tag @e[tag=vp_R2] add vp_tmp
+    /querytarget @e[tag=vp_R1]
+    /querytarget @e[tag=vp_R2]
+    /say ==== 准备完成 ====
+
+# ---------- 按钮 2：E 组（execute） ----------
+block(type=stone_button, pos=(0, 2, -3), states=["facing_direction"=1])
+chain exec(pos=(0, 1, -3), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /say ==== E 组开始 ====
+    /execute at @e[name=vp_O] as @e[tag=vp,r=1.5] run say E01
+    /execute as @e[name=vp_A] at @e[name=vp_O] run say E02 @s
+    /execute at @e[name=vp_O] positioned ~2 ~ ~ run say E03 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] rotated 90 0 positioned ^ ^ ^2 run say E04 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] rotated 0 0 positioned ^ ^ ^2 run say E05 @e[tag=vp,c=1]
+    /execute as @e[name=vp_O] at @s positioned ^ ^ ^2 run say E06 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] rotated ~90 ~ positioned ^ ^ ^2 run say E07 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] facing entity @e[name=vp_W2] feet positioned ^ ^ ^2 run say E08 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] facing ~1 ~ ~ positioned ^ ^ ^2 run say E09 @e[tag=vp,c=1]
+    /execute positioned as @e[name=vp_S2] run say E10 @e[tag=vp,c=1]
+    /execute at @e[name=vp_O] positioned ~-2.3 ~0.7 ~2.6 align xyz run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_T1
+    /tag @e[name=vp_T1] add vp_tmp
+    /querytarget @e[name=vp_O]
+    /querytarget @e[name=vp_T1]
+    /execute as @e[name=vp_O] at @s anchored eyes positioned ^ ^ ^1 run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_T2
+    /tag @e[name=vp_T2] add vp_tmp
+    /querytarget @e[name=vp_T2]
+    /execute if entity @e[name="vp 远"]
+    cb(conditional=true)
+    /say E16 条件成立
+    /execute unless entity @e[name=vp_none]
+    cb(conditional=true)
+    /say E17 条件成立
+    /execute at @e[name=vp_O] if block ~ ~-1 ~ stone run say E18 脚下是石头
+    /execute if score @e[name=vp_A] vp_s matches 1 run say E19 分数匹配
+    /execute if score @e[name=vp_A] vp_s < @e[name=vp_E2] vp_s run say E20 比较成立
+    /summon armor_stand ^ ^-0.5 ^-1.5 0 0 minecraft:entity_spawned vp_T3
+    /tag @e[name=vp_T3] add vp_tmp
+    /querytarget @e[name=vp_T3]
+    /say ==== E 组结束 ====
+
+# ---------- 按钮 3：S 组(上)（选择器） ----------
+block(type=stone_button, pos=(0, 2, -6), states=["facing_direction"=1])
+chain sel1(pos=(0, 1, -6), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /say ==== S 组(上)开始 ====
+    /execute at @e[name=vp_O] run say S01 @e[tag=vp,r=2]
+    /execute at @e[name=vp_O] run say S02 @e[tag=vp,r=1.99]
+    /execute at @e[name=vp_O] run say S03 @e[tag=vp,rm=2]
+    /execute at @e[name=vp_O] run say S04 @e[tag=vp,c=3]
+    /execute at @e[name=vp_O] run say S05 @e[tag=vp,c=-2]
+    /say S06 @e[tag=vp]
+    /say S07 @e[tag=vp,type=!armor_stand]
+    /say S08 @e[tag=vp,family=inanimate]
+    /say S09 @e[tag=vp,family=!mob]
+    /say S10 @e[tag=vp_t1]
+    /say S11 @e[tag=vp_t1,tag=!vp_t2]
+    /say ==== S 组(上)结束 ====
+
+# ---------- 按钮 4：S 组(下)（选择器） ----------
+block(type=stone_button, pos=(0, 2, -9), states=["facing_direction"=1])
+chain sel2(pos=(0, 1, -9), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /say ==== S 组(下)开始 ====
+    /say S12 @e[name="vp 远"]
+    /execute at @e[name=vp_O] run say S13 @e[tag=vp,name=!vp_O,r=1.5]
+    /say S14 @e[scores={vp_s=2..5}]
+    /say S15 @e[scores={vp_s=!3}]
+    /say S16 @e[tag=vp,scores={vp_s=..2}]
+    /execute at @e[name=vp_O] run say S17 @e[tag=vp,dx=1,dy=0,dz=0]
+    /execute at @e[name=vp_O] positioned ~0.3 ~ ~ run say S18 @e[tag=vp,dx=0,dy=0,dz=0]
+    /execute at @e[name=vp_O] run say S19 @e[tag=vp,x=~2,y=~,z=~,r=0.5]
+    /say S20 [@s]
+    /say S21 @p
+    /say S22 @r[tag=vp,type=minecart]
+    /execute at @e[name=vp_O] run say S23 @n[tag=vp,name=!vp_O]
+    /execute at @e[name=vp_O] run say S24 @e[tag=vp,r=3,c=-1]
+    /say ==== S 组(下)结束 ====
+
+# ---------- 按钮 5：清理 ----------
+block(type=stone_button, pos=(0, 2, -12), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, -12), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /kill @e[tag=vp_tmp]
+    /scoreboard objectives remove vp_s
+    /say ==== 已清理 ====
