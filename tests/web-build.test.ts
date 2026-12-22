@@ -4,12 +4,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
+import { checkSite, IMPORTER_MARKERS, type SiteFile } from '../scripts/web-check.ts';
+import { isUpdate, siteLinks } from '../src/web/update.ts';
 import { CORE_METHODS } from '../src/ui/platform.ts';
 import { menuAction } from '../src/web/keys.ts';
 import { decodeText, encodeText } from '../src/web/files.ts';
-
-/** Names that only the importer's code uses. Each must occur in the importer plugin's source (so the check is not empty) and nowhere in the web build. */
-const IMPORTER_MARKERS = ['importerStart', 'importerLogin', 'importerSendSms', 'importerStageBdx', 'onImporterEvent'];
 
 function files(path: string): string[] {
   if (statSync(path).isFile()) return [path];
@@ -75,4 +74,43 @@ test('web text files keep their line endings like the desktop', () => {
   assert.deepEqual(decodeText('a\nb'), { content: 'a\nb', eol: 'lf' });
   assert.equal(encodeText('a\nb', 'crlf'), 'a\r\nb');
   assert.equal(encodeText('a\r\nb', 'lf'), 'a\nb');
+});
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const page = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'"><script src="./assets/a.js"></script>`;
+const site = (more: Record<string, string> = {}): SiteFile[] => Object.entries({ 'index.html': page, 'assets/a.js': 'let a', 'docs/tutorial.html': '', 'licenses.txt': '', 'version.json': '{}', ...more }).map(([path, s]) => ({ path, data: enc(s) }));
+
+test('a web package is refused when it holds importer code, source maps, private folders or gaps', () => {
+  assert.deepEqual(checkSite(site(), ['someone']), []);
+  const bad: [Record<string, string>, RegExp][] = [
+    [{ 'assets/a.js': `x.${IMPORTER_MARKERS[0]}()` }, /importer code/],
+    [{ 'assets/a.js': '//# sourceMappingURL=a.js.map' }, /source map/],
+    [{ 'assets/a.js': '"/Users/someone/x"' }, /folder of the computer/],
+    [{ 'assets/a.js': '"C:\\\\Users\\\\me"' }, /folder of the computer/],
+    [{ 'licenses.txt': 'by someone' }, /private text/],
+    [{ 'assets/a.js.map': '{}' }, /unexpected kind/],
+    [{ '.env.json': '{}' }, /unexpected kind/],
+    [{ 'index.html': page.replace('./assets', '/assets') }, /not relative/],
+    [{ 'index.html': page.replace('a.js', 'b.js') }, /b\.js is missing/],
+    [{ 'index.html': page.replace('Content-Security', '') }, /security policy/],
+  ];
+  for (const [change, message] of bad) assert.match(checkSite(site(change), ['someone']).join('\n'), message);
+  assert.match(checkSite(site().filter((f) => f.path !== 'licenses.txt')).join(), /licenses\.txt is missing/);
+});
+
+test('a new build is noticed, and only proper links are taken from site.json', () => {
+  assert.equal(isUpdate({ version: '1', build: 'b' }, 'a'), true);
+  for (const same of [{ build: 'a' }, {}, null, 'x', { build: 3 }, { build: '' }]) assert.equal(isUpdate(same, 'a'), false);
+  assert.equal(isUpdate({ build: 'b' }, ''), false, 'a build that was not packed never asks');
+  assert.deepEqual(siteLinks({ links: [{ title: ' A ', url: 'https://a.example/x' }, { title: 'B', url: 'javascript:alert(1)' }, { title: '', url: 'https://b.example' }, null, { url: 'https://c.example' }] }), [{ title: 'A', url: 'https://a.example/x' }]);
+  for (const junk of [null, {}, { links: 'x' }, []]) assert.deepEqual(siteLinks(junk), []);
+});
+
+test('the Nginx example sends the policy the page is built with, and no location loses the headers', () => {
+  const conf = readFileSync('deploy/web/nginx.conf.example', 'utf8');
+  const header = /add_header Content-Security-Policy "([^"]+)"/.exec(conf)![1].split('; ');
+  const built = [...readFileSync('vite.config.ts', 'utf8').matchAll(/^  "([a-z-]+ .*)",$/gm)].map((m) => m[1]);
+  assert.ok(built.length >= 7);
+  for (const rule of built) assert.ok(header.includes(rule), rule);
+  for (const m of conf.matchAll(/location [^{]*\{([^}]*)\}/g)) assert.doesNotMatch(m[1], /add_header/);
 });

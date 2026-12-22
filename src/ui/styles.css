@@ -312,6 +312,10 @@ tr { vertical-align: top; }
 .recentpath span:last-child { flex-shrink: 0; max-width: 75%; }
 .starthelp { display: flex; align-items: center; gap: 24px; margin-top: 32px; }
 .starthelp .startlink { color: var(--fg-dim); font-size: 13px; gap: 7px; }
+a.startlink { text-decoration: none; }
+.starthelp { flex-wrap: wrap; }
+.updatebar { position: fixed; z-index: 1000; left: 50%; bottom: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; width: max-content; max-width: calc(100vw - 24px); padding: 10px 12px; background: var(--bg-2); border: 1px solid var(--select-line); border-radius: 6px; box-shadow: 0 6px 18px #000a; }
+.updatebar button { flex: none; min-height: 32px; }
 .startinner footer { margin-top: auto; padding-top: 48px; align-self: center; color: var(--fg-dim); }
 .startupsetting { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .startupsetting input { accent-color: var(--accent); height: 15px; width: 15px; margin: 0; }

@@ -49,6 +49,8 @@ export interface Platform extends CoreApi {
   caps: Caps;
   /** Where `desktop` does not provide them. */
   projects?: ProjectMethods;
+  /** Links the owner of the web site added (site.json); shown on the start page. */
+  links?: () => Promise<{ title: string; url: string }[]>;
   /** Only where nothing else keeps the tabs (the browser); the desktop has files on disk. */
   session?: SessionStore;
 }

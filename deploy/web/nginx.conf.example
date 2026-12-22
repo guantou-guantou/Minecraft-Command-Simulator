@@ -1,0 +1,59 @@
+# MC Command Simulator 网页版：纯静态站点，不需要 PHP、数据库或任何后台程序。
+# 使用前替换三处：域名 mccs.example.com、root 目录、证书路径。改完先运行 nginx -t 检查，再重载。
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mccs.example.com;
+
+    # 申请或续期证书时的验证文件（Let's Encrypt 等）
+    location ^~ /.well-known/acme-challenge/ {
+        root /www/wwwroot/mccs;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name mccs.example.com;
+    root /www/wwwroot/mccs;
+    index index.html;
+    charset utf-8;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # 安全响应头。不要在下面的 location 里另写 add_header：那样会让这里的全部失效。
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+    # 确认 https 长期稳定后再启用：启用后浏览器在期限内会拒绝用 http 访问这个域名。
+    # add_header Strict-Transport-Security "max-age=15552000" always;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript text/javascript application/json image/svg+xml;
+
+    # 文件名带内容指纹，内容变了名字就变，可以长期缓存。
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # 其余文件（首页、教程、version.json、site.json）每次都向服务器确认，更新后立即生效。
+    location / {
+        expires -1;
+        try_files $uri $uri/ =404;
+    }
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}

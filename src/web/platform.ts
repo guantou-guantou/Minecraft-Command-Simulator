@@ -9,6 +9,7 @@ import { createProjects } from './project/projects.ts';
 import { menuAction } from './keys.ts';
 import { createPack } from './pack.ts';
 import { createSession } from './session.ts';
+import { loadLinks, watchForUpdates } from './update.ts';
 import { zip } from './zip.ts';
 import demo from '../../examples/demo.mcsim?raw';
 
@@ -50,6 +51,7 @@ export function createWebPlatform(): Platform {
   const pack = createPack(choose, say);
   let dirty = false;
 
+  watchForUpdates(say);
   const mac = navigator.platform.startsWith('Mac');
   const openDoc = () => { window.open('docs/tutorial.html', '_blank', 'noopener'); };
   addEventListener('keydown', (e) => {
@@ -121,6 +123,7 @@ export function createWebPlatform(): Platform {
     kind: 'web',
     caps: { project: true, ai: false, recent: true, bdxExport: true, exportFolder: true, nativeShortcuts: false, fileManager: false },
     projects,
+    links: loadLinks,
     session,
     version: async () => __MCCS_VERSION__,
     openDoc: async () => openDoc(),

@@ -51,6 +51,8 @@ export function StartPage({ files, resetLayout }: { files: StartFiles; resetLayo
   const settings = useRef<HTMLDialogElement>(null);
   const refresh = async () => { if (platform?.caps.recent) setRecent(await platform.recentFiles()); };
   useEffect(() => { void refresh(); }, []);
+  const [links, setLinks] = useState<{ title: string; url: string }[]>([]);
+  useEffect(() => { void platform?.links?.().then(setLinks); }, []);
   const example = () => void platform?.openExample();
   return (
     <main className="startpage" aria-label={t('start.title')}>
@@ -92,6 +94,7 @@ export function StartPage({ files, resetLayout }: { files: StartFiles; resetLayo
           <button className="startlink" onClick={() => settings.current?.showModal()}>
             <Icon name="gear" size={16} /> {t('cat.settings')}
           </button>
+          {links.map((l) => <a key={l.url} className="startlink" href={l.url} target="_blank" rel="noopener noreferrer">{l.title} <Icon name="arrowRight" size={14} /></a>)}
         </nav>
         <dialog className="startsettings" ref={settings} aria-label={t('cat.settings')}>
           <header>
