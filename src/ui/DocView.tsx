@@ -18,7 +18,7 @@ import { EditorView } from '@codemirror/view';
 import { type EditorHandle } from './CodeEditor.tsx';
 import { docName, type Doc } from './docs.ts';
 import { type Selection } from './Inspector.tsx';
-import { DEFAULT_LAYOUT, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, fitsBoth, paneState, pickPanes, withEditor, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, compactLayout, fromCompact, MIN, MIN_PANE, SPLITTER, maxBottom, maxInspector, maxSide, fitsBoth, paneState, pickPanes, withEditor, type Layout } from './layout.ts';
 import { Splitter } from './Splitter.tsx';
 import { ActivityBar, type Cat } from './docview/ActivityBar.tsx';
 import { ProjectDialog } from './docview/ProjectBuild.tsx';
@@ -29,10 +29,13 @@ import { InspectorPane } from './docview/InspectorPane.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
+import { openSearchPanel } from '@codemirror/search';
 import { hasInclude } from '../project/project.ts';
 import { useLooseProject } from './project.ts';
 import { baseName } from './desktop.ts';
 import { platform, projectApi } from './platform.ts';
+import { KeyRow } from './docview/KeyRow.tsx';
+import { MobileNav } from './docview/MobileNav.tsx';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
@@ -69,6 +72,8 @@ interface Props {
   doc: Doc;
   active: boolean;
   host: PluginHost;
+  /** Phone layout: one screen at a time. */
+  compact: boolean;
   layout: Layout;
   setLayout: (l: Layout) => void;
   setText: (text: string, id?: number) => void;
@@ -78,8 +83,11 @@ interface Props {
   resetLayout: () => void;
 }
 
-export function DocView({ group, docs, doc, active, host, layout, setLayout, setText, files, chatApi, register, resetLayout }: Props) {
+export function DocView({ group, docs, doc, active, host, compact, layout: stored, setLayout: store, setText, files, chatApi, register, resetLayout }: Props) {
   const t = useT();
+  // On a phone the code below works with a layout where only the screen in front is open, and its changes pick the screen.
+  const layout = compact ? compactLayout(stored) : stored;
+  const setLayout = compact ? (l: Layout) => store(fromCompact(stored, l)) : store;
   const text = doc.text;
   const [uncheckedTests, setUncheckedTests] = useState<Set<string>>(new Set());
   const [testRun, setTestRun] = useState<{ results: Record<string, TestResult>; text: string }>({ results: {}, text: '' });
@@ -166,7 +174,8 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   useEffect(() => {
     if (!sel) return;
     setSelSeq((n) => n + 1);
-    if (benchWidth < 1120 && !layout.bottomOpen) setLayout({ ...layout, bottomOpen: true });
+    // On a phone a tap in the view stays there: the view shows what was tapped.
+    if (benchWidth < 1120 && !layout.bottomOpen && !(compact && stored.screen === 'view')) setLayout({ ...layout, bottomOpen: true });
   }, [sel]);
   const jumpNow = (line: number, span?: { from: number; to: number }) => {
     const view = editor.current?.view;
@@ -207,10 +216,11 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   const bp=useBreakpoints(doc,group,program,project,jump);
   // Revealing a paused instruction must not persistently change a view-only layout.
   const [reveal,setReveal]=useState(false);
-  const ps = paneState(reveal && s.debugging ? withEditor(layout) : layout, centerWidth);
+  const shown = paneState(reveal && s.debugging ? withEditor(layout) : layout, centerWidth);
+  const ps = compact ? { ...shown, editor: stored.screen === 'edit', scene: stored.screen === 'view' } : shown;
   useEffect(()=>{if(!s.debugging)setReveal(false);},[s.debugging]);
   const debug=useDebugger(s,bp,active,s.invalid||!!diagnostics.length,text,name,line=>{
-    if(s.debugging && !ps.editor){
+    if(s.debugging && !ps.editor && !compact){
       setReveal(true);
       const target=project?.locate(line);
       if(group && target) group.visit(target.file,target);
@@ -219,13 +229,13 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
     } else jump(line);
   },line=>{
     if(line && ps.editor) jump(line);
-    if(benchWidth<1120){
+    if(benchWidth<1120 && !compact){
       setSelSeq(n=>n+1);
       if(!layout.bottomOpen) setLayout({...layout,bottomOpen:true});
     }
   },key=>{
     setSel({kind:'block',key});
-    if(benchWidth>=1120 && !layout.inspectorOpen) setLayout({...layout,inspectorOpen:true});
+    if(benchWidth>=1120 && !compact && !layout.inspectorOpen) setLayout({...layout,inspectorOpen:true});
   });
   register(doc.id, {
     debug:()=>debug.start('continue'),
@@ -285,10 +295,11 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   const viewPanel = host.panels.find((p) => p.category === 'center');
   const testsFailed = program.tests.filter((x) => testRun.results[x.name] && !testRun.results[x.name].passed).length;
   const testsRan = program.tests.filter((x) => testRun.results[x.name]).length;
-  const narrow = benchWidth < 1120;
+  const narrow = benchWidth < 1120 || compact;
   const inspectorShown = layout.inspectorOpen && !narrow;
   const pick = (c: Cat) => {
-    if (layout.sideOpen && cat === c) setLayout({ ...layout, sideOpen: false });
+    if (compact) setCat(c);
+    else if (layout.sideOpen && cat === c) setLayout({ ...layout, sideOpen: false });
     else {
       setCat(c);
       if (!layout.sideOpen) setLayout({ ...layout, sideOpen: true });
@@ -351,6 +362,12 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       )}
       {active && group?.overlay && <ProjectDialog key={group.overlay.settings?'settings':group.overlay.title} g={group}/>}
       <SimToolbar
+        compact={compact}
+        files={files}
+        find={() => {
+          setLayout(withEditor(layout));
+          setTimeout(() => { const v = editor.current?.view; if (v) openSearchPanel(v); }, 60);
+        }}
         s={s}
         jump={jump}
         inspectorOpen={layout.inspectorOpen}
@@ -361,12 +378,12 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
         resetLayout={resetLayout}
       />
 
-      <div className="workbench" ref={benchRef}>
+      <div className="workbench" ref={benchRef} data-screen={compact ? stored.screen : undefined}>
         <ActivityBar project={!!group} ai={!!platform?.caps.ai} cat={cat} open={layout.sideOpen} onSelect={pick} />
-        <SidePanel group={group} text={text}
+        <SidePanel group={group && compact ? { ...group, visit: (n, r) => { group.visit(n, r); setLayout(withEditor(layout)); } } : group} text={text}
           cat={cat}
           hidden={!layout.sideOpen}
-          width={layout.side}
+          width={compact ? '100%' : layout.side}
           host={host}
           s={s}
           program={program}
@@ -380,7 +397,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
           resetLayout={resetLayout}
           panelRef={sideRef}
         />
-        {layout.sideOpen && (
+        {layout.sideOpen && !compact && (
           <Splitter
             dir="col"
             value={layout.side}
@@ -395,10 +412,10 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
         <div className="centercol" ref={centerRef}>
           <div className="centerbar">
             {bp.notice&&<span className="bpNotice" role="status">{bp.notice}</span>}
-            <PaneToggle value={ps.panes} both={fitsBoth(centerWidth)} onChange={(to) => {setReveal(false);setLayout(pickPanes(layout, to, fitsBoth(centerWidth)));}} />
+            {!compact && <PaneToggle value={ps.panes} both={fitsBoth(centerWidth)} onChange={(to) => {setReveal(false);setLayout(pickPanes(layout, to, fitsBoth(centerWidth)));}} />}
           </div>
           <div className={`stage${instant ? ' instant' : ''}`}>
-            <div className="editorarea" style={{ display: editorVisible ? 'flex' : 'none', flex: `${1 - ps.share} 1 0` }}>
+            <div className="editorarea" style={{ display: (compact ? ps.editor : editorVisible) ? 'flex' : 'none', flex: compact ? '1 1 0' : `${1 - ps.share} 1 0` }}>
               {(group?.members ?? [doc]).map((file) => (
                 <div key={file.id} style={{ display: file === doc ? 'contents' : 'none' }}>
                   <EditorPane bp={file===doc?{...bp,execution:debug.local}:undefined} onCursor={file === doc ? showCursor : undefined} text={file.text} setText={(value) => setText(value, file.id)} errLines={file === doc ? errLines : new Set()}
@@ -407,7 +424,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
                 </div>
               ))}
             </div>
-            {ps.editor && ps.scene && (
+            {ps.editor && ps.scene && !compact && (
               <Splitter
                 dir="col"
                 invert
@@ -419,13 +436,14 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
                 onReset={() => setLayout({ ...layout, share: 0.5 })}
               />
             )}
-            {sceneMounted && (
-              <div className="sceneslot" ref={sceneRef} style={{ flex: `${ps.share} 1 0` }}>
+            {(compact ? ps.scene : sceneMounted) && (
+              <div className="sceneslot" ref={sceneRef} style={{ flex: compact ? '1 1 0' : `${ps.share} 1 0` }}>
                 {viewPanel?.render(ctx)}
               </div>
             )}
           </div>
-          {layout.bottomOpen && (
+          {compact && ps.editor && <KeyRow view={() => editor.current?.view} />}
+          {layout.bottomOpen && !compact && (
             <Splitter
               dir="row"
               invert
@@ -437,7 +455,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
               onReset={() => setLayout({ ...layout, bottom: DEFAULT_LAYOUT.bottom })}
             />
           )}
-          <BottomPanel request={bottomRequest} rebuild={()=>void group?.runBuild(files)} group={group} inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector label={s.running?.label} stale={s.stale} sim={sim} sel={sel} program={s.running?.program ?? program} jump={runtimeJump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== code} jump={jump} hidden={!layout.bottomOpen} height={layout.bottom} panelRef={bottomRef} />
+          <BottomPanel request={bottomRequest} rebuild={()=>void group?.runBuild(files)} group={group} inspector={narrow ? <div className="scroll" style={{ padding: 8 }}><Inspector label={s.running?.label} stale={s.stale} sim={sim} sel={sel} program={s.running?.program ?? program} jump={runtimeJump} /></div> : null} focusInspector={selSeq} s={s} host={host} ctx={ctx} diagnostics={diagnostics} testsFailed={testsFailed} testsRan={testsRan} testsStale={testsRan > 0 && testRun.text !== code} jump={jump} hidden={!layout.bottomOpen} height={compact ? undefined : layout.bottom} panelRef={bottomRef} />
         </div>
 
         {inspectorShown && (
@@ -456,6 +474,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
           </>
         )}
       </div>
+      {compact && <MobileNav screen={stored.screen} alert={diagnostics.length > 0 || testsFailed > 0} onPick={(screen) => store({ ...stored, screen })} />}
       <footer className="workstatus">
         {group && <span title={group.folder.root} className="statusproject">{group.folder.config.name ?? group.folder.config.entry}</span>}
         <button onClick={()=>showBottom('problems')} title={t('bottom.problems')}><Icon name="error" size={13}/>{diagnostics.length}</button>

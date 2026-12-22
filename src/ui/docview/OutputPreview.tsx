@@ -1,3 +1,4 @@
+import { useTwoFingers } from '../twoFinger.ts';
 import type { Vec3 } from '../../language/types.ts';
 import { translated } from '../importPosition.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -141,6 +142,13 @@ function PreviewCanvas({at,data,zh,model,mode,controls,canChoose,notice}:{
     }
     v.draw(cam,batches,gridAndAxes(Math.floor(cam.target[0]),model.floor,Math.floor(cam.target[2]),
       [0,0,0],Math.min(64,Math.ceil(model.span)+3)),[.064,.082,.11],fov);
+  });
+  useTwoFingers(canvas,{
+    start:()=>{drag.current=null;},
+    move:(ratio,dx,dy)=>setOrbit(old=>{
+      const o=panOrbit(old??cam,dx,dy,canvas.current?.clientHeight||1);
+      return {...o,distance:Math.max(.5,Math.min(distance*5,o.distance/ratio))};
+    }),
   });
   const focus = (m:Marker)=>{
     pick(m);

@@ -165,6 +165,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
       <button data-action="mkdir" disabled={isOutput(dir)} title={t('新建文件夹','New folder')} onClick={()=>start(true)}><Icon name="newProject"/></button>
       <button title={t('全部保存','Save all')} onClick={files.saveAll}><Icon name="save"/></button>
       <button title={t('全部折叠','Collapse all')} onClick={()=>setFold(new Set(dirs))}><Icon name="collapse"/></button>
+      <button data-action="menu" className="touchonly" title={t('更多操作','More actions')} aria-label={t('更多操作','More actions')} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();setMenu(menu?undefined:{x:Math.max(6,Math.min(r.left,window.innerWidth-225)),y:Math.max(6,Math.min(r.bottom,window.innerHeight-470))});}}>⋯</button>
       {!system&&<button data-action="download" title={t('下载项目（zip）','Download project (zip)')} onClick={()=>void g.command('reveal','')}><Icon name="import"/></button>}
       <button title={t('刷新','Refresh')} onClick={g.refresh}><Icon name="reset"/></button>
     </div>

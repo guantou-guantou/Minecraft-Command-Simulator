@@ -10,12 +10,15 @@ export function encodeText(content: string, eol: 'lf' | 'crlf'): string {
   return eol === 'crlf' ? content.replace(/\r?\n/g, '\r\n') : content.replace(/\r\n/g, '\n');
 }
 
+/** Phones know neither .mcsim nor .mcpack and grey such files out when a picker names the types it wants, so there it names none. */
+export const anyFile = () => matchMedia('(pointer: coarse)').matches;
+
 /** Lets the user pick one file; null when the picker is closed without a choice. */
 export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = accept;
+    if (!anyFile()) input.accept = accept;
     input.style.display = 'none';
     const done = (f: File | null) => { input.remove(); resolve(f); };
     input.addEventListener('change', () => done(input.files?.[0] ?? null));

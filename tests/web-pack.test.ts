@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import lib from '../electron/lib.cjs';
 import { PackData } from '../src/resources/pack.ts';
-import { bundle, checkPack, collect, PackFiles, wanted, type PackDir } from '../src/web/pack.ts';
+import { bundle, checkPack, collect, collectZip, PackFiles, wanted, type PackDir } from '../src/web/pack.ts';
 
 const MINI = path.join(import.meta.dirname, 'fixtures', 'mini-pack');
 
@@ -66,4 +67,44 @@ test('only the files the previews need are taken, and other folders are not look
   assert.deepEqual([paths, listed], [[], ['tests']]);
   for (const p of ['manifest.json', 'blocks.json', 'textures/blocks/deep/x.TGA', 'models/entity/a.json']) assert.ok(wanted(p), p);
   for (const p of ['sounds/a.ogg', 'sounds.json', 'textures/readme.txt', 'texts/a.json', 'sub/manifest.json']) assert.ok(!wanted(p), p);
+});
+
+/** A deflated archive made with Node's zlib, with a folder entry and a comment at the end. */
+function zipOf(files: [string, Buffer][], change: (o: { name: string; flags: number; method: number; size: number }) => void = () => {}): Blob {
+  const locals: Buffer[] = [], central: Buffer[] = [];
+  let at = 0;
+  for (const [name, data] of files) {
+    const o = { name, flags: 0x800, method: name.endsWith('.png') ? 0 : 8, size: data.length };
+    const packed = o.method ? deflateRawSync(data) : data;
+    change(o);
+    const n = Buffer.from(name);
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(o.flags, 8); c.writeUInt16LE(o.method, 10);
+    c.writeUInt32LE(packed.length, 20); c.writeUInt32LE(o.size, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    locals.push(l, n, packed); central.push(c, n); at += 30 + n.length + packed.length;
+  }
+  const dir = Buffer.concat(central), end = Buffer.alloc(22), comment = Buffer.from('made by a test');
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(at, 16); end.writeUInt16LE(comment.length, 20);
+  return new Blob([Buffer.concat([...locals, dir, end, comment])]);
+}
+const packed = (prefix: string): [string, Buffer][] => (fs.readdirSync(MINI, { recursive: true, encoding: 'utf8' })).map((p) => p.replace(/\\/g, '/'))
+  .map((p): [string, Buffer] => (fs.statSync(path.join(MINI, p)).isDirectory() ? [`${prefix}${p}/`, Buffer.alloc(0)] : [prefix + p, fs.readFileSync(path.join(MINI, p))]));
+
+test('a packed pack gives the same files as the folder, also from a folder inside the archive', async () => {
+  const plain = await collect(dirOf(MINI));
+  const sorted = async (l: { path: string; file: Blob }[]) => (await Promise.all(l.map(async (f) => [f.path, Buffer.from(await f.file.arrayBuffer()).toString('base64')]))).sort();
+  const want = await sorted(plain);
+  for (const prefix of ['', 'bedrock/resource_pack/']) assert.deepEqual(await sorted(await collectZip(zipOf([...packed(prefix), [`${prefix}sounds/a.ogg`, Buffer.from('x')], ['other/deep/er/manifest.json', Buffer.from('{}')]]))), want);
+  assert.deepEqual(await collectZip(zipOf([['readme.txt', Buffer.from('hi')]])), [], 'checkPack then names what is missing');
+});
+
+test('damaged, encrypted and lying archives are refused', async () => {
+  await assert.rejects(collectZip(new Blob(['not a zip'])), /Not a zip/);
+  await assert.rejects(collectZip(zipOf(packed(''), (o) => { o.flags |= 1; })), /Encrypted/);
+  await assert.rejects(collectZip(zipOf(packed(''), (o) => { if (o.name === 'blocks.json') o.size = 5; })), /Damaged/);
+  await assert.rejects(collectZip(zipOf(packed(''), (o) => { if (o.method) o.method = 99; })), /Unsupported compression/);
+  await assert.rejects(collectZip(zipOf(packed(''), (o) => { o.size = 2 ** 31; })), /300 MB/);
+  const whole = zipOf(packed(''));
+  await assert.rejects(collectZip(whole.slice(2000)), /Damaged/);
 });

@@ -1,3 +1,4 @@
+import { anyFile } from './files.ts';
 import type { DirHandle } from './project/folder.ts';
 
 /** The File System Access API (Chromium-based browsers): write a file back where it was opened. Elsewhere these are undefined. */
@@ -31,7 +32,7 @@ const aborted = (e: unknown) => e instanceof DOMException && e.name === 'AbortEr
 /** The picked file, or null when the picker was closed. */
 export async function openPicker(): Promise<FileHandle | null> {
   try {
-    const [h] = await (window as Picker).showOpenFilePicker!({ types: SCRIPT_TYPES });
+    const [h] = await (window as Picker).showOpenFilePicker!(anyFile() ? {} : { types: SCRIPT_TYPES });
     return h ?? null;
   } catch (e) {
     if (aborted(e)) return null;

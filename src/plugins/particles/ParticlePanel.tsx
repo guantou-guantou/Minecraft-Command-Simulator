@@ -1,3 +1,4 @@
+import { useTwoFingers } from '../../ui/twoFinger.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import { useT } from '../../ui/I18n.tsx';
@@ -241,6 +242,11 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
   }, [tab.id]);
+
+  useTwoFingers(canvas, {
+    start: () => { drag.current = null; },
+    move: (ratio) => setView((v) => ({ ...v, zoom: Math.min(200, Math.max(0.05, v.zoom * ratio)) })),
+  });
 
   const jumpTo = () => {
     const v = vec(tab.jump);

@@ -1,3 +1,4 @@
+import { useTwoFingers } from '../../ui/twoFinger.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import type { PluginContext } from '../host.ts';
@@ -5,7 +6,7 @@ import type { PackState } from '../../ui/usePack.ts';
 import { choosePack, packImage } from '../../ui/usePack.ts';
 import { useT } from '../../ui/I18n.tsx';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { eyeOf, dragOrbit, panOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
+import { eyeOf, dragOrbit, panOrbit, pinchOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
 import { ChunkedScene } from '../../render/chunks.ts';
 import { batchBounds, pickBlockRay } from '../../render/pick.ts';
 import { frustumPlanes, rayBox, rayThrough, viewProjection } from '../../render/camera.ts';
@@ -129,6 +130,11 @@ export function SceneView({ ctx, pack }: { ctx: PluginContext; pack: PackState }
     };
     c.addEventListener('wheel', wheel, { passive: false });
     return () => c.removeEventListener('wheel', wheel);
+  });
+
+  useTwoFingers(canvas, {
+    start: () => { drag.current = null; },
+    move: (ratio, dx, dy) => setOrbit((o) => pinchOrbit(panOrbit(o ?? cam, dx, dy, H), ratio)),
   });
 
   const THA = Math.tan(Math.PI / 8);

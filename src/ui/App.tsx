@@ -10,6 +10,7 @@ import {
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
 import { DEFAULT_LAYOUT, loadLayout, saveLayout, withEditor, type Layout } from './layout.ts';
+import { useCompact, useVisibleHeight } from './compact.ts';
 import { useLang } from './I18n.tsx';
 import { loadWelcome, WelcomePreference } from './Settings.tsx';
 import { StartPage, EmptyWorkspace } from './StartPage.tsx';
@@ -31,6 +32,8 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
   const [show, setShow] = useState(loadWelcome);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const [, setLang] = useLang();
+  const compact = useCompact();
+  const keyboard = useVisibleHeight(compact);
   const sRef = useRef(s);
   sRef.current = s;
   const viewActions = useRef(new Map<number, ViewActions>());
@@ -51,6 +54,11 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
     const label = dirtyLabel(s);
     void d.setState(workspace.hasDraft ? {dirty:true, name:label.dirty ? label.name + ' + mcsim.json' : 'mcsim.json'} : label);
   }, [s, d, workspace.hasDraft]);
+
+  // A script opened from the side panel (a project file, a converted structure) should be what a phone shows.
+  useEffect(() => {
+    if (compact && layout.screen === 'side') setLayout({ ...layout, screen: 'edit' });
+  }, [s.activeId]);
 
   // Nothing is written before the kept tabs were read, or an empty start would replace them.
   useEffect(() => {
@@ -124,7 +132,7 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
   };
   const actions: Record<string, () => void | Promise<unknown>> = {
     new: () => {
-      setLayout(withEditor(layout));
+      setLayout({ ...withEditor(layout), screen: 'edit' });
       setS((prev) => addDoc(prev, NEW_TEXT));
     },
     open: openFromDialog,
@@ -216,7 +224,7 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
 
   return (
     <WelcomePreference.Provider value={{ show, set: setShow }}>
-      <div className="app">
+      <div className={`app${compact ? ' compact' : ''}${keyboard ? ' keyboard' : ''}`}>
         <TabBar
           docs={s.docs}
           activeId={s.activeId}
@@ -238,6 +246,7 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
             doc={doc}
             active={doc.id === active?.id}
             host={host}
+            compact={compact}
             layout={layout}
             setLayout={setLayout}
             setText={(text, id = doc.id) => setS((prev) => setText(prev, id, text))}

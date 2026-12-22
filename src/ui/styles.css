@@ -10,7 +10,7 @@
 :root { color-scheme: dark; font-family: system-ui, "Microsoft YaHei", sans-serif; font-size: 13px; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
-.app { display: flex; flex-direction: column; height: 100vh; }
+.app { display: flex; flex-direction: column; height: 100vh; height: var(--app-height, 100dvh); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; background: var(--bg-2); border-bottom: 1px solid var(--line-dark); }
 .toolbar .sep { width: 1px; height: 20px; background: var(--line-strong); margin: 0 4px; }
 button, select, input { background: var(--bg-3); color: var(--fg-strong); border: 1px solid var(--line-strong); border-radius: 3px; padding: 3px 8px; font: inherit; }
@@ -541,3 +541,74 @@ tr { vertical-align: top; }
 .watches > div { width: 100%; }
 .watches strong { margin-left: 8px; color: #59cbb8; }
 .watches > div button { float:right; border:none; background:none; }
+
+/* Finger-sized controls on touch screens, tablets included. */
+.touchonly { display: none !important; }
+@media (pointer: coarse) {
+  .touchonly { display: flex !important; }
+  .toolbar button, .toolbar input, .bottomtabs button, .ptab, .outlineitem, .projectfiles button, .treemenu button, .termin > *, .projectdialog button, .nxrow button, .nxrow select, .nxrow input:not([type=checkbox]) { min-height: 36px; }
+  .pane h3 .tools button, .optpop button, .optpop select { min-height: 32px; font-size: 12px; }
+  .panetoggle button { height: 36px; }
+  .sidebody button, .sidebody select { min-height: 34px; }
+  .workstatus button { min-height: 32px; }
+  .toolbar button.iconbtn, .projecttools button { min-width: 36px; min-height: 36px; justify-content: center; align-items: center; }
+  .tab { min-height: 40px; }
+  .tab .tabclose { padding: 8px; }
+  .splitter.col { width: 6px; position: relative; }
+  .splitter::after { content: ''; position: absolute; inset: -8px; }
+  .splitter.row { position: relative; }
+  .cm-tooltip-autocomplete > ul > li { padding: 7px 8px !important; }
+  input[type=checkbox] { width: 18px; height: 18px; }
+}
+
+/* Phones: one screen at a time, picked at the bottom (compact.ts, layout.ts). */
+.mobilenav, .keyrow { display: none; }
+.compact { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); overflow: hidden; }
+.compact .workstatus, .compact .centerbar { display: none; }
+.compact .centerbar:has(.bpNotice) { display: flex; }
+.compact .toolbar { position: relative; flex-wrap: nowrap; }
+.compact .toolscroll { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.compact .toolscroll > * { flex: none; white-space: nowrap; }
+.compact .toolscroll .muted { padding: 0 4px; }
+.compact .toolbar .toolmore { position: absolute; right: 8px; top: 100%; z-index: 400; width: min(320px, calc(100vw - 16px)); max-height: calc(var(--app-height, 100dvh) - 100px); overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: 0 0 6px 6px; box-shadow: 0 6px 18px #000a; }
+.compact .toolmore button { min-height: 40px; justify-content: center; width: 100%; }
+.compact .toolmore .tpsbox { display: flex; align-items: center; gap: 6px; }
+.compact .toolmore .chainlist { max-height: 50vh; }
+.compact .workbench { flex-direction: column; }
+.compact .activitybar { width: auto; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.compact .activitybar button { flex: 1 0 52px; min-height: 46px; }
+.compact .activitybar button.on { box-shadow: inset 0 -2px 0 var(--select-line); }
+.compact .activitybar .bottomitem { margin-top: 0; }
+.compact .workbench:not([data-screen=side]) > .activitybar { display: none; }
+.compact .workbench[data-screen=side] > .centercol, .compact .workbench[data-screen=bottom] .stage { display: none; }
+.compact .sidepanel, .compact .bottompanel { flex: 1; min-height: 0; }
+.compact .sidebody { scrollbar-gutter: auto; }
+.compact .stage > .editorarea, .compact .stage > .sceneslot { transition: none; }
+.compact .mobilenav { display: flex; flex: none; background: var(--bg-panel); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.compact .mobilenav button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 50px; padding: 7px 0 5px; border: 0; border-radius: 0; background: transparent; color: var(--fg-dim); font-size: 11px; }
+.compact .mobilenav button.on { color: var(--fg-max); box-shadow: inset 0 2px 0 var(--select-line); }
+.compact .mobilenav .alertdot { left: calc(50% + 9px); right: auto; top: 6px; }
+.keyboard .mobilenav { display: none !important; }
+.keyboard .keyrow { display: flex; }
+.keyrow { flex: none; gap: 5px; padding: 5px 6px; overflow-x: auto; background: var(--bg-2); border-top: 1px solid var(--border); scrollbar-width: none; }
+.keyrow button { flex: none; min-width: 38px; min-height: 38px; font: 15px Consolas, monospace; }
+/* Rows of view options scroll sideways instead of pushing the picture off the screen. */
+.compact .sceneslot .nxrow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.compact .sceneslot .nxrow > * { flex: none; }
+.compact .sceneslot .nxrow > .muted { display: none; }
+.compact .nx .nxlabel { width: 84px; }
+.compact .startinner { padding: 24px 20px; }
+.compact .startlink kbd { display: none; }
+.compact .projectdialog { width: 94vw; max-width: 94vw; }
+.compact .settingsDialog .buildpane { padding: 10px 14px; }
+.compact .outputPreview { height: 72vh; }
+@media (max-width: 480px) { .compact .toolscroll > .muted { display: none; } }
+@media (max-width: 350px) { .compact .toolscroll .debugStart { font-size: 0; gap: 0; } }
+/* Lying on its side: height is what is short. */
+@media (max-height: 480px) {
+  .compact .toolbar .toolmore { width: min(620px, calc(100vw - 16px)); grid-template-columns: repeat(4, 1fr); }
+  .compact .mobilenav button, .compact .activitybar button { flex-direction: row; justify-content: center; gap: 7px; min-height: 36px; padding: 4px 0; }
+  .compact .mobilenav .alertdot { left: calc(50% - 16px); top: 5px; }
+  .compact .toolbar { padding: 3px 8px; }
+  .compact .tab { min-height: 34px; }
+}

@@ -42,6 +42,8 @@ export function perspective(fovY: number, aspect: number, near: number, far: num
 
 /** Dragging by (dx, dy) pixels: right turns the scene right, up tilts it up (as in the canvas previews). */
 export const dragOrbit = (o: Orbit, dx: number, dy: number): Orbit => ({ ...o, yaw: o.yaw - dx * 0.01, pitch: Math.max(-1.55, Math.min(1.55, o.pitch + dy * 0.01)) });
+/** Two fingers: `ratio` above 1 means they moved apart, which brings the camera nearer. */
+export const pinchOrbit = (o: Orbit, ratio: number): Orbit => ({ ...o, distance: Math.min(200, Math.max(0.5, o.distance / ratio)) });
 export const zoomOrbit = (o: Orbit, deltaY: number): Orbit => ({ ...o, distance: Math.min(200, Math.max(0.5, o.distance * (deltaY < 0 ? 1 / 1.1 : 1.1))) });
 
 /** Moves the target in the screen plane by (dx, dy) pixels of a canvas `height` pixels high (the field of view is 45 degrees). */

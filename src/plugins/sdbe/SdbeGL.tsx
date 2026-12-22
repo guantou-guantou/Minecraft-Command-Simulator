@@ -1,10 +1,11 @@
+import { useTwoFingers } from '../../ui/twoFinger.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { Simulation } from '../../engine/simulation.ts';
 import type { Vec3 } from '../../language/types.ts';
 import type { PackData } from '../../resources/pack.ts';
 import type { Batches } from '../../render/mesh.ts';
 import { GlView, gridAndAxes } from '../../render/gl.ts';
-import { dragOrbit, panOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
+import { dragOrbit, panOrbit, pinchOrbit, zoomOrbit, type Orbit } from '../../render/camera.ts';
 import { packImage } from '../../ui/usePack.ts';
 import { useT } from '../../ui/I18n.tsx';
 import { ARMOR_STAND } from './core.ts';
@@ -63,6 +64,14 @@ export function SdbeGL({ sim, pack }: { sim: Simulation; pack: PackData }) {
   });
 
   if (glError) return <div className="muted">{glError}</div>;
+  const pan = (dx: number, dy: number) => setOffset((off) => panOrbit({ ...orbit, target: [centre[0] + off[0], centre[1] + off[1], centre[2] + off[2]] }, dx, dy, H).target.map((c, i) => c - centre[i]) as Vec3);
+  useTwoFingers(canvas, {
+    start: () => { drag.current = null; },
+    move: (ratio, dx, dy) => {
+      pan(dx, dy);
+      setOrbit((o) => pinchOrbit({ ...o, target }, ratio));
+    },
+  });
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   return (
     <div>
@@ -84,7 +93,7 @@ export function SdbeGL({ sim, pack }: { sim: Simulation; pack: PackData }) {
           const dx = e.clientX - d.x;
           const dy = e.clientY - d.y;
           drag.current = { ...d, x: e.clientX, y: e.clientY };
-          if (d.pan) setOffset((off) => panOrbit({ ...orbit, target: [centre[0] + off[0], centre[1] + off[1], centre[2] + off[2]] }, dx, dy, H).target.map((c, i) => c - centre[i]) as Vec3);
+          if (d.pan) pan(dx, dy);
           else setOrbit((o) => dragOrbit({ ...o, target }, dx, dy));
         }}
         onPointerUp={() => (drag.current = null)}

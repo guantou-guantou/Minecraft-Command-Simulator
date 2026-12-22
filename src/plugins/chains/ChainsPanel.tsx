@@ -1,3 +1,4 @@
+import { useTwoFingers } from '../../ui/twoFinger.ts';
 import type { Dimension } from '../../language/dimension.ts';
 import { DimensionPicker } from './DimensionPicker.tsx';
 import { DebugContext } from '../../ui/Debugger.tsx';
@@ -153,22 +154,33 @@ function ChainsMode({ ctx }: { ctx: PluginContext }) {
   const unitsPerPx = (zoom: number) => (2 * orbitRef.current.distance * tanHalfFov(W, H, camFactor, zoom)) / H;
   const focusRef = useRef<Vec3>(fit.center);
   focusRef.current = s.focus ?? fit.center;
+  /** Zooms so that what is under the point (client pixels) stays there, after moving the picture by `dx`, `dy`. */
+  const zoomAt = (c: HTMLElement, x: number, y: number, factor: number, dx = 0, dy = 0) => {
+    const r = c.getBoundingClientRect();
+    const cx = ((x - r.left) * W) / r.width - W / 2;
+    const cy = ((y - r.top) * H) / r.height - H / 2;
+    const old = viewRef.current;
+    const zoom = Math.min(200, Math.max(0.05, old.zoom * factor));
+    const next = { ...old, zoom };
+    const { right, up } = cameraAxes(orbitRef.current);
+    const before = unitsPerPx(old.zoom), k = before - unitsPerPx(zoom);
+    const mx = cx * k - dx * (W / r.width) * before, my = cy * k - dy * (H / r.height) * before;
+    const f = focusRef.current;
+    const focus = [0, 1, 2].map((i) => f[i] + right[i] * mx - up[i] * my) as Vec3;
+    viewRef.current = next;
+    focusRef.current = focus;
+    setS((s) => ({ ...s, view: next, focus }));
+  };
+  useTwoFingers(canvas, {
+    start: () => { drag.current = null; },
+    move: (ratio, dx, dy, x, y) => { if (canvas.current) zoomAt(canvas.current, x, y, ratio, dx, dy); },
+  });
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const r = c.getBoundingClientRect();
-      const cx = ((e.clientX - r.left) * W) / r.width - W / 2;
-      const cy = ((e.clientY - r.top) * H) / r.height - H / 2;
-      const old = viewRef.current;
-      const zoom = Math.min(200, Math.max(0.05, old.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
-      const next = { ...old, zoom };
-      const { right, up } = cameraAxes(orbitRef.current);
-      const k = unitsPerPx(old.zoom) - unitsPerPx(zoom);
-      const f = focusRef.current;
-      viewRef.current = next;
-      setS((x) => ({ ...x, view: next, focus: [0, 1, 2].map((i) => f[i] + (right[i] * cx - up[i] * cy) * k) as Vec3 }));
+      zoomAt(c, e.clientX, e.clientY, e.deltaY < 0 ? 1.1 : 1 / 1.1);
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);

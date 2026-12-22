@@ -31,7 +31,7 @@ interface Props {
   text: string;
   cat: Cat;
   hidden: boolean;
-  width: number;
+  width: number | string;
   host: PluginHost;
   s: SimState;
   program: Program;

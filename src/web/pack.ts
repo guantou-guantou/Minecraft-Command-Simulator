@@ -1,8 +1,9 @@
 import { parseLenientJson } from '../resources/json.ts';
 import type { PackStatus } from '../ui/desktop.ts';
-import { base64Of, pickFolder } from './files.ts';
+import { base64Of, pickFile, pickFolder } from './files.ts';
 import { canPickFolder, folderPicker } from './fsa.ts';
 import { get, put } from './store.ts';
+import { openZip } from './unzip.ts';
 
 /**
  * The user's resource pack in the browser. The files the previews need are copied into the browser's storage once, so the pack is
@@ -107,6 +108,22 @@ export async function collect(root: PackDir): Promise<{ path: string; file: Blob
   return visit(root, '');
 }
 
+/** The files of a packed resource pack (.mcpack or .zip). The pack may lie in a folder inside the archive. */
+export async function collectZip(archive: Blob): Promise<{ path: string; file: Blob }[]> {
+  const entries = await openZip(archive);
+  const paths = new Set(entries.map((e) => e.path));
+  const roots = entries.filter((e) => /(^|\/)manifest\.json$/.test(e.path)).map((e) => e.path.slice(0, -'manifest.json'.length)).sort((a, b) => a.length - b.length);
+  const root = roots.find((r) => REQUIRED.every((f) => paths.has(r + f))) ?? roots[0] ?? '';
+  const take = entries.filter((e) => e.path.startsWith(root) && wanted(e.path.slice(root.length)));
+  if (take.reduce((n, e) => n + e.size, 0) > PACK_LIMIT) throw new Error('The resource pack is larger than 300 MB. / 资源包超过 300 MB。');
+  const out: { path: string; file: Blob }[] = [];
+  // A few at a time: a pack has thousands of entries.
+  for (let i = 0; i < take.length; i += 64) {
+    out.push(...await Promise.all(take.slice(i, i + 64).map(async (e) => ({ path: e.path.slice(root.length), file: await e.read() }))));
+  }
+  return out;
+}
+
 export interface PackStore {
   status(): Promise<PackStatus>;
   choose(): Promise<PackStatus>;
@@ -114,8 +131,8 @@ export interface PackStore {
   read(path: string, kind?: 'text' | 'base64'): Promise<string | null>;
 }
 
-/** `ask` shows a box with buttons and gives the index of the one pressed; `say` picks the language. */
-export function createPack(ask: (message: string, buttons: string[]) => Promise<number>, say: (en: string, cn: string) => string): PackStore {
+/** `ask` is `choose` of `dialog.ts`; `say` picks the language. */
+export function createPack(ask: (message: string, buttons: string[], inClick?: (index: number) => void) => Promise<number>, say: (en: string, cn: string) => string): PackStore {
   let files: PackFiles | null = null;
   let status: PackStatus = { path: '', ok: false, error: '' };
   const use = async (pack: StoredPack): Promise<PackStatus> => {
@@ -129,12 +146,30 @@ export function createPack(ask: (message: string, buttons: string[]) => Promise<
     if (kept) await use(kept);
   })().catch(() => {});
 
-  const pick = async (): Promise<{ folder: string; files: { path: string; file: Blob }[] } | null> => {
+  type Picked = { folder: string; files: { path: string; file: Blob }[] } | null;
+  const pick = async (): Promise<Picked> => {
+    const folders = canPickFolder() || 'webkitdirectory' in document.createElement('input');
+    const choices = [...(folders ? [say('Folder...', '选择文件夹…')] : []), say('.mcpack or .zip...', '选择 .mcpack / .zip…'), say('Cancel', '取消')];
+    let picked: Promise<Picked> | undefined;
+    await ask(say(
+      'Choose a Bedrock resource pack: an unpacked folder, or a packed .mcpack or .zip file. Encrypted packs cannot be read.',
+      '请选择基岩版资源包：已解压的文件夹，或打包的 .mcpack、.zip 文件。加密的资源包无法读取。',
+    ), choices, (i) => {
+      if (i === choices.length - 2) picked = pickPacked();
+      else if (i < choices.length - 2) picked = pickUnpacked();
+      picked?.catch(() => {}); // reported by the caller, which waits for it below
+    });
+    return picked ?? null;
+  };
+  const pickPacked = async (): Promise<Picked> => {
+    const f = await pickFile('.mcpack,.zip');
+    return f && { folder: f.name, files: await collectZip(f) };
+  };
+  const pickUnpacked = async (): Promise<Picked> => {
     if (canPickFolder()) {
       const dir = await folderPicker(async () => (await ask(say('Choose the resource pack folder.', '请选择资源包文件夹。'), [say('Choose...', '选择…'), say('Cancel', '取消')])) === 0, 'pack');
       return dir && { folder: dir.name, files: await collect(dir) };
     }
-    if (!('webkitdirectory' in document.createElement('input'))) throw new Error(say('This browser cannot open folders.', '这个浏览器不能打开文件夹。'));
     const list = await pickFolder();
     return list && {
       folder: list[0].path.split('/')[0],

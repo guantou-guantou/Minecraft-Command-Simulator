@@ -1,6 +1,10 @@
 export type Panes = 'a' | 'ab' | 'b';
 export const PANES: Panes[] = ['a', 'ab', 'b'];
 
+/** What a phone shows, one at a time: the editor, the view, the side panel or the bottom panel. */
+export type Screen = 'edit' | 'view' | 'side' | 'bottom';
+export const SCREENS: Screen[] = ['edit', 'view', 'side', 'bottom'];
+
 export interface Layout {
   version: 2;
   /** What the centre shows: the editor alone (`a`), both side by side (`ab`) or the view alone (`b`). */
@@ -18,9 +22,11 @@ export interface Layout {
   /** Height of the bottom panel and whether it is shown. */
   bottom: number;
   bottomOpen: boolean;
+  /** Used on phones only, where the sizes and switches above are not. */
+  screen: Screen;
 }
 
-export const DEFAULT_LAYOUT: Layout = { version: 2, panes: 'a', solo: 'a', share: 0.5, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true };
+export const DEFAULT_LAYOUT: Layout = { version: 2, panes: 'a', solo: 'a', share: 0.5, side: 360, sideOpen: true, inspector: 280, inspectorOpen: true, bottom: 220, bottomOpen: true, screen: 'edit' };
 export const MIN = { side: 220, inspector: 200, bottom: 100 } as const;
 /** Narrowest either pane may get while both are shown. */
 export const MIN_PANE = 300;
@@ -52,6 +58,7 @@ export function sanitize(raw: unknown): Layout {
   for (const k of ['sideOpen', 'inspectorOpen', 'bottomOpen'] as const) {
     if (typeof r[k] === 'boolean') out[k] = r[k] as boolean;
   }
+  if (SCREENS.includes(r.screen as Screen)) out.screen = r.screen as Screen;
   return out;
 }
 
@@ -109,5 +116,22 @@ export function togglePane(panes: Panes, which: 'a' | 'b', both = true): Panes {
 
 /** Which of the three states a pointer position over the control means (`x` from 0 to 1): left third, middle, right third; left or right half without room for `both`. */
 export const panesAt = (x: number, both = true): Panes => (!both ? (x < 0.5 ? 'a' : 'b') : x < 0.34 ? 'a' : x > 0.66 ? 'b' : 'ab');
+
+/**
+ * The layout as the rest of the interface sees it on a phone: everything is closed but the screen in front. Outside the editor
+ * the panes read `b`, so asking for the editor (`withEditor`) is a change that `fromCompact` notices.
+ */
+export const compactLayout = (l: Layout): Layout => ({ ...l, panes: l.screen === 'edit' ? 'a' : 'b', solo: 'a', sideOpen: l.screen === 'side', bottomOpen: l.screen === 'bottom', inspectorOpen: false });
+
+/** Turns a change made to `compactLayout(l)` into the screen to show. The stored desktop layout is not touched. */
+export function fromCompact(l: Layout, next: Layout): Layout {
+  const was = compactLayout(l);
+  const screen: Screen = next.sideOpen && !was.sideOpen ? 'side'
+    : next.bottomOpen && !was.bottomOpen ? 'bottom'
+    : next.panes !== was.panes ? 'edit'
+    : (was.sideOpen && !next.sideOpen) || (was.bottomOpen && !next.bottomOpen) ? 'edit'
+    : l.screen;
+  return { ...l, screen };
+}
 
 export const maxBottom = (height: number) => height - MIN_CENTER_HEIGHT - SPLITTER;

@@ -1,3 +1,4 @@
+import { useTwoFingers } from '../../ui/twoFinger.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { Vec3 } from '../../language/types.ts';
 import type { Simulation } from '../../engine/simulation.ts';
@@ -92,6 +93,11 @@ export function Fmbe3D({ sim, label, axesLabel }: { sim: Simulation; label: stri
       }
     }
     items.sort((p, q) => q.depth - p.depth).forEach((it) => it.draw());  });
+
+  useTwoFingers(canvas, {
+    start: () => { drag.current = null; },
+    move: (ratio) => setView((v) => ({ ...v, zoom: Math.min(20, Math.max(0.2, v.zoom * ratio)) })),
+  });
 
   return (
     <div>

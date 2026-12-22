@@ -37,7 +37,7 @@ interface Props {
   testsStale: boolean;
   jump: (line: number, span?: { from: number; to: number }) => void;
   hidden: boolean;
-  height: number;
+  height: number | undefined;
   panelRef: RefObject<HTMLDivElement | null>;
 }
 

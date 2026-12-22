@@ -1,7 +1,7 @@
 import { breakpointGutter, setDots, type BreakpointEditor } from './breakpointGutter.ts';
 import { useEffect, useRef, type RefObject } from 'react';
 import { Annotation, Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, keymap, lineNumbers, type DecorationSet, type ViewUpdate, ViewPlugin } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, keymap, lineNumbers, tooltips, type DecorationSet, type ViewUpdate, ViewPlugin } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
@@ -15,6 +15,14 @@ import { analyzeDoc, lineSpans, type LineInfo } from './highlight.ts';
 import { useLang } from './I18n.tsx';
 
 const INDENT = '    ';
+/** Popups stay in the part of the window the on-screen keyboard leaves free. */
+const aboveKeyboard = tooltips({
+  tooltipSpace: () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    const v = window.visualViewport;
+    return { left: 0, top: 0, right: clientWidth, bottom: v && v.scale <= 1.01 ? Math.min(clientHeight, v.height) : clientHeight };
+  },
+});
 const HISTORY_KEY = 'mcsim:complete-history';
 
 export interface EditorHandle {
@@ -292,6 +300,7 @@ export function CodeEditor({ bp, value, onChange, onCursor, errLines, spans = NO
         markDecorations,
         markGutter,
         highlighter,
+        aboveKeyboard,
         highlightSelectionMatches(),
         hints,
         hintC.current.of(hintModeExtension(hintMode)),

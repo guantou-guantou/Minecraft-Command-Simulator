@@ -127,11 +127,12 @@ export function createProjects(): Projects {
       await choose(say('This browser cannot open folders. You can start a new project instead.', '这个浏览器不能打开文件夹，可以改用「新建项目」。'), ['OK']);
       return null;
     }
-    if ((await choose(note, [kind === 'new' ? say('Create', '新建') : say('Choose folder...', '选择文件夹…'), say('Cancel', '取消')])) !== 0) return null;
+    let picking: ReturnType<typeof pickFolder> | undefined;
+    if ((await choose(note, [kind === 'new' ? say('Create', '新建') : say('Choose folder...', '选择文件夹…'), say('Cancel', '取消')], (i) => { if (i === 0 && kind === 'open') picking = pickFolder(); })) !== 0) return null;
     const tree = emptyTree();
     let rec = newRec(say('my-project', '我的项目'));
     if (kind === 'open') {
-      const list = await pickFolder();
+      const list = await picking;
       if (!list) return null;
       rec = newRec(list[0].path.split('/')[0]);
       const wanted = list.map((f) => ({ ...f, path: f.path.slice(f.path.indexOf('/') + 1) })).filter((f) => !f.path.split('/').some((p) => ignored(p) || p === '.DS_Store'));
