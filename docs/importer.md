@@ -614,9 +614,14 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   custom name.
 - The importer uses this workbench for supported container items with NBT (the GUI/CLI live paths
   pass `nbtItems: true` to the planner): `tag.display.Name`, `tag.ench`, `tag.Trim`, and combinations
-  of those fields. The whole container is rebuilt on the workbench — ordinary stacks via
-  `replaceitem`, named stacks via the anvil, enchantments via `/enchant`, trims via a smithing
-  table — then copied to the target with the source container's block states. Planning gives those
+  of those fields. Zero-valued server bookkeeping fields `tag.RepairCost` and `tag.Damage` are
+  tolerated because they add no user-visible data; non-zero values still degrade. Default
+  block-item `Block` records generated for plain items (a standing bell with direction 0, or
+  state-less blocks such as conduit) and zero-valued banner `tag.Type` are also tolerated;
+  other block states and non-zero banner types still degrade. The whole container is rebuilt on
+  the workbench — ordinary stacks via `replaceitem`, named stacks via the anvil, enchantments via
+  `/enchant`, trims via a smithing table — then copied to the target with the source container's
+  block states. Planning gives those
   items a `consoleContainers` task and the runner counts their slots in
   `containerSlots`/`itemSlots`. Supported container types are chest, trapped chest, barrel, hopper,
   dispenser, dropper, and all 16 dyed shulker boxes plus the undyed and base shulker IDs (capacity is
