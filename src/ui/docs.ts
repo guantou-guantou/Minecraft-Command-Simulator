@@ -153,3 +153,52 @@ export function setChat(s: Docs, id: number, messages: ChatMessage[], saved?: { 
     }),
   };
 }
+
+/** One open script as the web version keeps it between visits (conversations are not kept: the web version has no AI). */
+export interface DocSnapshot {
+  path: string | null;
+  fileName: string | null;
+  text: string;
+  savedText: string;
+  eol: 'lf' | 'crlf';
+  untitled: number;
+}
+
+export interface Snapshot {
+  version: 1;
+  docs: DocSnapshot[];
+  /** Index of the active tab in `docs`; -1 for Welcome or none. */
+  active: number;
+  /** The open project (its root), to open again on the next visit. */
+  project?: string;
+}
+
+export function snapshot(s: Docs, project?: string): Snapshot {
+  return {
+    version: 1,
+    ...(project ? { project } : {}),
+    docs: s.docs.map((d) => ({ path: d.path, fileName: d.fileName, text: d.text, savedText: d.savedText, eol: d.eol, untitled: d.untitled })),
+    active: s.docs.findIndex((d) => d.id === s.activeId),
+  };
+}
+
+const str = (v: unknown): v is string => typeof v === 'string';
+const strOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
+
+/** Tabs from a stored snapshot. Anything that is not a well-formed entry is dropped, so a damaged store never breaks the start. */
+export function restoreDocs(snap: unknown): Docs {
+  const raw = snap && typeof snap === 'object' && (snap as Snapshot).version === 1 && Array.isArray((snap as Snapshot).docs) ? (snap as Snapshot) : null;
+  if (!raw) return emptyDocs();
+  const kept = raw.docs.filter((d): d is DocSnapshot =>
+    !!d && typeof d === 'object' && strOrNull(d.path) && strOrNull(d.fileName) && str(d.text) && str(d.savedText)
+    && (d.eol === 'lf' || d.eol === 'crlf') && Number.isInteger(d.untitled) && d.untitled >= 0);
+  const docs: Doc[] = kept.map((d, i) => ({ id: i + 1, path: d.path, fileName: d.fileName, text: d.text, savedText: d.savedText, eol: d.eol, untitled: d.path || d.fileName ? 0 : d.untitled || 1 }));
+  const active = Number.isInteger(raw.active) && raw.active >= 0 && raw.active < raw.docs.length ? kept.indexOf(raw.docs[raw.active]) : -1;
+  return {
+    docs,
+    activeId: active >= 0 ? docs[active].id : docs[0]?.id ?? null,
+    welcome: null,
+    nextId: docs.length + 1,
+    nextUntitled: Math.max(0, ...docs.map((d) => d.untitled)) + 1,
+  };
+}

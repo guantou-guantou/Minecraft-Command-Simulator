@@ -16,16 +16,18 @@ const ITEMS: { cat: Section; icon: IconName; key: `cat.${Section}` }[] = [
 
 interface Props {
   project: boolean;
+  /** False where the AI page is not available (the web version). */
+  ai: boolean;
   cat: Cat;
   open: boolean;
   onSelect: (cat: Cat) => void;
 }
 
-export function ActivityBar({ project, cat, open, onSelect }: Props) {
+export function ActivityBar({ project, ai, cat, open, onSelect }: Props) {
   const t = useT();
   return (
     <nav className="activitybar" aria-label="Activity bar" onKeyDown={arrowKeys(true, false)}>
-      {ITEMS.filter(it => project || it.cat !== 'project').map((it) => (
+      {ITEMS.filter(it => (project || it.cat !== 'project') && (ai || it.cat !== 'ai')).map((it) => (
         <button key={it.cat} data-cat={it.cat} className={open && cat === it.cat ? 'on' : ''} title={t(it.key)} aria-label={t(it.key)} aria-pressed={open && cat === it.cat} onClick={() => onSelect(it.cat)}>
           <Icon name={it.icon} size={22} />
           <span>{t(it.key)}</span>

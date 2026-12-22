@@ -6,6 +6,7 @@ release/
 Thumbs.db
 dist-cli/
 dist-docs/
+dist-web/
 scripts/music2struct.ts
 *.vsix
 dist-test/

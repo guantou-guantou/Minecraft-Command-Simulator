@@ -18,8 +18,8 @@ export function useBuildHistory(api: DesktopApi) {
   const clear = () => { reset(); setRuns([]); };
 
   async function execute(root: string, expected: Parameters<DesktopApi['buildProject']>[1]) {
-    const id = crypto.randomUUID();
     const started = Date.now();
+    const id = `${started}-${Math.random()}`; // randomUUID is missing on plain http pages
     setCurrentId(id);
     setRuns(prev => [{id, started, events: []}, ...prev.slice(0, 4)]);
     const update = (fn: (run: BuildRun) => BuildRun) =>

@@ -31,7 +31,8 @@ import { SidePanel } from './docview/SidePanel.tsx';
 import { SimToolbar } from './docview/SimToolbar.tsx';
 import { hasInclude } from '../project/project.ts';
 import { useLooseProject } from './project.ts';
-import { baseName, desktop } from './desktop.ts';
+import { baseName } from './desktop.ts';
+import { platform, projectApi } from './platform.ts';
 import { useSimulation } from './docview/useSimulation.ts';
 
 export interface ViewActions {
@@ -144,7 +145,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
   }, []);
 
   const panelState = useRef(new Map<string, unknown>());
-  const loose = useLooseProject(desktop!, doc, !group, docs);
+  const loose = useLooseProject(projectApi(platform!), doc, !group, docs);
   const project = group?.project ?? loose.project;
   const name = group?.file ?? (doc.path ? baseName(doc.path) : '');
   const needsPath = !group && hasInclude(text);
@@ -193,7 +194,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       if (!ps.editor) setLayout(withEditor(layout));
       if (group) return group.visit(target.file, target);
       if (target.file !== name && doc.path) {
-        void desktop!.dependency(doc.path, target.file).then((f) => files.openPath(f.path));
+        void projectApi(platform!).dependency(doc.path, target.file).then((f) => files.openPath(f.path));
         return;
       }
       return jumpNow(target.logical, target);
@@ -361,7 +362,7 @@ export function DocView({ group, docs, doc, active, host, layout, setLayout, set
       />
 
       <div className="workbench" ref={benchRef}>
-        <ActivityBar project={!!group} cat={cat} open={layout.sideOpen} onSelect={pick} />
+        <ActivityBar project={!!group} ai={!!platform?.caps.ai} cat={cat} open={layout.sideOpen} onSelect={pick} />
         <SidePanel group={group} text={text}
           cat={cat}
           hidden={!layout.sideOpen}

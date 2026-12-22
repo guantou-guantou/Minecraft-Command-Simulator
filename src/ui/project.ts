@@ -6,6 +6,7 @@ import { INCLUDE, relativePath, configOf, definitionAt, hasInclude, resolvePath,
 import { moved, under, type Move, renameEdits } from '../project/rename.ts';
 import { closeDoc, setText, isUnsaved, isDirty, openFile, type Doc, type Docs } from './docs.ts';
 import { baseName, type DesktopApi, type FileChange, type ProjectFiles } from './desktop.ts';
+import { platform } from './platform.ts';
 import { useLang } from './I18n.tsx';
 
 type Folder = ProjectFiles & { config: Config; error?:string };
@@ -51,7 +52,8 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
   }), [folder, state.docs, zh]);
 
   const notify = (e: unknown) => api.choose(String(e), ['OK']);
-  async function open(kind: 'new' | 'open', known?: string) {
+  /** `keepTab`: stay on the active tab when it belongs to the project (a project opened again at the start). */
+  async function open(kind: 'new' | 'open', known?: string, keepTab = false) {
     try {
       if (building || saving || !await canLeave()) return;
       const data = await api.openProject(kind, known);
@@ -62,7 +64,10 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       setBuiltVersion('');
       setOverlay(undefined);
       setRequest(undefined);
-      set((prev) => openFile(prev, next.files.find((f) => f.name === next.config.entry)!));
+      set((prev) => {
+        const active = keepTab && prev.docs.find((x) => x.id === prev.activeId);
+        return active && next.files.some((f) => f.path === active.path) ? prev : openFile(prev, next.files.find((f) => f.name === next.config.entry)!);
+      });
     } catch (e) { await notify(e); }
   }
   function visit(name: string, range?: JumpTarget) {
@@ -222,7 +227,10 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
     const refs = references(list).filter(r=>!list.some(n=>under(r.split(':')[0],n)));
     if (refs.length) return notify('请先移除以下引用\n'+refs.join('\n'));
     if (members.some(isUnsaved)) return notify('请先保存项目编辑和会话');
-    if (await api.choose('移到废纸篓？\n'+list.join('\n'),['移到废纸篓','取消'])===0)
+    const [ask, yes] = platform?.caps.fileManager === false
+      ? zh ? ['永久删除？浏览器没有废纸篓，删除后无法恢复。','永久删除'] : ['Delete for good? A browser has no trash, so this cannot be undone.','Delete']
+      : ['移到废纸篓？','移到废纸篓'];
+    if (await api.choose(ask+'\n'+list.join('\n'),[yes,zh?'取消':'Cancel'])===0)
       await refresh({kind:'trash',names:list});
   }
   async function changeFile(name:string, from?:string, dir=false) {
@@ -355,7 +363,7 @@ export function useWorkspace(api: DesktopApi, state: Docs, set: Dispatch<SetStat
       return !!loc;
     },
   } : undefined;
-  return { view, open, checkSave, saved, refresh, byPath, hasDraft: !!draft, saveSettings, canLeave, discard };
+  return { root: folder?.root, view, open, checkSave, saved, refresh, byPath, hasDraft: !!draft, saveSettings, canLeave, discard };
 }
 
 /** Loose scripts with include use only the named dependencies, never a recursive scan of e.g. Desktop. */

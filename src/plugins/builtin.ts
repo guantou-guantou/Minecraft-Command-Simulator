@@ -1,26 +1,10 @@
-import { PluginHost } from './host.ts';
-import { chainsPlugin } from './chains/index.tsx';
-import { profilePlugin } from './profile/index.tsx';
-import { fmbePlugin } from './fmbe/index.tsx';
-import { sdbePlugin } from './sdbe/index.tsx';
-import { nxTreePlugin } from './nxtree/index.tsx';
-import { particlePlugin } from './particles/index.tsx';
-import { scoreboardPlugin } from './scoreboard/index.tsx';
-import { structuresPlugin } from './structures/index.tsx';
-import { testsPlugin } from './tests/index.tsx';
+import type { PluginHost } from './host.ts';
+import { createCommonHost } from './common.ts';
 import { importerPlugin } from './importer/index.tsx';
 
+/** The desktop app's plugins: the common ones plus the importer. */
 export function createHost(): PluginHost {
-  const host = new PluginHost();
-  host.install(nxTreePlugin);
-  host.install(particlePlugin);
-  host.install(chainsPlugin);
-  host.install(profilePlugin);
-  host.install(fmbePlugin);
-  host.install(sdbePlugin);
-  host.install(scoreboardPlugin);
-  host.install(structuresPlugin);
-  host.install(testsPlugin);
+  const host = createCommonHost();
   host.install(importerPlugin);
   return host;
 }

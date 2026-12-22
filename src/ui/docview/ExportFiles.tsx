@@ -1,5 +1,5 @@
 import { exportAllCommands, exportAllManifest, exportFunctionFiles } from '../../export.ts';
-import { desktop } from '../desktop.ts';
+import { platform } from '../platform.ts';
 import type { FileActions } from '../DocView.tsx';
 import { guardFunctions } from '../functionsGuard.ts';
 import { useT } from '../I18n.tsx';
@@ -13,7 +13,7 @@ export function ExportFiles({ s, files }: { s: SimState; files: FileActions }) {
     <div className="exportbar">
       <button disabled={!checked.length} onClick={async () => { if (await guardFunctions(program, commands(), t)) files.exportText(checked.length === 1 ? `${checked[0].name}.txt` : 'chains.txt', exportAllCommands(checked)); }}>{t('tb.exportCommands')}</button>
       <button disabled={!checked.length} onClick={async () => { if (await guardFunctions(program, commands(), t)) files.exportText(checked.length === 1 ? `${checked[0].name}.manifest.txt` : 'chains.manifest.txt', exportAllManifest(checked)); }}>{t('tb.exportManifest')}</button>
-      {desktop && <button disabled={!program.functions.length} onClick={() => void desktop?.exportFolder(exportFunctionFiles(program))}>{t('tb.exportFunctions')}</button>}
+      {platform?.caps.exportFolder && <button disabled={!program.functions.length} onClick={() => void platform?.exportFolder(exportFunctionFiles(program))}>{t('tb.exportFunctions')}</button>}
     </div>
   );
 }

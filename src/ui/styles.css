@@ -454,6 +454,7 @@ tr { vertical-align: top; }
 .buildfail, .buildlog button.buildfail { color: var(--danger-fg); }
 .buildwarn { color: var(--warn-fg); }
 
+.webchoose select { display: block; margin: 0 12px 12px; width: calc(100% - 24px); }
 .projectdialog.sceneDialog { width: min(1060px,94vw); }
 .outputPreview { display: grid; grid-template-columns: minmax(0,1fr) clamp(208px,25%,280px); height: min(68vh,630px); }
 .outputViewport { position: relative; min-height: 0; background: #10151c; }

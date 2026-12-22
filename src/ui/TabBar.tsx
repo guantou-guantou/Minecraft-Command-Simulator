@@ -11,10 +11,12 @@ interface Props {
   onSelect: (id: number | null) => void;
   onClose: (id: number | null) => void;
   onNew: () => void;
+  /** Shows the start page. Given only where no menu offers opening files and projects. */
+  onHome?: () => void;
   onMove: (id: number, toIndex: number) => void;
 }
 
-export function TabBar({ docs, welcome, activeId, onSelect, onClose, onNew, onMove }: Props) {
+export function TabBar({ docs, welcome, activeId, onSelect, onClose, onNew, onHome, onMove }: Props) {
   const t = useT();
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
@@ -95,6 +97,7 @@ export function TabBar({ docs, welcome, activeId, onSelect, onClose, onNew, onMo
   };
   return (
     <div className="tabbar" ref={bar} role="tablist">
+      {onHome && !welcome && <button className="tabnew tabhome" title={t('tab.home')} aria-label={t('tab.home')} onClick={onHome}><Icon name="home" size={16} /></button>}
       {welcome && tab(null, -1)}
       {docs.map(tab)}
       <button className="tabnew" title={t('tab.new')} onClick={onNew}>+</button>

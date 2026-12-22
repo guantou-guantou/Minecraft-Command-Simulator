@@ -3,6 +3,7 @@ import { under } from '../../project/rename.ts';
 import { useLang } from '../I18n.tsx';
 import { Icon } from '../Icon.tsx';
 import { baseName } from '../desktop.ts';
+import { platform } from '../platform.ts';
 import { isDirty } from '../docs.ts';
 import type { ProjectView } from '../project.ts';
 import type { FileActions } from '../DocView.tsx';
@@ -15,6 +16,7 @@ type Clip = { names:string[]; copy:boolean };
 export function ProjectTree({group:g,files}: {group:ProjectView;files:FileActions}) {
   const zh = useLang()[0]==='zh';
   const t = (a:string,b:string) => zh?a:b;
+  const system=platform?.caps.fileManager!==false;
   const {file,folder,project,out}=g;
   const tree = useRef<HTMLDivElement>(null);
   const restored=useRef(false);
@@ -163,6 +165,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
       <button data-action="mkdir" disabled={isOutput(dir)} title={t('新建文件夹','New folder')} onClick={()=>start(true)}><Icon name="newProject"/></button>
       <button title={t('全部保存','Save all')} onClick={files.saveAll}><Icon name="save"/></button>
       <button title={t('全部折叠','Collapse all')} onClick={()=>setFold(new Set(dirs))}><Icon name="collapse"/></button>
+      {!system&&<button data-action="download" title={t('下载项目（zip）','Download project (zip)')} onClick={()=>void g.command('reveal','')}><Icon name="import"/></button>}
       <button title={t('刷新','Refresh')} onClick={g.refresh}><Icon name="reset"/></button>
     </div>
     <input className="treefilter" placeholder={t('筛选文件…','Filter files…')} value={filter} onChange={e=>setFilter(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setFilter('');}}/>
@@ -209,7 +212,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
         {single&&<button data-action="rename" onClick={rename}>{t('重命名','Rename')}　F2</button>}
         <button onClick={()=>setClip({names:selection,copy:true})}>{t('复制','Copy')}</button>
         <button onClick={()=>setClip({names:selection,copy:false})}>{t('剪切','Cut')}</button>
-        <button onClick={()=>void g.trash(selection)}>{t('移到废纸篓','Move to trash')}</button>
+        <button onClick={()=>void g.trash(selection)}>{system?t('移到废纸篓','Move to trash'):t('永久删除','Delete for good')}</button>
       </>}
       {clip&&!isOutput(dir)&&<button onClick={()=>void paste(clip,dir)}>{t('粘贴到','Paste into')} {dir||'/'}</button>}
       {script&&<>
@@ -221,7 +224,7 @@ export function ProjectTree({group:g,files}: {group:ProjectView;files:FileAction
       </>}
       {mutable&&<button onClick={()=>g.setOverlay({title:t('引用','References'),text:g.references(selection).join('\n')||'—'})}>{t('查找引用','Find references')}</button>}
       {single&&<button onClick={()=>void g.command('copyPath',selected)}>{t('复制相对路径','Copy relative path')}</button>}
-      <button onClick={()=>void g.command('reveal',selected)}>{t('在文件管理器中显示','Reveal in file manager')}</button>
+      <button onClick={()=>void g.command('reveal',selected)}>{system?t('在文件管理器中显示','Reveal in file manager'):selected?t('下载','Download'):t('下载项目','Download project')}</button>
       <button onClick={()=>void g.runBuild(files)}>{t('构建项目','Build project')}</button>
       {folder.receipt&&isOutput(selected)&&<button onClick={()=>void g.command('clean',out)}>{t('清理产物','Clean outputs')}</button>}
     </div>}

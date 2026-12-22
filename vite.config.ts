@@ -11,7 +11,8 @@ const CSP = [
   "base-uri 'none'",
 ].join('; ');
 
-const csp: Plugin = {
+/** Shared with the web build (`vite.web.config.ts`). */
+export const csp: Plugin = {
   name: 'content-security-policy',
   apply: 'build',
   transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),

@@ -8,7 +8,8 @@ import { AIR } from '../../engine/world.ts';
 import { normalizeStructureName, type SavedEntity, type StructureTemplate } from '../../engine/structure.ts';
 import type { Vec3 } from '../../language/types.ts';
 import { exportMcstructure, importMcstructure } from '../../nbt/mcstructure.ts';
-import { baseName, desktop } from '../../ui/desktop.ts';
+import { baseName } from '../../ui/desktop.ts';
+import { platform } from '../../ui/platform.ts';
 import { guardFunctions } from '../../ui/functionsGuard.ts';
 import { useT } from '../../ui/I18n.tsx';
 import type { PluginContext } from '../host.ts';
@@ -48,7 +49,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
   const libraryName = (file: string) => normalizeStructureName(file.replace(/\.(mcstructure|bdx)$/i, '').replace(/\s+/g, '_'));
 
   const readFile = async (): Promise<{ name: string; template?: StructureTemplate; cells: BdxCell[]; entities: SavedEntity[]; origin: Vec3 | null; warnings: string[] } | null> => {
-    const f = await desktop?.importStructure();
+    const f = await platform?.importStructure();
     if (!f) return null;
     try {
       const bytes = fromBase64(f.base64);
@@ -102,7 +103,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     try {
       if (!(await guardFunctions(ctx.program, sceneCommands(), t))) return;
       const r = exportScene(ctx.program, exportDim());
-      const path = await desktop?.exportStructure('scene.mcstructure', toBase64(exportMcstructure(r.template)));
+      const path = await platform?.exportStructure('scene.mcstructure', toBase64(exportMcstructure(r.template)));
       if (!path) return;
       if (addToLibrary) ctx.sim.library.set(libraryName(baseName(path)), r.template);
       const blocks = r.template.blocks.filter((b) => b.id !== AIR).length;
@@ -123,7 +124,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     if (helper) parts.push(t('struct.entityChain', { n: helper.stats.entities, blocks: helper.stats.commandBlocks }), ...helper.notes);
     if (omitted) parts.push(t('struct.bdxSkipped', { n: omitted }));
     const { content, stats } = buildBdx(all);
-    const path = await desktop?.exportBdx(suggested, toBase64(content));
+    const path = await platform?.exportBdx(suggested, toBase64(content));
     if (!path) return;
     setMsg([t('struct.bdxDone', { blocks: stats.blocks, commands: stats.commandBlocks, entities: stats.blockEntities }), ...parts, extra, base(origin)].filter(Boolean).join('. '));
   };
@@ -138,7 +139,7 @@ export function StructuresPanel({ ctx }: { ctx: PluginContext }) {
     }
   };
   const doExport = async (name: string, tpl: StructureTemplate) => {
-    const path = await desktop?.exportStructure(`${name.replace(/^.*:/, '')}.mcstructure`, toBase64(exportMcstructure(tpl)));
+    const path = await platform?.exportStructure(`${name.replace(/^.*:/, '')}.mcstructure`, toBase64(exportMcstructure(tpl)));
     if (path) setMsg(base(tpl.origin));
   };
   const remove = (name: string, kind: 'disk' | 'memory') => {

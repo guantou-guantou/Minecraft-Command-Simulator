@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createHost } from '../plugins/builtin.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PluginHost } from '../plugins/host.ts';
 import { DocView, type ChatApi, type FileActions, type ViewActions } from './DocView.tsx';
-import { baseName, desktop, type DesktopApi } from './desktop.ts';
+import { baseName, desktop } from './desktop.ts';
+import { platform, projectApi, type Platform } from './platform.ts';
 import { closeAcp } from '../acp/connection.ts';
 import {
-  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, closeWelcome, cycle, dirtyLabel, docName, emptyDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, setChat, setText, showWelcome,
+  activate, activeDoc, addDoc, addScriptDoc, chatOf, closeDoc, closeWelcome, cycle, dirtyLabel, docName, emptyDocs, isChatDirty, isDirty, isUnsaved, markSaved, moveDoc, openFile, restoreDocs, setChat, setText, showWelcome, snapshot,
   type Docs,
 } from './docs.ts';
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
@@ -15,25 +16,26 @@ import { StartPage, EmptyWorkspace } from './StartPage.tsx';
 import { useWorkspace } from './project.ts';
 import { TabBar } from './TabBar.tsx';
 
-const host = createHost();
-
 const NEW_TEXT = '';
 
-export function App() {
-  if (!desktop) return <div style={{ padding: 24 }}>This program only runs inside the desktop app. / 请使用桌面程序打开。</div>;
-  return <Workspace d={desktop} />;
+export function App({ host }: { host: PluginHost }) {
+  if (!platform) return <div style={{ padding: 24 }}>This program only runs inside the desktop app. / 请使用桌面程序打开。</div>;
+  return <Workspace d={platform} host={host} />;
 }
 
-function Workspace({ d }: { d: DesktopApi }) {
+function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
   const [s, setS] = useState<Docs>(emptyDocs);
   const [ready, setReady] = useState(false);
+  /** The project of the last visit until it is open again, so leaving before that does not forget it. */
+  const [reopening, setReopening] = useState<string>();
   const [show, setShow] = useState(loadWelcome);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const [, setLang] = useLang();
   const sRef = useRef(s);
   sRef.current = s;
   const viewActions = useRef(new Map<number, ViewActions>());
-  const workspace = useWorkspace(d, s, setS);
+  const projects = useMemo(() => projectApi(d), [d]);
+  const workspace = useWorkspace(projects, s, setS);
   const group = workspace.view;
   const active = activeDoc(s);
   useEffect(() => {
@@ -50,6 +52,11 @@ function Workspace({ d }: { d: DesktopApi }) {
     void d.setState(workspace.hasDraft ? {dirty:true, name:label.dirty ? label.name + ' + mcsim.json' : 'mcsim.json'} : label);
   }, [s, d, workspace.hasDraft]);
 
+  // Nothing is written before the kept tabs were read, or an empty start would replace them.
+  useEffect(() => {
+    if (ready) d.session?.save(snapshot(s, workspace.root ?? reopening));
+  }, [s, ready, d, workspace.root, reopening]);
+
   const saveDoc = async (id: number, as = false): Promise<boolean> => {
     const doc = sRef.current.docs.find((x) => x.id === id);
     if (!doc) return false;
@@ -65,17 +72,17 @@ function Workspace({ d }: { d: DesktopApi }) {
 
   const saveChat = async (id: number, as = false): Promise<boolean> => {
     const doc = sRef.current.docs.find((x) => x.id === id);
-    if (!doc) return false;
+    if (!doc || !desktop) return false;
     const chat = chatOf(doc);
     const content = serializeChat(chat.messages);
-    const p = chat.path && !as ? await d.saveFile(chat.path, content, 'lf') : await d.chatSaveAs(chat.path ? baseName(chat.path) : `.mcchat`, content);
+    const p = chat.path && !as ? await d.saveFile(chat.path, content, 'lf') : await desktop.chatSaveAs(chat.path ? baseName(chat.path) : `.mcchat`, content);
     if (!p) return false;
     setS((prev) => setChat(prev, id, chatOf(prev.docs.find((x) => x.id === id) ?? doc).messages, { path: p, text: content }));
     return true;
   };
 
   const openChat = async (id: number) => {
-    const f = await d.chatOpen();
+    const f = await desktop?.chatOpen();
     if (!f) return;
     try {
       const messages = parseChat(f.content);
@@ -159,12 +166,24 @@ function Workspace({ d }: { d: DesktopApi }) {
         await d.forceClose();
       }),
     ];
-    // Wait for the launch path before displaying Welcome, including on double-click.
+    // Wait for the launch path (and, in the browser, the tabs kept from the last visit) before displaying Welcome.
     const startup = loadWelcome();
-    void d.launchFile().then((f) => {
-      setS((prev) => f ? openFile(prev, f) : startup && !prev.docs.length ? showWelcome(prev) : prev);
+    void (async () => {
+      const kept = await d.session?.load().catch(() => null);
+      const f = await d.launchFile();
+      setS((prev) => {
+        const base = kept?.docs.length && !prev.docs.length ? restoreDocs(kept) : prev;
+        if (f) return openFile(base, f);
+        if (base !== prev) return base;
+        return startup && !prev.docs.length ? showWelcome(prev) : prev;
+      });
       setReady(true);
-    });
+      if (typeof kept?.project === 'string' && kept.docs.length) {
+        setReopening(kept.project);
+        await latest.current.workspace.open('open', kept.project, true);
+        setReopening(undefined);
+      }
+    })();
     return () => offs.forEach((off) => off());
   }, [d]);
 
@@ -205,6 +224,7 @@ function Workspace({ d }: { d: DesktopApi }) {
           onSelect={(id) => setS((prev) => activate(prev, id))}
           onClose={(id) => void closeTab(id)}
           onNew={() => void actions.new()}
+          onHome={d.caps.nativeShortcuts ? undefined : () => setS(showWelcome)}
           onMove={(id, to) => setS((prev) => moveDoc(prev, id, to))}
         />
         {ready && !active && (s.welcome

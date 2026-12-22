@@ -10,7 +10,11 @@ import { TARGETS, type Target } from '../../project/project.ts';
 import { DIMENSIONS } from '../../language/dimension.ts';
 import type { ProjectView } from '../project.ts';
 import type { FileActions } from '../DocView.tsx';
+import { desktop } from '../desktop.ts';
+import { platform } from '../platform.ts';
 import { useLang } from '../I18n.tsx';
+
+const system = () => platform?.caps.fileManager !== false;
 
 function ConfigEditor({g,change}:{g:ProjectView;change:(text:string)=>void}) {
   const ref = useRef<HTMLDivElement>(null);
@@ -187,7 +191,7 @@ export function BuildPane({g,files}:{g:ProjectView;files:FileActions}) {
         <kbd>{navigator.platform.startsWith('Mac')?'⌘⇧B':'Ctrl+Shift+B'}</kbd>
       </button>}
     {g.folder.receipt && <footer>
-      <button disabled={busy} onClick={()=>void g.command('reveal',g.out)}>{t('打开输出目录','Open output')}</button>
+      <button disabled={busy} onClick={()=>void g.command('reveal',g.out)}>{system()?t('打开输出目录','Open output'):t('下载产物','Download outputs')}</button>
       <button disabled={busy || g.settingsDirty} onClick={()=>void g.command('clean',g.out)}>{t('清理产物','Clean outputs')}</button>
     </footer>}
   </div>;
@@ -278,14 +282,14 @@ export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
         <div className="buildfolder">
           <strong>{dir}/</strong>
           {!b?.receipt && <span>{counts}</span>}
-          {!historical && <button onClick={()=>void g.command('reveal',dir)}>{t('打开目录','Open folder')}</button>}
+          {!historical && <button onClick={()=>void g.command('reveal',dir)}>{system()?t('打开目录','Open folder'):t('下载全部','Download all')}</button>}
         </div>
         <div className="buildfiles">
           {Object.keys(r.files).map(n=><div key={n}>
             <button disabled={historical} onClick={()=>void g.command('preview',dir+'/'+n)}>{n}{/\.(bdx|mcstructure)$/.test(n)&&!historical?'  ·  3D':''}</button>
             <small>{fileSize(r.sizes?.[n])}</small>
             {!historical && <>
-              {transfer && /\.(bdx|mcstructure)$/.test(n) && <button className="sendArtifact"
+              {desktop && transfer && /\.(bdx|mcstructure)$/.test(n) && <button className="sendArtifact"
                 disabled={sending||g.building||!!transfer.pending} onClick={async()=>{
                   setSending(true);
                   try {
@@ -293,8 +297,8 @@ export function BuildLog({g, rebuild}:{g:ProjectView; rebuild:()=>void}) {
                     if (artifact) transfer.send(artifact);
                   } finally { setSending(false); }
                 }}>{t('发送到导入器','Send to importer')}</button>}
-              <button onClick={()=>void g.command('copyFile',dir+'/'+n)}>{t('复制路径','Copy path')}</button>
-              <button title={t('在文件管理器中显示','Reveal file')} onClick={()=>void g.command('reveal',dir+'/'+n)}><Icon name="folder" size={14}/></button>
+              {system() && <button onClick={()=>void g.command('copyFile',dir+'/'+n)}>{t('复制路径','Copy path')}</button>}
+              <button title={system()?t('在文件管理器中显示','Reveal file'):t('下载','Download')} onClick={()=>void g.command('reveal',dir+'/'+n)}><Icon name={system()?'folder':'import'} size={14}/></button>
             </>}
           </div>)}
         </div>

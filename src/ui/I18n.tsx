@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { desktop } from './desktop.ts';
+import { platform } from './platform.ts';
 import { loadLang, saveLang, translate, type Key, type Lang } from './i18n.ts';
 
 type T = (key: Key, vars?: Record<string, string | number>) => string;
@@ -16,7 +16,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveLang(lang);
     document.documentElement.lang = lang;
-    void desktop?.setLanguage(lang);
+    void platform?.setLanguage(lang);
   }, [lang]);
   const value = useMemo(() => ({ lang, setLang, t }), [lang, t]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

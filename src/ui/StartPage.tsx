@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { baseName, desktop } from './desktop.ts';
+import { baseName } from './desktop.ts';
+import { platform } from './platform.ts';
 import type { FileActions } from './DocView.tsx';
 import { Icon } from './Icon.tsx';
 import { useT } from './I18n.tsx';
@@ -10,16 +11,17 @@ type StartFiles = Pick<FileActions, 'newDoc' | 'open' | 'openPath' | 'project'>;
 function FileLinks({ files }: { files: StartFiles }) {
   const t = useT();
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+';
+  const caps = platform?.caps;
   return (
     <>
       <button className="startlink" onClick={files.newDoc}>
-        <Icon name="newFile" /> {t('start.new')} <kbd>{mod}N</kbd>
+        <Icon name="newFile" /> {t('start.new')} {caps?.nativeShortcuts && <kbd>{mod}N</kbd>}
       </button>
-      <button className="startlink" onClick={() => files.project('new')}><Icon name="newProject" /> {t('project.new')}</button>
+      {caps?.project && <button className="startlink" onClick={() => files.project('new')}><Icon name="newProject" /> {t('project.new')}</button>}
       <button className="startlink" onClick={files.open}>
         <Icon name="folder" /> {t('start.open')} <kbd>{mod}O</kbd>
       </button>
-      <button className="startlink" onClick={() => files.project('open')}><Icon name="folder" /> {t('project.open')}</button>
+      {caps?.project && <button className="startlink" onClick={() => files.project('open')}><Icon name="folder" /> {t('project.open')}</button>}
     </>
   );
 }
@@ -47,9 +49,9 @@ export function StartPage({ files, resetLayout }: { files: StartFiles; resetLayo
   const t = useT();
   const [recent, setRecent] = useState<{ path: string; parent: string; folder: boolean }[]>([]);
   const settings = useRef<HTMLDialogElement>(null);
-  const refresh = async () => { if (desktop) setRecent(await desktop.recentFiles()); };
+  const refresh = async () => { if (platform?.caps.recent) setRecent(await platform.recentFiles()); };
   useEffect(() => { void refresh(); }, []);
-  const example = () => void desktop?.openExample();
+  const example = () => void platform?.openExample();
   return (
     <main className="startpage" aria-label={t('start.title')}>
       <div className="startinner">
@@ -62,7 +64,7 @@ export function StartPage({ files, resetLayout }: { files: StartFiles; resetLayo
               <button className="startlink" onClick={example}><Icon name="play" /> {t('start.example')}</button>
             </div>
           </section>
-          <section>
+          {platform?.caps.recent && <section>
             <h2>{t('start.recent')}</h2>
             {recent.length === 0 && (
               <div className="startempty">
@@ -81,10 +83,10 @@ export function StartPage({ files, resetLayout }: { files: StartFiles; resetLayo
                 <ParentPath parent={parent} />
               </button>
             ))}
-          </section>
+          </section>}
         </div>
         <nav className="starthelp">
-          <button className="startlink" onClick={() => void desktop?.openDoc('tutorial')}>
+          <button className="startlink" onClick={() => void platform?.openDoc('tutorial')}>
             <Icon name="info" size={16} /> {t('start.guide')} <kbd>F1</kbd>
           </button>
           <button className="startlink" onClick={() => settings.current?.showModal()}>

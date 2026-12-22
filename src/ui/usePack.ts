@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { desktop, type PackStatus } from './desktop.ts';
+import type { PackStatus } from './desktop.ts';
+import { platform } from './platform.ts';
 import { PackData, type PackReader } from '../resources/pack.ts';
 import { cornerOf, decodeTga, entityTga, frameOf, tintByMask } from '../resources/tga.ts';
 import { GRASS_TOP } from '../render/shapes.ts';
@@ -12,9 +13,9 @@ export interface PackState {
 }
 
 const reader: PackReader = {
-  list: async (dir) => (await desktop?.packList(dir)) ?? [],
-  text: async (rel) => (await desktop?.packRead(rel, 'text')) ?? null,
-  base64: async (rel) => (await desktop?.packRead(rel, 'base64')) ?? null,
+  list: async (dir) => (await platform?.packList(dir)) ?? [],
+  text: async (rel) => (await platform?.packRead(rel, 'text')) ?? null,
+  base64: async (rel) => (await platform?.packRead(rel, 'base64')) ?? null,
 };
 
 let state: PackState = { status: null, data: null, loading: false, error: null };
@@ -39,8 +40,8 @@ async function use(status: PackStatus): Promise<void> {
 
 /** Opens the folder dialog; a pack that passes the checks replaces the current one. */
 export async function choosePack(): Promise<void> {
-  if (!desktop) return;
-  const s = await desktop.packChoose();
+  if (!platform) return;
+  const s = await platform.packChoose();
   if (s.ok) await use(s);
   else set({ error: s.error });
 }
@@ -52,7 +53,7 @@ export function packImage(path: string): Promise<ImageBitmap | null> {
   let p = images.get(path);
   if (!p) {
     p = (async () => {
-      const png = await desktop?.packRead(`${path}.png`, 'base64');
+      const png = await platform?.packRead(`${path}.png`, 'base64');
       if (png) {
         try {
           const bmp = await createImageBitmap(new Blob([bytesOf(png)], { type: 'image/png' }));
@@ -64,7 +65,7 @@ export function packImage(path: string): Promise<ImageBitmap | null> {
           return null;
         }
       }
-      const tga = await desktop?.packRead(`${path}.tga`, 'base64');
+      const tga = await platform?.packRead(`${path}.tga`, 'base64');
       let img = tga ? decodeTga(bytesOf(tga)) : null;
       if (!img) return null;
       if (state.data?.overlays.has(path)) img = tintByMask(img, GRASS_TOP);
@@ -84,9 +85,9 @@ export function usePack(): PackState {
   const [s, setS] = useState(state);
   useEffect(() => {
     listeners.add(setS);
-    if (!started && desktop) {
+    if (!started && platform) {
       started = true;
-      void desktop.packGet().then(use);
+      void platform.packGet().then(use);
     }
     return () => {
       listeners.delete(setS);

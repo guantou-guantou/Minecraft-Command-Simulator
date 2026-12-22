@@ -1,6 +1,6 @@
 import { exportFunctionFiles, functionWarning } from '../export.ts';
 import type { Program } from '../language/types.ts';
-import { desktop } from './desktop.ts';
+import { platform } from './platform.ts';
 import type { useT } from './I18n.tsx';
 
 type Tr = ReturnType<typeof useT>;
@@ -11,9 +11,10 @@ type Tr = ReturnType<typeof useT>;
  */
 export async function guardFunctions(program: Program, commands: string[], t: Tr): Promise<boolean> {
   const w = functionWarning(program, commands);
-  if (!w.defined.length || !desktop) return true;
+  if (!w.defined.length || !platform) return true;
   const message = [t('fn.warn', { n: w.defined.length, names: w.defined.join(', ') }), w.called.length ? t('fn.warnCalled', { names: w.called.join(', ') }) : ''].filter(Boolean).join('\n\n');
-  const pick = await desktop.choose(message, [t('fn.continue'), t('fn.both'), t('fn.cancel')]);
-  if (pick === 1) return (await desktop.exportFolder(exportFunctionFiles(program))) !== null;
+  if (!platform.caps.exportFolder) return (await platform.choose(message, [t('fn.continue'), t('fn.cancel')])) === 0;
+  const pick = await platform.choose(message, [t('fn.continue'), t('fn.both'), t('fn.cancel')]);
+  if (pick === 1) return (await platform.exportFolder(exportFunctionFiles(program))) !== null;
   return pick === 0;
 }
