@@ -46,9 +46,9 @@ export async function openPicker(): Promise<FileHandle | null> {
 export const savePicker = (suggestedName: string, askClick: () => Promise<boolean>): Promise<FileHandle | null> =>
   withClick(() => (window as Picker).showSaveFilePicker!({ suggestedName, types: SCRIPT_TYPES }), askClick);
 
-/** A folder to read and write, or null when the picker was closed (`askClick` as above). */
-export const folderPicker = (askClick: () => Promise<boolean>): Promise<DirHandle | null> =>
-  withClick(() => (window as Picker).showDirectoryPicker!({ id: 'mccs-project', mode: 'readwrite' }), askClick);
+/** A project folder to read and write, or a resource pack folder to read; null when the picker was closed (`askClick` as above). */
+export const folderPicker = (askClick: () => Promise<boolean>, what: 'project' | 'pack' = 'project'): Promise<DirHandle | null> =>
+  withClick(() => (window as Picker).showDirectoryPicker!({ id: `mccs-${what}`, mode: what === 'project' ? 'readwrite' : 'read' }), askClick);
 
 async function withClick<T>(pick: () => Promise<T>, askClick: () => Promise<boolean>): Promise<T | null> {
   try {

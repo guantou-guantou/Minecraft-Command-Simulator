@@ -41,9 +41,14 @@ async function use(status: PackStatus): Promise<void> {
 /** Opens the folder dialog; a pack that passes the checks replaces the current one. */
 export async function choosePack(): Promise<void> {
   if (!platform) return;
-  const s = await platform.packChoose();
-  if (s.ok) await use(s);
-  else set({ error: s.error });
+  set({ loading: true, error: null }); // the web version copies the pack, which takes a moment
+  try {
+    const s = await platform.packChoose();
+    if (s.ok) await use(s);
+    else set({ loading: false, error: s.error || null });
+  } catch (e) {
+    set({ loading: false, error: (e as Error).message });
+  }
 }
 
 const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

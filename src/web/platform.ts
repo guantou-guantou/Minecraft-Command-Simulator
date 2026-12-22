@@ -1,4 +1,4 @@
-import type { FileResult, PackStatus } from '../ui/desktop.ts';
+import type { FileResult } from '../ui/desktop.ts';
 import type { Platform } from '../ui/platform.ts';
 import { bdxFile, decodeStructureFile } from './bdx.ts';
 import { choose } from './dialog.ts';
@@ -7,6 +7,7 @@ import { FileRegistry } from './files-registry.ts';
 import { canOpen, canSave, openPicker, savePicker, writeText } from './fsa.ts';
 import { createProjects } from './project/projects.ts';
 import { menuAction } from './keys.ts';
+import { createPack } from './pack.ts';
 import { createSession } from './session.ts';
 import { zip } from './zip.ts';
 import demo from '../../examples/demo.mcsim?raw';
@@ -16,7 +17,6 @@ declare const __MCCS_VERSION__: string;
 const zh = () => (document.documentElement.lang || navigator.language).toLowerCase().startsWith('zh');
 const say = (en: string, cn: string) => (zh() ? cn : en);
 
-const NO_PACK: PackStatus = { path: '', ok: false, error: 'Resource packs are not available in the web version yet. / 网页版暂不支持资源包。' };
 const NOTICE_KEY = 'mccs.web.notice';
 
 /** Told once per browser: where the work is kept and how to keep it safe. */
@@ -47,6 +47,7 @@ export function createWebPlatform(): Platform {
   const texts = new Set<(text: string) => void>();
   const files = new FileRegistry();
   const projects = createProjects();
+  const pack = createPack(choose, say);
   let dirty = false;
 
   const mac = navigator.platform.startsWith('Mac');
@@ -176,10 +177,10 @@ export function createWebPlatform(): Platform {
         return failed(e);
       }
     },
-    packGet: async () => NO_PACK,
-    packChoose: async () => NO_PACK,
-    packList: async () => [],
-    packRead: async () => null,
+    packGet: pack.status,
+    packChoose: pack.choose,
+    packList: pack.list,
+    packRead: pack.read,
     exportFolder: async (list) => (list.length ? download('functions.zip', zip(list), 'application/zip') : null),
     choose,
     confirmDiscard: async (name) => (await choose(say(`Discard the changes to ${name}?`, `放弃对 ${name} 的修改？`), [say('Discard', '放弃'), say('Cancel', '取消')])) === 0,
