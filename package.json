@@ -4,6 +4,7 @@
     "version": "0.11.0",
     "description": "Minecraft Bedrock (NetEase) command IDE with multi-file projects, visual debugging, 3D previews, structure builds and in-game import",
     "author": "MC Command Simulator",
+    "license": "MIT",
     "private": true,
     "bin": {
         "mcsim": "dist-cli/mcsim.mjs"
