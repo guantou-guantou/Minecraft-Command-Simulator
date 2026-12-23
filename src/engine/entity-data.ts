@@ -35,7 +35,7 @@ export const FAMILIES: Record<string, string[]> = {
   [e('cat')]: ['cat', 'mob'],
   [e('horse')]: ['horse', 'mob'],
   [e('bee')]: ['bee', 'arthropod', 'mob'],
-  [e('armor_stand')]: ['inanimate'],
+  [e('armor_stand')]: ['armor_stand', 'inanimate', 'mob'],
   [e('item')]: ['inanimate'],
   [e('tnt')]: ['inanimate'],
   [e('boat')]: ['boat', 'inanimate'],

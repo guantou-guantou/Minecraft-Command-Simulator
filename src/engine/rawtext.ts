@@ -1,7 +1,7 @@
 ﻿import { syntax } from './args.ts';
 import { holders } from './scoreboard.ts';
 import { resolveTargets } from './selector.ts';
-import { label, type Ctx, type Env } from './types.ts';
+import { shownName, type Ctx, type Env } from './types.ts';
 
 export function parseJson(text: string, what: string): unknown {
   try {
@@ -20,7 +20,7 @@ function renderParts(list: unknown, ctx: Ctx, env: Env, what: string, flags: { u
 
 function renderPart(part: Part, ctx: Ctx, env: Env, what: string, flags: { usedTranslate: boolean }): string {
   if (typeof part?.text === 'string') return part.text;
-  if (typeof part?.selector === 'string') return resolveTargets(part.selector, ctx, env.world).map((e) => e.name ?? label(e)).join(', ');
+  if (typeof part?.selector === 'string') return resolveTargets(part.selector, ctx, env.world).map(shownName).join(', ');
   const score = part?.score as { name?: string; objective?: string } | undefined;
   if (score?.name && score.objective) {
     const holder = score.name === '*' ? ctx.executor && `e:${ctx.executor.id}` : holders(score.name, ctx, env.world)[0];

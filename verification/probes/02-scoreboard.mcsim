@@ -1,0 +1,481 @@
+# 游戏内核对 · 探测包 02：记分板
+#
+# 可以粘贴到任何地方（指令只用相对坐标）。填写方法见同名 .md 文件。
+# 从北往南 5 个按钮：A 组、B 组、C 组、D 组、清理。每组自己准备数据，可以单独重测。
+#
+# 每个测试由三个方块组成：被测指令；有条件方块，成功时打印「成功」；无条件方块，总是打印分数。
+# 准备数据时关闭 commandblockoutput，测试时打开，所以聊天栏里的灰色斜体就是被测指令自己的回执。
+# 有条件方块看的是箭头反方向的方块，所以链的转弯处用一条无效的 tag 指令补位。
+
+fill(type=stone, from=(-1, 0, -16), to=(40, 0, 8))
+player = ent(type=player, pos=(-0.5, 1, -1.5), name=玩家)
+
+# ---------- 按钮 5：清理 ----------
+# 
+block(type=stone_button, pos=(0, 2, 0), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 0), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_w
+    /say ==== 已清理 ====
+
+# ---------- 按钮 4：D 组 ----------
+# if score 与 name=
+block(type=stone_button, pos=(0, 2, -2), states=["facing_direction"=1])
+chain ifscore(pos=(0, 1, -2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives add vp_s dummy
+    /scoreboard objectives add vp_w dummy
+    /summon armor_stand ~2 ~-0.5 ~8 0 0 minecraft:entity_spawned vp_C1
+    /summon armor_stand ~3 ~-0.5 ~8 0 0 minecraft:entity_spawned vp_C2
+    /summon armor_stand ~4 ~-0.5 ~8 0 0 minecraft:entity_spawned vp_C3
+    /tag @e[name=vp_C1] add vp_c
+    /tag @e[name=vp_C2] add vp_c
+    /tag @e[name=vp_C3] add vp_c
+    /tag @e[tag=vp_c] add vp
+    /scoreboard players set @e[name=vp_C1] vp_s 2147483642
+    /scoreboard players set @e[name=vp_C2] vp_s 10
+    /summon armor_stand ~5 ~-0.5 ~8
+    /execute positioned ~4 ~-0.5 ~8 run tag @e[type=armor_stand,r=0.6] add vp
+    /scoreboard players set D1 vp_s 1
+    /scoreboard players set @a vp_s 1
+    /gamerule commandblockoutput true
+    /say ==== D 组开始 ====
+    /execute if score D1 vp_s < @e[name=vp_C2] vp_s run tellraw @a {"rawtext":[{"text":"D01 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D01 完"}]}
+    /execute if score D1 vp_s < @e[name=vp_C2,c=1] vp_s run tellraw @a {"rawtext":[{"text":"D02 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D02 完"}]}
+    /execute if score @e[name=vp_C2,c=-1] vp_s matches 10 run tellraw @a {"rawtext":[{"text":"D03 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D03 完"}]}
+    /execute if score @n[name=vp_C2] vp_s matches 10 run tellraw @a {"rawtext":[{"text":"D04 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D04 完"}]}
+    /execute if score @a vp_s matches 1 run tellraw @a {"rawtext":[{"text":"D05 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D05 完"}]}
+    /execute if score @r vp_s matches 1 run tellraw @a {"rawtext":[{"text":"D06 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 完"}]}
+    /execute unless score @e[name=vp_C2] vp_s matches 99 run tellraw @a {"rawtext":[{"text":"D07 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 完"}]}
+    /execute if score D0 vp_s matches 0 run tellraw @a {"rawtext":[{"text":"D08 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D08 完"}]}
+    /execute unless score D0 vp_s matches 0 run tellraw @a {"rawtext":[{"text":"D09 成立"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D09 完"}]}
+    cb(facing=west)
+    /execute if score D0 vp_s < D1 vp_s run tellraw @a {"rawtext":[{"text":"D10 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D10 完"}]}
+    /execute unless score D0 vp_s < D1 vp_s run tellraw @a {"rawtext":[{"text":"D11 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D11 完"}]}
+    /execute if score D1 vp_s matches 0..3 run tellraw @a {"rawtext":[{"text":"D12 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D12 完"}]}
+    /execute if score D1 vp_s matches ..3 run tellraw @a {"rawtext":[{"text":"D13 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D13 完"}]}
+    /execute if score D1 vp_s matches !5 run tellraw @a {"rawtext":[{"text":"D14 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D14 完"}]}
+    /execute if score D1 vp_s matches !1 run tellraw @a {"rawtext":[{"text":"D15 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D15 完"}]}
+    /execute if score D1 vp_s matches ..2147483648 run tellraw @a {"rawtext":[{"text":"D16 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"D16 完"}]}
+    /say N01 @e[tag=vp]
+    /say N02 @e[tag=vp,name=盔甲架]
+    /say N03 @e[tag=vp,name="Armor Stand"]
+    /say ==== D 组结束 ====
+
+# ---------- 按钮 3：C 组 ----------
+# 多个目标、没有分数、报错和回执
+block(type=stone_button, pos=(0, 2, -5), states=["facing_direction"=1])
+chain targets(pos=(0, 1, -5), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives add vp_s dummy
+    /scoreboard objectives add vp_w dummy
+    /summon armor_stand ~2 ~-0.5 ~11 0 0 minecraft:entity_spawned vp_C1
+    /summon armor_stand ~3 ~-0.5 ~11 0 0 minecraft:entity_spawned vp_C2
+    /summon armor_stand ~4 ~-0.5 ~11 0 0 minecraft:entity_spawned vp_C3
+    /tag @e[name=vp_C1] add vp_c
+    /tag @e[name=vp_C2] add vp_c
+    /tag @e[name=vp_C3] add vp_c
+    /tag @e[tag=vp_c] add vp
+    /scoreboard players set @e[name=vp_C1] vp_s 2147483642
+    /scoreboard players set @e[name=vp_C2] vp_s 10
+    /scoreboard players set C02 vp_s 5
+    /scoreboard players set C05 vp_s 5
+    /scoreboard players set C07a vp_w 1
+    /scoreboard players set C07b vp_w 2
+    /scoreboard players set C08 vp_s 100
+    /scoreboard players set C09 vp_s 42
+    /scoreboard players set C10 vp_s 0
+    /scoreboard players set C11 vp_s 0
+    /scoreboard players set C12 vp_s 5
+    /scoreboard players set C13 vp_s 5
+    /scoreboard players set C15 vp_s 5
+    /scoreboard players set C16 vp_s 5
+    /scoreboard players set C17 vp_s 5
+    /scoreboard players set C18 vp_s 5
+    /scoreboard players set C19 vp_s 5
+    /scoreboard players set C20 vp_s 5
+    /gamerule commandblockoutput true
+    /say ==== C 组开始 ====
+    /scoreboard players add @e[tag=vp_c] vp_s 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    /execute as @e[name=vp_C1] run tellraw @a {"rawtext":[{"text":"C01 值 C1="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    /execute as @e[name=vp_C2] run tellraw @a {"rawtext":[{"text":"C01 值 C2="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    /execute as @e[name=vp_C3] run tellraw @a {"rawtext":[{"text":"C01 值 C3="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"C01 完"}]}
+    cb(facing=west)
+    /scoreboard players add @e[tag=vp_none] vp_s 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C02 值="},{"score":{"name":"C02","objective":"vp_s"}}]}
+    /scoreboard players add C03 vp_s 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C03 值="},{"score":{"name":"C03","objective":"vp_s"}}]}
+    /scoreboard players remove C04 vp_s 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C04 值="},{"score":{"name":"C04","objective":"vp_s"}}]}
+    /scoreboard players reset C05 vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C05 值="},{"score":{"name":"C05","objective":"vp_s"}}]}
+    /scoreboard players reset C06 vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C06 值="},{"score":{"name":"C06","objective":"vp_s"}}]}
+    /scoreboard players add * vp_w 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C07 值="},{"score":{"name":"C07a","objective":"vp_w"}},{"text":" / "},{"score":{"name":"C07b","objective":"vp_w"}}]}
+    /scoreboard players operation C08 vp_s += @e[tag=vp_c] vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C08 值="},{"score":{"name":"C08","objective":"vp_s"}}]}
+    /scoreboard players operation @e[tag=vp_c] vp_s = C09 vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /execute as @e[name=vp_C1] run tellraw @a {"rawtext":[{"text":"C09 值 C1="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    /execute as @e[name=vp_C2] run tellraw @a {"rawtext":[{"text":"C09 值 C2="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    /execute as @e[name=vp_C3] run tellraw @a {"rawtext":[{"text":"C09 值 C3="},{"score":{"name":"@s","objective":"vp_s"}}]}
+    /tellraw @a {"rawtext":[{"text":"C09 完"}]}
+    /scoreboard players random C10 vp_s 5 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C10 值="},{"score":{"name":"C10","objective":"vp_s"}}]}
+    /scoreboard players random C11 vp_s 5 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C11 值="},{"score":{"name":"C11","objective":"vp_s"}}]}
+    /scoreboard players test C12 vp_s 1 9
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C12 值="},{"score":{"name":"C12","objective":"vp_s"}}]}
+    /scoreboard players test C13 vp_s 6 9
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C13 值="},{"score":{"name":"C13","objective":"vp_s"}}]}
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=east)
+    /scoreboard players test C14 vp_s 1 9
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C14 值="},{"score":{"name":"C14","objective":"vp_s"}}]}
+    /scoreboard players test @e[tag=vp_c] vp_s * *
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C15 值="},{"score":{"name":"C15","objective":"vp_s"}}]}
+    /scoreboard objectives add vp_s dummy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C16 值="},{"score":{"name":"C16","objective":"vp_s"}}]}
+    /scoreboard objectives remove vp_none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C17 值="},{"score":{"name":"C17","objective":"vp_s"}}]}
+    /scoreboard players add C18 vp_none 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C18 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C18 值="},{"score":{"name":"C18","objective":"vp_s"}}]}
+    /scoreboard players list C19
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C19 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C19 值="},{"score":{"name":"C19","objective":"vp_s"}}]}
+    /scoreboard objectives list
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C20 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C20 值="},{"score":{"name":"C20","objective":"vp_s"}}]}
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 2：B 组 ----------
+# operation
+block(type=stone_button, pos=(0, 2, -9), states=["facing_direction"=1])
+chain operation(pos=(0, 1, -9), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives add vp_s dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard players set B01b vp_s 1
+    /scoreboard players set B01 vp_s 2147483647
+    /scoreboard players set B02b vp_s 10
+    /scoreboard players set B02 vp_s 2147483642
+    /scoreboard players set B03b vp_s 1
+    /scoreboard players set B03 vp_s -2147483648
+    /scoreboard players set B04b vp_s 10
+    /scoreboard players set B04 vp_s -2147483643
+    /scoreboard players set B05b vp_s 65536
+    /scoreboard players set B05 vp_s 65536
+    /scoreboard players set B06b vp_s 3000
+    /scoreboard players set B06 vp_s 1000000
+    /scoreboard players set B07b vp_s -1
+    /scoreboard players set B07 vp_s -2147483648
+    /scoreboard players set B08b vp_s -1
+    /scoreboard players set B08 vp_s -2147483648
+    /scoreboard players set B09b vp_s 2
+    /scoreboard players set B09 vp_s 7
+    /scoreboard players set B10b vp_s 2
+    /scoreboard players set B10 vp_s -7
+    /scoreboard players set B11b vp_s -2
+    /scoreboard players set B11 vp_s 7
+    /scoreboard players set B12b vp_s 3
+    /scoreboard players set B12 vp_s -7
+    /scoreboard players set B13b vp_s -3
+    /scoreboard players set B13 vp_s 7
+    /scoreboard players set B14b vp_s 0
+    /scoreboard players set B14 vp_s 7
+    /scoreboard players set B15b vp_s 0
+    /scoreboard players set B15 vp_s 7
+    /scoreboard players set B16 vp_s 7
+    /scoreboard players set B17b vp_s 3
+    cb(facing=north)
+    /scoreboard players set B18b vp_s 3
+    cb(facing=west)
+    /scoreboard players set B18 vp_s 7
+    /scoreboard players set B19b vp_s 3
+    /scoreboard players set B19 vp_s 7
+    /scoreboard players set B20b vp_s 3
+    /scoreboard players set B20 vp_s 7
+    /gamerule commandblockoutput true
+    /say ==== B 组开始 ====
+    /scoreboard players operation B01 vp_s += B01b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B01 值="},{"score":{"name":"B01","objective":"vp_s"}}]}
+    /scoreboard players operation B02 vp_s += B02b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B02 值="},{"score":{"name":"B02","objective":"vp_s"}}]}
+    /scoreboard players operation B03 vp_s -= B03b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B03 值="},{"score":{"name":"B03","objective":"vp_s"}}]}
+    /scoreboard players operation B04 vp_s -= B04b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B04 值="},{"score":{"name":"B04","objective":"vp_s"}}]}
+    /scoreboard players operation B05 vp_s *= B05b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B05 值="},{"score":{"name":"B05","objective":"vp_s"}}]}
+    /scoreboard players operation B06 vp_s *= B06b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B06 值="},{"score":{"name":"B06","objective":"vp_s"}}]}
+    /scoreboard players operation B07 vp_s *= B07b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B07 值="},{"score":{"name":"B07","objective":"vp_s"}}]}
+    /scoreboard players operation B08 vp_s /= B08b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B08 值="},{"score":{"name":"B08","objective":"vp_s"}}]}
+    /scoreboard players operation B09 vp_s /= B09b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B09 值="},{"score":{"name":"B09","objective":"vp_s"}}]}
+    /scoreboard players operation B10 vp_s /= B10b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B10 值="},{"score":{"name":"B10","objective":"vp_s"}}]}
+    /scoreboard players operation B11 vp_s /= B11b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B11 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"B11 值="},{"score":{"name":"B11","objective":"vp_s"}}]}
+    cb(facing=east)
+    /scoreboard players operation B12 vp_s %= B12b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B12 值="},{"score":{"name":"B12","objective":"vp_s"}}]}
+    /scoreboard players operation B13 vp_s %= B13b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B13 值="},{"score":{"name":"B13","objective":"vp_s"}}]}
+    /scoreboard players operation B14 vp_s /= B14b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B14 值="},{"score":{"name":"B14","objective":"vp_s"}}]}
+    /scoreboard players operation B15 vp_s %= B15b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B15 值="},{"score":{"name":"B15","objective":"vp_s"}}]}
+    /scoreboard players operation B16 vp_s = B16b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B16 值="},{"score":{"name":"B16","objective":"vp_s"}}]}
+    /scoreboard players operation B17 vp_s += B17b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B17 值="},{"score":{"name":"B17","objective":"vp_s"}}]}
+    /scoreboard players operation B18 vp_s < B18b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B18 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B18 值="},{"score":{"name":"B18","objective":"vp_s"}}]}
+    /scoreboard players operation B19 vp_s > B19b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B19 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B19 值="},{"score":{"name":"B19","objective":"vp_s"}}]}
+    /scoreboard players operation B20 vp_s >< B20b vp_s
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B20 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B20 值="},{"score":{"name":"B20","objective":"vp_s"}},{"text":" / "},{"score":{"name":"B20b","objective":"vp_s"}}]}
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 1：A 组 ----------
+# add、remove、set 的上下限
+block(type=stone_button, pos=(0, 2, -13), states=["facing_direction"=1])
+chain overflow(pos=(0, 1, -13), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives add vp_s dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard players set A01 vp_s 2147483647
+    /scoreboard players set A02 vp_s 2147483647
+    /scoreboard players set A03 vp_s 2147483647
+    /scoreboard players set A04 vp_s 2147483646
+    /scoreboard players set A05 vp_s 2147483646
+    /scoreboard players set A06 vp_s 2147483642
+    /scoreboard players set A07 vp_s -2147483648
+    /scoreboard players set A08 vp_s -2147483648
+    /scoreboard players set A09 vp_s -2147483647
+    /scoreboard players set A10 vp_s -2147483647
+    /scoreboard players set A11 vp_s -2147483643
+    /scoreboard players set A12 vp_s 2147483645
+    /scoreboard players set A13 vp_s 5
+    /scoreboard players set A14 vp_s 5
+    /scoreboard players set A15 vp_s 0
+    /scoreboard players set A16 vp_s 0
+    /scoreboard players set A17 vp_s 7
+    /scoreboard players set A18 vp_s 7
+    /scoreboard players set A19 vp_s 7
+    /scoreboard players set A20 vp_s 7
+    /gamerule commandblockoutput true
+    /say ==== A 组开始 ====
+    /scoreboard players add A01 vp_s 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A01 值="},{"score":{"name":"A01","objective":"vp_s"}}]}
+    /scoreboard players add A02 vp_s 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 值="},{"score":{"name":"A02","objective":"vp_s"}}]}
+    /scoreboard players add A03 vp_s -1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 值="},{"score":{"name":"A03","objective":"vp_s"}}]}
+    /tag @e[tag=vp_none] add vp
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=west)
+    /scoreboard players add A04 vp_s 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 值="},{"score":{"name":"A04","objective":"vp_s"}}]}
+    /scoreboard players add A05 vp_s 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 值="},{"score":{"name":"A05","objective":"vp_s"}}]}
+    /scoreboard players add A06 vp_s 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 值="},{"score":{"name":"A06","objective":"vp_s"}}]}
+    /scoreboard players remove A07 vp_s 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 值="},{"score":{"name":"A07","objective":"vp_s"}}]}
+    /scoreboard players remove A08 vp_s 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A08 值="},{"score":{"name":"A08","objective":"vp_s"}}]}
+    /scoreboard players remove A09 vp_s 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A09 值="},{"score":{"name":"A09","objective":"vp_s"}}]}
+    /scoreboard players remove A10 vp_s 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A10 值="},{"score":{"name":"A10","objective":"vp_s"}}]}
+    /scoreboard players remove A11 vp_s 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A11 值="},{"score":{"name":"A11","objective":"vp_s"}}]}
+    /scoreboard players remove A12 vp_s -5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A12 值="},{"score":{"name":"A12","objective":"vp_s"}}]}
+    /scoreboard players add A13 vp_s 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A13 值="},{"score":{"name":"A13","objective":"vp_s"}}]}
+    /scoreboard players set A14 vp_s 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A14 值="},{"score":{"name":"A14","objective":"vp_s"}}]}
+    /scoreboard players add A15 vp_s 2147483647
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A15 值="},{"score":{"name":"A15","objective":"vp_s"}}]}
+    /scoreboard players set A16 vp_s -2147483648
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A16 值="},{"score":{"name":"A16","objective":"vp_s"}}]}
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=east)
+    /scoreboard players set A17 vp_s 2147483648
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A17 值="},{"score":{"name":"A17","objective":"vp_s"}}]}
+    /scoreboard players set A18 vp_s -2147483649
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A18 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A18 值="},{"score":{"name":"A18","objective":"vp_s"}}]}
+    /scoreboard players add A19 vp_s 2147483648
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A19 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A19 值="},{"score":{"name":"A19","objective":"vp_s"}}]}
+    /scoreboard players remove A20 vp_s -2147483648
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A20 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A20 值="},{"score":{"name":"A20","objective":"vp_s"}}]}
+    /say ==== A 组结束 ====

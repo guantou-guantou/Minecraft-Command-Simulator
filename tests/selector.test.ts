@@ -64,7 +64,7 @@ test('name, type, tag, family with negation and repetition', () => {
   assert.deepEqual(names('@a[tag=]'), ['carl']);
   assert.deepEqual(names('@a[tag=!]'), ['alice', 'bob']);
   assert.deepEqual(names('@e[family=zombie]'), ['z1', 'z2']);
-  assert.deepEqual(names('@e[family=mob,family=!monster,type=!player]'), ['cow1']);
+  assert.deepEqual(names('@e[family=mob,family=!monster,type=!player]'), ['cow1', 'stand']);
   assert.deepEqual(names('@e[family=inanimate]'), ['stand']);
   const s = new Simulation(parse(SCRIPT));
   s.world.addEntity('minecraft:ghast', 'g', [0, 0, 0]);

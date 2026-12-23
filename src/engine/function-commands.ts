@@ -31,7 +31,7 @@ export function runFunction(name: string, ctx: Ctx, env: Env): number {
     } catch (e) {
       if (!(e instanceof CommandError)) throw e;
       env.emit({ type: 'trace', tick: env.tick, line: c.line, branch: null, status: e.status, message: `function ${name}: ${e.message}` });
-      env.emit({ type: 'chat', kind: 'error', tick: env.tick, line: c.line, sender: null, text: e.message });
+      env.emit({ type: 'chat', kind: 'error', tick: env.tick, line: c.line, sender: null, text: e.message, ...(env.source === 'block' ? { block: true as const } : {}) });
     }
   }
   return ok;

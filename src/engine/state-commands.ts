@@ -5,7 +5,7 @@ import { GAMERULE_DEFAULTS, isIntRule } from './gamerules.ts';
 import { parseJson, renderRawtext } from './rawtext.ts';
 import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, label, type Env } from './types.ts';
+import { CommandError, feedback, label, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 
@@ -17,12 +17,6 @@ export const EFFECTS = new Set([...EFFECT_IDS,
   'raid_omen', 'breath_of_the_nautilus',
 ]);
 const INSTANT = new Set(['instant_health', 'instant_damage']);
-
-function feedback(env: Env, text: string): void {
-  if (env.world.gamerules.sendcommandfeedback !== false) {
-    env.emit({ type: 'chat', kind: 'system', tick: env.tick, line: env.line, sender: null, text });
-  }
-}
 
 function effectId(text: string | undefined): string {
   if (!text) throw syntax('Missing effect name');

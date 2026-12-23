@@ -11,7 +11,7 @@ const OK = [
   'teleport @a ^ ^ ^1', 'setblock 0 0 0 stone', 'setblock ~ ~-1 ~ lever ["open_bit"=true] keep', 'setblock 1 2 3 lever["open_bit"=false]',
   'scoreboard objectives add t dummy', 'scoreboard objectives add t dummy My Name', 'scoreboard objectives remove t', 'scoreboard players set @s t 5',
   'scoreboard players add @a t -1', 'scoreboard players reset @a', 'scoreboard players reset @a t', 'scoreboard players operation @s t += @a t',
-  'summon fox', 'summon fox 0 64 0', 'summon fox ~ ~ ~ 90 0', 'summon fox ~~~ ~ ~ minecraft:as_adult "wiki:fmbe"', 'kill', 'kill @e[type=fox]',
+  'summon fox', 'summon fox 0 64 0', 'summon fox vp_M2 ~4 ~-0.5 ~9', 'summon fox "a b"', 'summon fox ~ ~ ~ 90 0', 'summon fox ~~~ ~ ~ minecraft:as_adult "wiki:fmbe"', 'kill', 'kill @e[type=fox]',
   'fill 0 0 0 5 5 5 stone', 'fill 0 0 0 5 5 5 stone hollow', 'fill 0 0 0 5 5 5 air replace stone', 'clone 0 0 0 1 1 1 5 5 5', 'clone 0 0 0 1 1 1 5 5 5 masked move',
   'clone 0 0 0 1 1 1 5 5 5 filtered normal stone', 'testfor @a', 'testforblock 0 0 0 stone', 'tellraw @a {"rawtext":[{"text":"hi"}]}',
   'titleraw @a title {"rawtext":[{"text":"hi"}]}', 'titleraw @a times 1 2 3', 'titleraw @a clear', 'title @a title Hello there', 'title @a times 5 20 5', 'title @a reset',

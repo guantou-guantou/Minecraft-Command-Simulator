@@ -8,7 +8,7 @@ import type { Cmd } from './registry.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { parseJson, renderRawtext } from './rawtext.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, label, type BlockData, type Ctx, type Env } from './types.ts';
+import { CommandError, ctxDim, feedback, label, shownName, type BlockData, type Ctx, type Env } from './types.ts';
 import { AIR, fmtBlock } from './world.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
@@ -24,6 +24,9 @@ function checkBox(env: Env, min: Vec3, max: Vec3): void {
 }
 
 const KNOWN_ENTITIES = new Set([...ENTITY_TYPES, ...EXTRA_ENTITY_TYPES].map((id) => id.replace(/^minecraft:/, '')));
+
+/** Entities that ignore the name given to /summon (probe pack 01b; other vehicles are not checked). */
+const NAMELESS = new Set(['minecraft:minecart']);
 
 export function summon({ tokens, ctx, env }: Cmd): number {
   const typeTok = tokens[1];
@@ -75,6 +78,10 @@ export function summon({ tokens, ctx, env }: Cmd): number {
     if (tokens[i]) name = unquote(tokens[i++].text);
   }
   if (tokens[i]) throw syntax(`summon: unexpected argument "${tokens[i].text}"`);
+  if (name !== null && NAMELESS.has(type)) {
+    trace(env, ctx, `summon: ${type.slice(10)} does not take the name "${name}" (as in the game), so name= cannot select it; use a tag`, null);
+    name = null;
+  }
   const e = env.world.addEntity(type, name, pos, rot, { born: env.tick, dim: ctxDim(ctx) });
   env.emit({
     type: 'change', tick: env.tick, line: env.line, target: label(e),
@@ -99,6 +106,7 @@ export function kill({ tokens, ctx, env }: Cmd): number {
       what: isPlayer ? 'killed (death and respawn are not simulated; the player stays)' : 'killed and removed',
     });
   }
+  feedback(env, `Killed ${victims.map(shownName).join(', ')}`);
   return victims.length;
 }
 
@@ -217,7 +225,7 @@ export function tellraw({ src, tokens, ctx, env }: Cmd): number {
   }
   if (usedTranslate) trace(env, ctx, 'tellraw: translation keys are not looked up; the key itself is shown', 'unimplemented');
   for (const p of players) {
-    env.emit({ type: 'chat', kind: 'say', tick: env.tick, line: env.line, sender: env.source === 'block' ? '!' : null, text, to: p.name ?? label(p) });
+    env.emit({ type: 'chat', kind: 'say', tick: env.tick, line: env.line, sender: null, text, to: p.name ?? label(p) });
   }
   return players.length;
 }

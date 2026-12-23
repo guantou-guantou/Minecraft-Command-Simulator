@@ -112,8 +112,9 @@ test('scoreboard errors and operations', () => {
   assert.equal(s.world.scores.get('a')!.get('e:1'), 1);
   assert.equal(s.runCommand('/scoreboard players operation alice a /= zero a', null, [0, 0, 0]), false);
   s.runCommand('/scoreboard players set alice a 2147483647', null, [0, 0, 0]);
-  s.runCommand('/scoreboard players add alice a 1', null, [0, 0, 0]);
-  assert.equal(s.world.scores.get('a')!.get('e:1'), -2147483648);
+  assert.equal(s.runCommand('/scoreboard players add alice a 1', null, [0, 0, 0]), false);
+  assert.equal(s.world.scores.get('a')!.get('e:1'), 2147483647);
+  s.runCommand('/scoreboard players set alice a -2147483648', null, [0, 0, 0]);
   assert.equal(s.runCommand('/execute if score alice a matches ..-1 run say neg', null, [0, 0, 0]), true);
   s.runCommand('/scoreboard players reset * a', null, [0, 0, 0]);
   assert.equal(s.world.scores.get('a')!.size, 0);

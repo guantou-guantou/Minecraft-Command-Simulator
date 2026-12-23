@@ -9,7 +9,7 @@ const change: SimEvent = { type: 'change', tick: 3, line: 4, target: 'A', what: 
 const error: SimEvent = { type: 'chat', kind: 'error', tick: 3, line: 4, sender: null, text: 'bad' };
 
 test('the command line keeps its indented trace lines', () => {
-  assert.equal(formatEvent(say), 't3 [chat/say] <A> hi');
+  assert.equal(formatEvent(say), 't3 [chat/say] [A] hi');
   assert.equal(formatEvent(trace), 't3   line 4: ran');
   assert.equal(formatEvent(change), 't3   line 4: A: moved');
   assert.equal(formatEvent(error), 't3 [chat/error] bad');
@@ -18,6 +18,6 @@ test('the command line keeps its indented trace lines', () => {
 test('with a custom line label (the editors) every line starts right after the tick, so they line up', () => {
   const where = (n: number) => `line ${n}`;
   const lines = [say, trace, change].map((e) => formatEvent(e, where));
-  assert.deepEqual(lines, ['t3 [chat/say] <A> hi', 't3 line 4: ran', 't3 line 4: A: moved']);
+  assert.deepEqual(lines, ['t3 [chat/say] [A] hi', 't3 line 4: ran', 't3 line 4: A: moved']);
   assert.equal(formatEvent(error, where), 't3 [chat/error] bad (line 4)');
 });

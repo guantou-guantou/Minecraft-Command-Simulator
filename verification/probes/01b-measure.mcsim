@@ -1,0 +1,409 @@
+# 游戏内核对 · 探测包 01b：坐标、朝向、if score 和矿车（01 号包的补测）
+#
+# 必须粘贴到 -1 0 -13（和上次一样）：测量用的基准面是绝对坐标。填写方法见同名 .md 文件。
+# 从南往北 4 个按钮：清理、矿车、if score、测量。
+#
+# 测量不用 querytarget（命令方块没有权限），用二分法：
+#   基准面在 x=-16、y=0、z=-32。每一步问「实体离基准面是否不小于 S」，是就把 S 加到它的分数上，
+#   并把它朝基准面移动 S；S 依次是 32、16、8……1、0.5、0.25、0.13、0.07、0.04、0.02、0.01。
+#   所有步骤在同一个游戏刻里完成，实体来不及下落。结果单位是 0.01 格，向下取整。
+# 朝向测两遍：正前方 10 格处另一个实体的坐标差（只靠 ^ 坐标），以及 rym/ry 的二分（单位是度）。
+# 测量时暂时关闭 commandblockoutput，否则聊天栏会被几百条 tp 回执淹没，打印前再打开。
+
+fill(type=stone, from=(-1, 0, -13), to=(40, 0, 14))
+player = ent(type=player, pos=(-0.5, 1, -1.5), name=玩家)
+
+# ---------- 按钮 1：测量 ----------
+block(type=stone_button, pos=(0, 2, -7), states=["facing_direction"=1])
+chain measure(pos=(0, 1, -7), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_r
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives add vp_r dummy
+    /scoreboard objectives add vp_x dummy
+    /scoreboard objectives add vp_y dummy
+    /scoreboard objectives add vp_z dummy
+    /scoreboard objectives add vp_w dummy
+    /execute if block 0 1 -7 command_block run say 粘贴位置正确
+    /say ==== 测量开始 ====
+    # 被测实体 P1..P9。P7、P8 由命令方块直接执行，P7 的方块朝东，P8 的方块朝西
+    /execute positioned 4.5 1.0 4.5 run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_P1
+    /execute positioned 10.5 1.0 7.5 run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_P2
+    /execute as @e[name=vp_P2] at @s run tp @s ~ ~ ~ 180 0
+    /execute at @e[name=vp_P2] run summon armor_stand ~ ~ ~5
+    /execute positioned 10.5 1.0 12.5 run tag @e[type=armor_stand,r=0.5] add vp_p3
+    /summon armor_stand ~1 ~-0.5 ~19
+    /execute positioned 20.5 1.0 12.5 run tag @e[type=armor_stand,r=0.5] add vp_p4
+    /execute at @e[name=vp_P2] positioned ~-2.3 ~0.7 ~2.6 align xyz run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_P5
+    /execute as @e[name=vp_P2] at @s anchored eyes positioned ^ ^ ^1 run summon armor_stand ~ ~ ~ 0 0 minecraft:entity_spawned vp_P6
+    /summon armor_stand ^ ^-0.5 ^-1.5 0 0 minecraft:entity_spawned vp_P7
+    /execute positioned 30.5 1.0 7.5 run summon armor_stand ~ ~ ~ 90 0 minecraft:entity_spawned vp_P9
+    /tag @e[name=vp_P1] add vp_p1
+    /tag @e[name=vp_P2] add vp_p2
+    /tag @e[name=vp_P5] add vp_p5
+    /tag @e[name=vp_P6] add vp_p6
+    /tag @e[name=vp_P7] add vp_p7
+    /tag @e[name=vp_P9] add vp_p9
+    # 占位，让 P8 落在朝西的第二行
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=west)
+    /tag @e[tag=vp_none] add vp
+    /tag @e[tag=vp_none] add vp
+    /summon armor_stand ^ ^-0.5 ^-1.5 0 0 minecraft:entity_spawned vp_P8
+    /tag @e[name=vp_P8] add vp_p8
+    # 每个 P 正前方 10 格处放一个 Q：Q 减 P 就是朝向（只依赖 ^ 坐标）
+    /execute at @e[tag=vp_p1] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q1
+    /execute at @e[tag=vp_p2] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q2
+    /execute at @e[tag=vp_p3] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q3
+    /execute at @e[tag=vp_p4] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q4
+    /execute at @e[tag=vp_p5] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q5
+    /execute at @e[tag=vp_p6] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q6
+    /execute at @e[tag=vp_p7] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q7
+    /execute at @e[tag=vp_p8] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q8
+    /execute at @e[tag=vp_p9] run summon armor_stand ^ ^ ^10 0 0 minecraft:entity_spawned vp_Q9
+    /tag @e[name=vp_Q1] add vp_q1
+    /tag @e[name=vp_Q2] add vp_q2
+    /tag @e[name=vp_Q3] add vp_q3
+    /tag @e[name=vp_Q4] add vp_q4
+    /tag @e[name=vp_Q5] add vp_q5
+    /tag @e[name=vp_Q6] add vp_q6
+    /tag @e[name=vp_Q7] add vp_q7
+    /tag @e[name=vp_Q8] add vp_q8
+    /tag @e[name=vp_Q9] add vp_q9
+    /tag @e[tag=vp_p1] add vp_p
+    /tag @e[tag=vp_p2] add vp_p
+    /tag @e[tag=vp_p3] add vp_p
+    /tag @e[tag=vp_p4] add vp_p
+    /tag @e[tag=vp_p5] add vp_p
+    /tag @e[tag=vp_p6] add vp_p
+    /tag @e[tag=vp_p7] add vp_p
+    /tag @e[tag=vp_p8] add vp_p
+    /tag @e[tag=vp_p9] add vp_p
+    /tag @e[tag=vp_p] add vp
+    /tag @e[tag=vp_q1] add vp
+    /tag @e[tag=vp_q2] add vp
+    /tag @e[tag=vp_q3] add vp
+    /tag @e[tag=vp_q4] add vp
+    /tag @e[tag=vp_q5] add vp
+    /tag @e[tag=vp_q6] add vp
+    /tag @e[tag=vp_q7] add vp
+    cb(facing=north)
+    /tag @e[tag=vp_q8] add vp
+    cb(facing=east)
+    /tag @e[tag=vp_q9] add vp
+    /scoreboard players set @e[tag=vp] vp_x 0
+    /scoreboard players set @e[tag=vp] vp_y 0
+    /scoreboard players set @e[tag=vp] vp_z 0
+    /scoreboard players set @e[tag=vp] vp_w 0
+    # 偏航 ±180 的边界：P2 朝正北
+    /say Y01 @e[tag=vp_p,rym=-180,ry=180]
+    /say Y02 @e[tag=vp_p,rym=135,ry=180]
+    /say Y03 @e[tag=vp_p,rym=-180,ry=-135]
+    /say Y04 @e[tag=vp_p,rym=45,ry=135]
+    /gamerule commandblockoutput false
+    # 朝向二分：偏航不小于 -180+S 就转 -S 度，并把 S 记到 vp_w
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=0,ry=179] run scoreboard players add @s vp_w 180
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=0,ry=179] run tp @s ~ ~ ~ ~-180 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-90,ry=179] run scoreboard players add @s vp_w 90
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-90,ry=179] run tp @s ~ ~ ~ ~-90 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-135,ry=179] run scoreboard players add @s vp_w 45
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-135,ry=179] run tp @s ~ ~ ~ ~-45 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-157,ry=179] run scoreboard players add @s vp_w 23
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-157,ry=179] run tp @s ~ ~ ~ ~-23 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-168,ry=179] run scoreboard players add @s vp_w 12
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-168,ry=179] run tp @s ~ ~ ~ ~-12 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-174,ry=179] run scoreboard players add @s vp_w 6
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-174,ry=179] run tp @s ~ ~ ~ ~-6 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-177,ry=179] run scoreboard players add @s vp_w 3
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-177,ry=179] run tp @s ~ ~ ~ ~-3 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-178,ry=179] run scoreboard players add @s vp_w 2
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-178,ry=179] run tp @s ~ ~ ~ ~-2 ~
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-179,ry=179] run scoreboard players add @s vp_w 1
+    /execute as @e[tag=vp_p] at @s if entity @s[rym=-179,ry=179] run tp @s ~ ~ ~ ~-1 ~
+    /scoreboard players remove @e[tag=vp_p] vp_w 180
+    # x 二分：离基准面 x=-16 的距离不小于 S 就朝它移动 S，并把 S（单位 0.01 格）记到 vp_x
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=32] run scoreboard players add @s vp_x 3200
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=32] at @s run tp @s ~-32 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=16] run scoreboard players add @s vp_x 1600
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=16] at @s run tp @s ~-16 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=8] run scoreboard players add @s vp_x 800
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=8] at @s run tp @s ~-8 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=4] run scoreboard players add @s vp_x 400
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=4] at @s run tp @s ~-4 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=2] run scoreboard players add @s vp_x 200
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=2] at @s run tp @s ~-2 ~ ~
+    cb(facing=north)
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=1] run scoreboard players add @s vp_x 100
+    cb(facing=west)
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=1] at @s run tp @s ~-1 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] run scoreboard players add @s vp_x 50
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] at @s run tp @s ~-0.5 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] run scoreboard players add @s vp_x 25
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] at @s run tp @s ~-0.25 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] run scoreboard players add @s vp_x 13
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] at @s run tp @s ~-0.13 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] run scoreboard players add @s vp_x 7
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] at @s run tp @s ~-0.07 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] run scoreboard players add @s vp_x 4
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] at @s run tp @s ~-0.04 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] run scoreboard players add @s vp_x 2
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] at @s run tp @s ~-0.02 ~ ~
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] run scoreboard players add @s vp_x 1
+    /execute as @e[tag=vp] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] at @s run tp @s ~-0.01 ~ ~
+    /scoreboard players remove @e[tag=vp] vp_x 1600
+    # y 二分：离基准面 y=0 的距离不小于 S 就朝它移动 S，并把 S（单位 0.01 格）记到 vp_y
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=4] run scoreboard players add @s vp_y 400
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=4] at @s run tp @s ~ ~-4 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=2] run scoreboard players add @s vp_y 200
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=2] at @s run tp @s ~ ~-2 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=1] run scoreboard players add @s vp_y 100
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=1] at @s run tp @s ~ ~-1 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] run scoreboard players add @s vp_y 50
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] at @s run tp @s ~ ~-0.5 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] run scoreboard players add @s vp_y 25
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] at @s run tp @s ~ ~-0.25 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] run scoreboard players add @s vp_y 13
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] at @s run tp @s ~ ~-0.13 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] run scoreboard players add @s vp_y 7
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] at @s run tp @s ~ ~-0.07 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] run scoreboard players add @s vp_y 4
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] at @s run tp @s ~ ~-0.04 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] run scoreboard players add @s vp_y 2
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] at @s run tp @s ~ ~-0.02 ~
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] run scoreboard players add @s vp_y 1
+    /execute as @e[tag=vp] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] at @s run tp @s ~ ~-0.01 ~
+    # z 二分：离基准面 z=-32 的距离不小于 S 就朝它移动 S，并把 S（单位 0.01 格）记到 vp_z
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=32] run scoreboard players add @s vp_z 3200
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=32] at @s run tp @s ~ ~ ~-32
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=16] run scoreboard players add @s vp_z 1600
+    cb(facing=north)
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=16] at @s run tp @s ~ ~ ~-16
+    cb(facing=east)
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=8] run scoreboard players add @s vp_z 800
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=8] at @s run tp @s ~ ~ ~-8
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=4] run scoreboard players add @s vp_z 400
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=4] at @s run tp @s ~ ~ ~-4
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=2] run scoreboard players add @s vp_z 200
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=2] at @s run tp @s ~ ~ ~-2
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=1] run scoreboard players add @s vp_z 100
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=1] at @s run tp @s ~ ~ ~-1
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] run scoreboard players add @s vp_z 50
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] at @s run tp @s ~ ~ ~-0.5
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] run scoreboard players add @s vp_z 25
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] at @s run tp @s ~ ~ ~-0.25
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] run scoreboard players add @s vp_z 13
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] at @s run tp @s ~ ~ ~-0.13
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] run scoreboard players add @s vp_z 7
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] at @s run tp @s ~ ~ ~-0.07
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] run scoreboard players add @s vp_z 4
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] at @s run tp @s ~ ~ ~-0.04
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] run scoreboard players add @s vp_z 2
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] at @s run tp @s ~ ~ ~-0.02
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] run scoreboard players add @s vp_z 1
+    /execute as @e[tag=vp] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] at @s run tp @s ~ ~ ~-0.01
+    /scoreboard players remove @e[tag=vp] vp_z 3200
+    # 抄到假名上再打印：P1x 是 P1 的 x，P1i、P1k 是正前方 10 格的 x、z 偏移
+    /scoreboard players operation P1x vp_r = @e[tag=vp_p1] vp_x
+    /scoreboard players operation P1y vp_r = @e[tag=vp_p1] vp_y
+    /scoreboard players operation P1z vp_r = @e[tag=vp_p1] vp_z
+    /scoreboard players operation P1w vp_r = @e[tag=vp_p1] vp_w
+    /scoreboard players operation P1i vp_r = @e[tag=vp_q1] vp_x
+    /scoreboard players operation P1i vp_r -= P1x vp_r
+    /scoreboard players operation P1k vp_r = @e[tag=vp_q1] vp_z
+    /scoreboard players operation P1k vp_r -= P1z vp_r
+    /scoreboard players operation P2x vp_r = @e[tag=vp_p2] vp_x
+    /scoreboard players operation P2y vp_r = @e[tag=vp_p2] vp_y
+    /scoreboard players operation P2z vp_r = @e[tag=vp_p2] vp_z
+    /scoreboard players operation P2w vp_r = @e[tag=vp_p2] vp_w
+    /scoreboard players operation P2i vp_r = @e[tag=vp_q2] vp_x
+    /scoreboard players operation P2i vp_r -= P2x vp_r
+    /scoreboard players operation P2k vp_r = @e[tag=vp_q2] vp_z
+    /scoreboard players operation P2k vp_r -= P2z vp_r
+    cb(facing=north)
+    /scoreboard players operation P3x vp_r = @e[tag=vp_p3] vp_x
+    cb(facing=west)
+    /scoreboard players operation P3y vp_r = @e[tag=vp_p3] vp_y
+    /scoreboard players operation P3z vp_r = @e[tag=vp_p3] vp_z
+    /scoreboard players operation P3w vp_r = @e[tag=vp_p3] vp_w
+    /scoreboard players operation P3i vp_r = @e[tag=vp_q3] vp_x
+    /scoreboard players operation P3i vp_r -= P3x vp_r
+    /scoreboard players operation P3k vp_r = @e[tag=vp_q3] vp_z
+    /scoreboard players operation P3k vp_r -= P3z vp_r
+    /scoreboard players operation P4x vp_r = @e[tag=vp_p4] vp_x
+    /scoreboard players operation P4y vp_r = @e[tag=vp_p4] vp_y
+    /scoreboard players operation P4z vp_r = @e[tag=vp_p4] vp_z
+    /scoreboard players operation P4w vp_r = @e[tag=vp_p4] vp_w
+    /scoreboard players operation P4i vp_r = @e[tag=vp_q4] vp_x
+    /scoreboard players operation P4i vp_r -= P4x vp_r
+    /scoreboard players operation P4k vp_r = @e[tag=vp_q4] vp_z
+    /scoreboard players operation P4k vp_r -= P4z vp_r
+    /scoreboard players operation P5x vp_r = @e[tag=vp_p5] vp_x
+    /scoreboard players operation P5y vp_r = @e[tag=vp_p5] vp_y
+    /scoreboard players operation P5z vp_r = @e[tag=vp_p5] vp_z
+    /scoreboard players operation P5w vp_r = @e[tag=vp_p5] vp_w
+    /scoreboard players operation P5i vp_r = @e[tag=vp_q5] vp_x
+    /scoreboard players operation P5i vp_r -= P5x vp_r
+    /scoreboard players operation P5k vp_r = @e[tag=vp_q5] vp_z
+    /scoreboard players operation P5k vp_r -= P5z vp_r
+    /scoreboard players operation P6x vp_r = @e[tag=vp_p6] vp_x
+    /scoreboard players operation P6y vp_r = @e[tag=vp_p6] vp_y
+    /scoreboard players operation P6z vp_r = @e[tag=vp_p6] vp_z
+    /scoreboard players operation P6w vp_r = @e[tag=vp_p6] vp_w
+    /scoreboard players operation P6i vp_r = @e[tag=vp_q6] vp_x
+    /scoreboard players operation P6i vp_r -= P6x vp_r
+    /scoreboard players operation P6k vp_r = @e[tag=vp_q6] vp_z
+    /scoreboard players operation P6k vp_r -= P6z vp_r
+    /scoreboard players operation P7x vp_r = @e[tag=vp_p7] vp_x
+    /scoreboard players operation P7y vp_r = @e[tag=vp_p7] vp_y
+    /scoreboard players operation P7z vp_r = @e[tag=vp_p7] vp_z
+    /scoreboard players operation P7w vp_r = @e[tag=vp_p7] vp_w
+    /scoreboard players operation P7i vp_r = @e[tag=vp_q7] vp_x
+    /scoreboard players operation P7i vp_r -= P7x vp_r
+    /scoreboard players operation P7k vp_r = @e[tag=vp_q7] vp_z
+    /scoreboard players operation P7k vp_r -= P7z vp_r
+    cb(facing=north)
+    /scoreboard players operation P8x vp_r = @e[tag=vp_p8] vp_x
+    cb(facing=east)
+    /scoreboard players operation P8y vp_r = @e[tag=vp_p8] vp_y
+    /scoreboard players operation P8z vp_r = @e[tag=vp_p8] vp_z
+    /scoreboard players operation P8w vp_r = @e[tag=vp_p8] vp_w
+    /scoreboard players operation P8i vp_r = @e[tag=vp_q8] vp_x
+    /scoreboard players operation P8i vp_r -= P8x vp_r
+    /scoreboard players operation P8k vp_r = @e[tag=vp_q8] vp_z
+    /scoreboard players operation P8k vp_r -= P8z vp_r
+    /scoreboard players operation P9x vp_r = @e[tag=vp_p9] vp_x
+    /scoreboard players operation P9y vp_r = @e[tag=vp_p9] vp_y
+    /scoreboard players operation P9z vp_r = @e[tag=vp_p9] vp_z
+    /scoreboard players operation P9w vp_r = @e[tag=vp_p9] vp_w
+    /scoreboard players operation P9i vp_r = @e[tag=vp_q9] vp_x
+    /scoreboard players operation P9i vp_r -= P9x vp_r
+    /scoreboard players operation P9k vp_r = @e[tag=vp_q9] vp_z
+    /scoreboard players operation P9k vp_r -= P9z vp_r
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"P1 V01: x="},{"score":{"name":"P1x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P1y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P1z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P1w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P1i","objective":"vp_r"}},{"text":","},{"score":{"name":"P1k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P2 E12: x="},{"score":{"name":"P2x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P2y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P2z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P2w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P2i","objective":"vp_r"}},{"text":","},{"score":{"name":"P2k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P3 V02: x="},{"score":{"name":"P3x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P3y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P3z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P3w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P3i","objective":"vp_r"}},{"text":","},{"score":{"name":"P3k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P4 V03: x="},{"score":{"name":"P4x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P4y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P4z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P4w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P4i","objective":"vp_r"}},{"text":","},{"score":{"name":"P4k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P5 E13: x="},{"score":{"name":"P5x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P5y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P5z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P5w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P5i","objective":"vp_r"}},{"text":","},{"score":{"name":"P5k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P6 E15: x="},{"score":{"name":"P6x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P6y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P6z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P6w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P6i","objective":"vp_r"}},{"text":","},{"score":{"name":"P6k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P7 E22: x="},{"score":{"name":"P7x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P7y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P7z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P7w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P7i","objective":"vp_r"}},{"text":","},{"score":{"name":"P7k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P8 E22w: x="},{"score":{"name":"P8x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P8y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P8z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P8w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P8i","objective":"vp_r"}},{"text":","},{"score":{"name":"P8k","objective":"vp_r"}}]}
+    /tellraw @a {"rawtext":[{"text":"P9 对照: x="},{"score":{"name":"P9x","objective":"vp_r"}},{"text":" y="},{"score":{"name":"P9y","objective":"vp_r"}},{"text":" z="},{"score":{"name":"P9z","objective":"vp_r"}},{"text":" 偏航="},{"score":{"name":"P9w","objective":"vp_r"}},{"text":" 前方="},{"score":{"name":"P9i","objective":"vp_r"}},{"text":","},{"score":{"name":"P9k","objective":"vp_r"}}]}
+    /execute as @e[tag=vp_p1] run tellraw @a {"rawtext":[{"text":"X01 实体自己的分数: "},{"score":{"name":"@s","objective":"vp_x"}}]}
+    /execute at @e[tag=vp_p1] run tellraw @a {"rawtext":[{"text":"X02 没有 as 的 tellraw"}]}
+    /say ==== 测量结束 ====
+
+# ---------- 按钮 2：if score（先停 1 秒） ----------
+block(type=stone_button, pos=(0, 2, -4), states=["facing_direction"=1])
+chain ifscore(pos=(0, 1, -4), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_r
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives add vp_r dummy
+    /scoreboard objectives add vp_s dummy
+    /summon armor_stand ~ ~-0.5 ~9 0 0 minecraft:entity_spawned vp_B1
+    /summon armor_stand ~2 ~-0.5 ~9 0 0 minecraft:entity_spawned vp_B2
+    /tag @e[name=vp_B1] add vp
+    /tag @e[name=vp_B2] add vp
+    /scoreboard players set @e[name=vp_B1] vp_s 1
+    /scoreboard players set @e[name=vp_B2] vp_s 3
+    /scoreboard players set vp_f1 vp_s 1
+    /scoreboard players set vp_f2 vp_s 3
+    /scoreboard players set @p vp_s 1
+    /scoreboard players operation vp_c1 vp_s = @e[name=vp_B1] vp_s
+    /scoreboard players set B01 vp_r 0
+    /scoreboard players set B02 vp_r 0
+    /scoreboard players set B03 vp_r 0
+    /scoreboard players set B04 vp_r 0
+    /scoreboard players set B05 vp_r 0
+    /scoreboard players set B06 vp_r 0
+    /scoreboard players set B07 vp_r 0
+    /scoreboard players set B08 vp_r 0
+    /scoreboard players set B09 vp_r 0
+    /scoreboard players set B10 vp_r 0
+    /scoreboard players set B11 vp_r 0
+    /scoreboard players set B12 vp_r 0
+    /scoreboard players set B13 vp_r 0
+    # 停 1 秒再测，让实体先过几个游戏刻
+    cb(delay=20)
+    /say ==== if score 开始 ====
+    /execute if score vp_f1 vp_s matches 1 run scoreboard players set B01 vp_r 1
+    /execute if score @p vp_s matches 1 run scoreboard players set B02 vp_r 1
+    /execute if score @e[name=vp_B1] vp_s matches 1 run scoreboard players set B03 vp_r 1
+    /execute if score @e[name=vp_B1,c=1] vp_s matches 1 run scoreboard players set B04 vp_r 1
+    /execute as @e[name=vp_B1] if score @s vp_s matches 1 run scoreboard players set B05 vp_r 1
+    /execute if score vp_f1 vp_s < vp_f2 vp_s run scoreboard players set B06 vp_r 1
+    /execute if score @e[name=vp_B1] vp_s < @e[name=vp_B2] vp_s run scoreboard players set B07 vp_r 1
+    /execute as @e[name=vp_B1] if score @s vp_s < vp_f2 vp_s run scoreboard players set B08 vp_r 1
+    /execute unless score @e[name=vp_B1] vp_s matches 1 run scoreboard players set B09 vp_r 1
+    cb(facing=north)
+    /execute if score @e[name=vp_B1] vp_s matches 0.. run scoreboard players set B10 vp_r 1
+    cb(facing=west)
+    /execute if entity @e[name=vp_B1,scores={vp_s=1}] run scoreboard players set B11 vp_r 1
+    /execute if score vp_c1 vp_s matches 1 run scoreboard players set B12 vp_r 1
+    /scoreboard players test @e[name=vp_B1] vp_s 1 1
+    cb(conditional=true)
+    /scoreboard players set B13 vp_r 1
+    /tellraw @a {"rawtext":[{"text":"B01-B04: "},{"score":{"name":"B01","objective":"vp_r"}},{"text":" "},{"score":{"name":"B02","objective":"vp_r"}},{"text":" "},{"score":{"name":"B03","objective":"vp_r"}},{"text":" "},{"score":{"name":"B04","objective":"vp_r"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"B05-B08: "},{"score":{"name":"B05","objective":"vp_r"}},{"text":" "},{"score":{"name":"B06","objective":"vp_r"}},{"text":" "},{"score":{"name":"B07","objective":"vp_r"}},{"text":" "},{"score":{"name":"B08","objective":"vp_r"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"B09-B13: "},{"score":{"name":"B09","objective":"vp_r"}},{"text":" "},{"score":{"name":"B10","objective":"vp_r"}},{"text":" "},{"score":{"name":"B11","objective":"vp_r"}},{"text":" "},{"score":{"name":"B12","objective":"vp_r"}},{"text":" "},{"score":{"name":"B13","objective":"vp_r"}},{"text":" "}]}
+    /say ==== if score 结束 ====
+
+# ---------- 按钮 3：矿车 ----------
+block(type=stone_button, pos=(0, 2, -2), states=["facing_direction"=1])
+chain minecart(pos=(0, 1, -2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /summon minecart ~4 ~-0.5 ~9 0 0 minecraft:entity_spawned vp_M1
+    /summon minecart vp_M2 ~4 ~-0.5 ~9
+    /summon armor_stand vp_S1 ~4 ~-0.5 ~9
+    /execute positioned 6.5 1.0 7.5 run tag @e[type=minecart,r=0.5] add vp_m1
+    /execute positioned 7.5 1.0 7.5 run tag @e[type=minecart,r=0.5] add vp_m2
+    /tag @e[name=vp_S1] add vp
+    /tag @e[tag=vp_m1] add vp
+    /tag @e[tag=vp_m2] add vp
+    /say ==== 矿车开始 ====
+    /say M01 @e[tag=vp_m1]
+    /say M02 @e[tag=vp_m2]
+    /say M03 @e[name=vp_M1]
+    /say M04 @e[name=vp_M2]
+    /say M05 @e[name=矿车]
+    /say M06 @e[name=Minecart]
+    /say M07 @e[tag=vp,type=!armor_stand]
+    /say M08 @r[tag=vp,type=minecart]
+    /say M09 @e[tag=vp,family=minecart]
+    /say M10 @e[tag=vp,family=inanimate]
+    /say M11 @e[tag=vp,family=!mob]
+    /say M12 @e[tag=vp,type=armor_stand]
+    /say ==== 矿车结束 ====
+
+# ---------- 按钮 4：清理 ----------
+block(type=stone_button, pos=(0, 2, 0), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 0), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_r
+    /scoreboard objectives remove vp_s
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /say ==== 已清理 ====

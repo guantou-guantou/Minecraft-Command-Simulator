@@ -282,6 +282,8 @@ function uuidOf(id: number): string {
 export function querytarget({ tokens, ctx, env }: Cmd): number {
   if (!tokens[1]) throw syntax('Usage: querytarget <target>');
   if (tokens[2]) throw syntax(`querytarget: unexpected argument "${tokens[2].text}"`);
+  // Verified in game: only the "magic commands" page may run it; command blocks and the chat are refused.
+  if (env.source === 'block') throw new CommandError('failed', 'Command permission level error: querytarget. Command blocks cannot run it');
   const found = resolveTargets(tokens[1].text, ctx, env.world);
   if (!found.length) {
     trace(env, ctx, `querytarget ${tokens[1].text}: no targets`, 'no_targets');

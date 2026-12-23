@@ -9,7 +9,7 @@ import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { coordinateScale, DIMENSION_LIST_TEXT, parseDimension } from '../language/dimension.ts';
-import { CommandError, ctxDim, label, type Ctx, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, feedback, label, shownName, type Ctx, type Entity, type Env } from './types.ts';
 
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
@@ -24,7 +24,7 @@ export function executeCommand(src: string, ctx: Ctx, env: Env): number {
 }
 
 export function execute({ src, tokens, ctx, env }: { src: string; tokens: Token[]; ctx: Ctx; env: Env }): number {
-  return executeFrom(src, tokens, 1, ctx, env);
+  return executeFrom(src, tokens, 1, { ...ctx, viaExecute: true }, env);
 }
 
 function branch(
@@ -204,7 +204,7 @@ export function say({ src, tokens, ctx, env }: { src: string; tokens: Token[]; c
   if (!tokens[1]) throw syntax('say: missing message');
   const raw = src.slice(tokens[1].start);
   const text = expandSelectors(raw, ctx, env.world);
-  env.emit({ type: 'chat', kind: 'say', tick: env.tick, line: env.line, sender: ctx.executor ? (ctx.executor.name ?? label(ctx.executor)) : env.source === 'block' ? '!' : null, text });
+  env.emit({ type: 'chat', kind: 'say', tick: env.tick, line: env.line, sender: ctx.executor ? (ctx.executor.name ?? label(ctx.executor)) : env.source === 'block' ? (ctx.viaExecute ? '' : '!') : null, text });
   return 1;
 }
 
@@ -227,7 +227,7 @@ export function tag({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env 
     trace(env, ctx, `tag ${target.text}: no targets`, 'no_targets');
     return 0;
   }
-  let changed = 0;
+  const done: Entity[] = [];
   for (const e of ents) {
     const has = e.tags.has(name.text);
     if (action.text === 'add' ? has : !has) {
@@ -237,9 +237,10 @@ export function tag({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env 
     if (action.text === 'add') e.tags.add(name.text);
     else e.tags.delete(name.text);
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: label(e), what: `${action.text === 'add' ? 'added' : 'removed'} tag ${name.text}` });
-    changed++;
+    done.push(e);
   }
-  return changed;
+  if (done.length && action.text === 'add') feedback(env, `Added tag '${name.text}' to ${done.length === 1 ? shownName(done[0]) : `${done.length} entities`}`);
+  return done.length;
 }
 
 export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }): number {
@@ -309,7 +310,7 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
     trace(env, ctx, `tp: no targets for ${tokens[1].text}`, 'no_targets');
     return 0;
   }
-  let moved = 0;
+  const moved: Entity[] = [];
   for (const v of victims) {
     const oldPos = fmt(v.pos);
     const oldRot = fmt(v.rot);
@@ -333,14 +334,16 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
       if (pitch) v.rot[1] = clampPitch(readAngle(pitch, ctx.rot[1]));
       if (look) v.rot = lookRot(v.pos, look);
     }
-    moved++;
+    moved.push(v);
     env.emit({
       type: 'change', tick: env.tick, line: env.line, target: label(v),
       what: `moved ${oldPos} -> ${fmt(v.pos)}, rotation ${oldRot} -> ${fmt(v.rot)}${oldDim !== v.dim ? `; dimension ${oldDim} -> ${v.dim}` : ''}`,
     });
   }
-  if (!moved) throw new CommandError('failed', 'tp: no target could be teleported');
-  return moved;
+  if (!moved.length) throw new CommandError('failed', 'tp: no target could be teleported');
+  // The form for a position is verified in game; the one for a destination entity is not, so it prints nothing.
+  if (!to) feedback(env, `Teleported ${moved.map(shownName).join(', ')} to ${pos!.map((v) => v.toFixed(2)).join(', ')}`);
+  return moved.length;
 }
 
 export function setblock({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }): number {

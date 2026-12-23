@@ -207,7 +207,7 @@ export class Simulation {
     const emit = (raw: SimEvent) => {
       let e = raw;
       if (source === 'block' && e.type === 'chat' && e.kind === 'system' && !e.to) {
-        if (this.world.gamerules.commandblockoutput === false) return;
+        if (this.quiet || this.world.gamerules.commandblockoutput === false) return;
         e = { ...e, text: `\u00a77\u00a7o[!: ${e.text}]\u00a7r` };
       }
       if (source === 'console' && executor?.type === 'minecraft:player' && e.type === 'chat' && e.kind === 'system' && !e.to && this.world.gamerules.sendcommandfeedback !== false) {
@@ -236,7 +236,7 @@ export class Simulation {
     } catch (e) {
       if (!(e instanceof CommandError)) throw e;
       this.emit({ type: 'trace', tick: this.tick, line, branch: null, status: e.status, message: e.message });
-      this.emit({ type: 'chat', kind: 'error', tick: this.tick, line, sender: null, text: e.message });
+      this.emit({ type: 'chat', kind: 'error', tick: this.tick, line, sender: null, text: e.message, ...(source === 'block' ? { block: true as const } : {}) });
       return false;
     }
   }

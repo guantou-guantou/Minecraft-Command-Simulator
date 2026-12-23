@@ -2,7 +2,7 @@ import { normalizeId, splitTop, unquote } from '../language/parser.ts';
 import { FAMILIES, HITBOX } from './entity-data.ts';
 import { hasItemFilter } from './inventory.ts';
 import { inRange } from './range.ts';
-import { CommandError, ctxDim, label, type Ctx, type Entity } from './types.ts';
+import { CommandError, ctxDim, shownName, type Ctx, type Entity } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import type { World } from './world.ts';
 
@@ -48,12 +48,23 @@ export function expandSelectors(text: string, ctx: Ctx, world: World): string {
   return text.replace(/@([a-z])(\[[^\]]*\])?/g, (all, kind: string) => {
     if (!KINDS.has(kind)) return all;
     try {
-      return resolveTargets(all, ctx, world).map((e) => e.name ?? label(e)).join(', ');
+      return resolveTargets(all, ctx, world).map(shownName).join(', ');
     } catch (e) {
       if (e instanceof CommandError && e.status === 'syntax_error') return all;
       throw e;
     }
   });
+}
+
+/**
+ * True when a selector can match one entity at most by the way it is written: @s, @p, @n, or c=1 (c=-1); @r without a larger c.
+ * `execute if score` needs this (probe pack 01b): `@e[name=x]` fails there even when only one entity has the name.
+ */
+export function isSingleSelector(text: string): boolean {
+  if (!text.startsWith('@')) return true;
+  const args = /^@[a-z]+\[(.*)\]$/s.exec(text)?.[1] ?? '';
+  const c = splitTop(args, (ch) => ch === ',').map((p) => /^\s*c\s*=\s*(-?\d+)\s*$/.exec(p.text)?.[1]).find((n) => n !== undefined);
+  return text[1] === 's' || (c === undefined ? 'pnr'.includes(text[1]) : Math.abs(Number(c)) === 1);
 }
 
 export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
@@ -87,8 +98,8 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
   if (kind === 'a' || kind === 'p') pool = world.entities.filter(isPlayer);
   else if (kind === 'r') pool = args.some((a) => a.k === 'type' && !a.neg) ? world.entities : world.entities.filter(isPlayer);
   else if (kind === 's') {
-    if (!ctx.executor) throw new CommandError('failed', '@s has no executor here');
-    pool = [ctx.executor];
+    // Without an executor (a command block) @s matches nothing: `say [@s]` prints `[]` in the game.
+    pool = ctx.executor ? [ctx.executor] : [];
   } else pool = world.entities;
 
   const origin: Vec3 = [
@@ -98,13 +109,12 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
   ];
   const filters: ((e: Entity) => boolean)[] = [];
   // Bedrock: distance (r, rm) and the volume (dx, dy, dz) cannot select across dimensions, and neither can the
-  // nearest-first kinds (@p, @n), which sort by distance. Everything else looks at all dimensions (zh.minecraft.wiki, target selectors).
+  // single-target kinds @p and @n. Everything else looks at all dimensions (zh.minecraft.wiki, target selectors).
   if (kind === 'p' || kind === 'n' || args.some((a) => ['r', 'rm', 'dx', 'dy', 'dz'].includes(a.k))) {
     const here = ctxDim(ctx);
     filters.push((e) => e.dim === here);
   }
   let count: number | null = kind === 'p' || kind === 'n' || kind === 'r' ? 1 : null;
-  let sortNearest = kind === 'p' || kind === 'n';
 
   for (const a of args) {
     const v = unquote(a.raw);
@@ -129,7 +139,6 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
         const n = Math.trunc(num(v, 'c'));
         if (n === 0) throw syntax('Selector argument "c" cannot be 0');
         count = n;
-        sortNearest = true;
         break;
       }
       case 'r': { const r = num(v, 'r'); filters.push((e) => dist(e.pos, origin) <= r); break; }
@@ -146,10 +155,12 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
       case 'rx': { const n = num(v, 'rx'); filters.push((e) => e.rot[1] <= n); break; }
       case 'rxm': { const n = num(v, 'rxm'); filters.push((e) => e.rot[1] >= n); break; }
       case 'ry': case 'rym': {
-        const n = wrap180(num(v, a.k));
+        // -180 and 180 are different bounds in the game (probe pack 01b): rotations run from -180 up to but not including 180.
+        const bound = (n: number) => (n === 180 ? 180 : wrap180(n));
+        const n = bound(num(v, a.k));
         const other = a.k === 'ry' ? get('rym') : get('ry');
-        const hi = a.k === 'ry' ? n : other ? wrap180(num(unquote(other.raw), 'ry')) : null;
-        const lo = a.k === 'rym' ? n : other ? wrap180(num(unquote(other.raw), 'rym')) : null;
+        const hi = a.k === 'ry' ? n : other ? bound(num(unquote(other.raw), 'ry')) : null;
+        const lo = a.k === 'rym' ? n : other ? bound(num(unquote(other.raw), 'rym')) : null;
         if (a.k === 'ry' || !get('ry')) {
           filters.push((e) => {
             const y = wrap180(e.rot[0]);
@@ -210,9 +221,11 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     result = shuffled;
-  } else if (sortNearest) {
-    const nearFirst = (count ?? 1) > 0;
-    result = [...result].sort((a, b) => (dist(a.pos, origin) - dist(b.pos, origin)) * (nearFirst ? 1 : -1));
+  } else if (result.length > 1) {
+    // Verified in game (probe pack 01, 3.10.38): nearest first, equal distances in the order of summoning; a negative c takes
+    // from the end of that same list, so of equally far entities the one summoned last comes first.
+    result.sort((a, b) => dist(a.pos, origin) - dist(b.pos, origin));
+    if (count !== null && count < 0) result.reverse();
   }
   if (count === null) return result;
   return result.slice(0, Math.abs(count));

@@ -20,7 +20,7 @@ test('chat output of command blocks has the [!] form and the command output is g
   sim.runChain('c');
   const out = chats(sim.events);
   assert.deepEqual(out.find((c) => c.text === 'hi'), { kind: 'say', sender: '!', to: undefined, text: 'hi' });
-  assert.deepEqual(out.find((c) => c.text === 'raw'), { kind: 'say', sender: '!', to: 'A', text: 'raw' });
+  assert.deepEqual(out.find((c) => c.text === 'raw'), { kind: 'say', sender: null, to: 'A', text: 'raw' });
   assert.ok(out.some((c) => c.kind === 'system' && c.text === '\u00a77\u00a7o[!: Set the time to 1000]\u00a7r'));
   assert.ok(out.some((c) => c.kind === 'plain' && c.text === '* ! waves'));
   assert.ok(out.some((c) => c.to === 'A' && c.text.includes('<!> ')));

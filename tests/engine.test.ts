@@ -95,8 +95,8 @@ test('unsupported things are reported, not ignored', () => {
   assert.equal(s.runCommand('/execute as @a[limit=1] run say x', null, [0, 0, 0]), false);
   assert.equal(s.runCommand('/tag @s add x', null, [0, 0, 0]), false);
   const statuses = s.events.filter((e) => e.type === 'trace').map((e) => e.status);
-  assert.deepEqual(statuses, ['unimplemented', 'unimplemented', 'failed']);
-  assert.equal(s.events.filter((e) => e.type === 'chat' && e.kind === 'error').length, 3);
+  assert.deepEqual(statuses, ['unimplemented', 'unimplemented', 'no_targets']);
+  assert.equal(s.events.filter((e) => e.type === 'chat' && e.kind === 'error').length, 2);
 });
 
 test('outside the simulated region is not treated as air', () => {

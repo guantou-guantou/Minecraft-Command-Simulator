@@ -93,7 +93,10 @@ export const COMMANDS: Record<string, () => G> = {
       ),
     ),
   ),
-  summon: () => S(L('summon'), V('entity', 'entity type'), O(S(pos('position'), O(S(V('rotvalue', 'yRot'), V('rotvalue', 'xRot'), O(S(V('word', 'event'), O(V('word', 'name tag'))))))))),
+  summon: () => S(L('summon'), V('entity', 'entity type'), O(A(
+    S(pos('position'), O(S(V('rotvalue', 'yRot'), V('rotvalue', 'xRot'), O(S(V('word', 'event'), O(V('word', 'name tag'))))))),
+    S(V('word', 'name tag'), O(pos('position'))),
+  ))),
   kill: () => S(L('kill'), O(target())),
   fill: () => S(L('fill'), pos('from'), pos('to'), block(), O(A(KW('mode', ['destroy', 'hollow', 'keep', 'outline']), S(L('replace'), O(block('replaced block')))))),
   clone: () => S(

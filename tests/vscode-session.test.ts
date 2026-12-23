@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sessions } from '../vscode/src/session.ts';
 
 const SRC = 'chain a at (0, 0, 0):\n    /execute as @e \\\n        run say one\n    /say two\n    /say three\n';
-const says = (lines: string[]) => lines.filter((l) => l.includes('[chat/say]')).map((l) => l.replace(/^t\d+ \[chat\/say\] (<[^>]*> )?/, ''));
+const says = (lines: string[]) => lines.filter((l) => l.includes('[chat/say]')).map((l) => l.replace(/^t\d+ \[chat\/say\] (\[[^\]]*\] )?/, ''));
 const opt = { file: '/p/s.mcsim', all: true };
 
 test('step runs one block at a time and reports it with its physical line', () => {

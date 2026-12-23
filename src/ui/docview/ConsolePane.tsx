@@ -34,7 +34,7 @@ export function ConsolePane({ s, jump, visible, problems }: Props) {
   const termHist = useRef(emptyHistory(loadHistory()));
   const [execId, setExecId] = useState('');
   const chats = sim.events
-    .filter((e): e is Extract<SimEvent, { type: 'chat' | 'screen' }> => e.type === 'chat' || e.type === 'screen')
+    .filter((e): e is Extract<SimEvent, { type: 'chat' | 'screen' }> => (e.type === 'chat' && !e.block) || e.type === 'screen')
     .slice(-MAX_ROWS);
   const sticky = useStickyScroll<HTMLDivElement>(chats.length, visible);
   const executor = sim.world.entities.find((e) => String(e.id) === execId) ?? null;

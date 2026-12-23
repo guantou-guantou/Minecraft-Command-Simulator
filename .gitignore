@@ -8,6 +8,8 @@ dist-cli/
 dist-docs/
 dist-web/
 scripts/music2struct.ts
+# Screenshots of in-game tests: they show the player's name and account id.
+verification/probes/*.zip
 *.vsix
 dist-test/
 .vscode-test/

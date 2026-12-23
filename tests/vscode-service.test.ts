@@ -132,10 +132,10 @@ test('highlight tokens: the command after run, the backslash, and no overlaps', 
 const RUN = 'A = ent(type=player, pos=(0.5, 4.0, 0.5), name=A)\n/scoreboard objectives add n dummy\nchain one at (0, 0, 0):\n    /execute as @a \\\n        run say hi\nchain two at (0, 5, 0):\n    /say two\n    /nosuchcommand\n';
 
 test('runScript names every line by its physical line, and runs the first chain when none is named', () => {
-  assert.deepEqual(runScript(RUN, { file: 'f' }).lines.filter((l) => l.includes('[chat/')), []);
+  assert.deepEqual(runScript(RUN, { file: 'f' }).lines.filter((l) => l.includes('[chat/say]')), []);
   const r = runScript(RUN, { file: '/p/s.mcsim', chains: ['one'] });
   assert.equal(r.ok, true);
-  assert.ok(r.lines.some((l) => l.includes('[chat/say] <A> hi')));
+  assert.ok(r.lines.some((l) => l.includes('[chat/say] [A] hi')));
   assert.ok(r.lines.every((l) => !/\btwo\b/.test(l.replace('/p/s.mcsim', ''))));
   assert.ok(r.lines.some((l) => /^t0 line 4: /.test(l)), r.lines.join('\n'));
   assert.ok(r.lines.every((l) => !l.includes('/p/s.mcsim')));
@@ -145,7 +145,7 @@ test('runScript picks chains, reports command errors with their line, and refuse
   const r = runScript(RUN, { file: 'f', chains: ['two'] });
   assert.equal(r.ok, false);
   assert.equal(r.errors, 1);
-  assert.ok(r.lines.some((l) => /\[chat\/error\].*\(line 8\)$/.test(l)), r.lines.join('\n'));
+  assert.ok(r.lines.some((l) => /\[block\/error\].*\(line 8\)$/.test(l)), r.lines.join('\n'));
   assert.equal(runScript(RUN, { file: 'f', all: true }).errors, 1);
   assert.deepEqual(runScript(RUN, { file: 'f', chains: ['zzz'] }).lines, ['No such chain: zzz']);
   const broken = runScript('chain a at (0, 0, 0):\n    ???\n', { file: 'f' });

@@ -5,6 +5,7 @@ import { Simulation } from '../src/engine/simulation.ts';
 import { lintCommands } from '../src/language/cmdlint.ts';
 
 const sim = (src = '') => new Simulation(parse(src));
+const chatText = (s: Simulation) => s.events.flatMap((e) => (e.type === 'chat' ? [e.text] : []));
 const traces = (s: Simulation) => s.events.flatMap((e) => (e.type === 'trace' ? [e.message] : []));
 
 test('tp facing a position or entity, and checkForBlocks', () => {
@@ -37,7 +38,7 @@ test('scoreboard objectives list/setdisplay, players list/test/random', () => {
   assert.equal(run('/scoreboard objectives add t dummy'), true);
   assert.equal(s.world.objectiveNames.get('kills'), 'Kill Count');
   assert.equal(run('/scoreboard objectives list'), true);
-  assert.ok(traces(s).some((m) => /2 objectives: \[Kill Count\], t/.test(m)));
+  assert.deepEqual(chatText(s).slice(-3), ['\u00a7aShowing 2 objective(s) on scoreboard', "- kills: displays as 'Kill Count' and is type 'dummy'", "- t: displays as 't' and is type 'dummy'"]);
   assert.equal(run('/scoreboard objectives setdisplay sidebar kills ascending'), true);
   assert.deepEqual(s.world.scoreDisplay.sidebar, { objective: 'kills', order: 'ascending' });
   assert.equal(run('/scoreboard objectives setdisplay sidebar nope'), false);
@@ -49,7 +50,7 @@ test('scoreboard objectives list/setdisplay, players list/test/random', () => {
   assert.equal(s.world.scoreDisplay.list, undefined);
   run('/scoreboard players set alice kills 7');
   assert.equal(run('/scoreboard players list alice'), true);
-  assert.ok(traces(s).some((m) => /alice \(player\) has 1 tracked objective\(s\): \[kills\]: 7/.test(m)));
+  assert.deepEqual(chatText(s).slice(-2), ['\u00a7aShowing 1 tracked objective(s) for alice:', '- Kill Count: 7 (kills)']);
   assert.equal(run('/scoreboard players list'), true);
   assert.equal(run('/scoreboard players list ghost'), true);
   assert.equal(run('/scoreboard players test alice kills 5 9'), true);
