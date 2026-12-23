@@ -79,12 +79,24 @@ retries use the final transport for this wait.
 
 Reading what the server says back (chat, system messages, CommandOutput, extra receipt fields) was tried and **taken out again** because it did not work on the live server. `src/importer/netease/server-text.ts` and its test still exist but nothing calls them; the terminal shows only the receipt (success or failure).
 
+**YAML config.** The panel's "Import YAML config" button calls `importer:pick-yaml` and fills the
+server, structure file, target coordinates and sign mode from a YAML file (`examples/importer.yaml`
+is the template). Relative `file` paths are resolved against the YAML file's directory, and a
+missing structure file fails right away. Login data
+(`login`, `account`, `password`, `mobile`, `code`, ...) is refused with an error that does not repeat
+the value: sign in through the panel. Fields the file leaves out keep the panel's values, except that
+a different server number or room id empties a missing `serverId` and `serverPassword`
+(`serverFields` in `src/plugins/importer/yamlServer.ts`). The parser and normalizer live in
+`electron/importer-core.cjs` (`parseImporterYaml`, `normalizeImporterYaml`, `loadImporterYaml`) and
+use `js-yaml` with a schema that keeps numbers as text, because a 19-digit room id does not fit a
+JavaScript number. Covered by `tests/importer-yaml.test.ts`.
+
 **Preview before sending.** `importer:preview` runs the child with `previewOnly: true` (`previewImport` in `gui.ts`): it loads the file and plans the import, emits one `plan` event (`PlanSummary`: counts, the box from/to, container item-slot and command-block numbers, the blocks that cannot be written with a reason each, warnings) and exits. The container-slot count includes both plain items written by `replaceitem` and NBT items rebuilt through the console workbench. It does not log in or connect, so it works without an account. The panel shows it as a check page (target, area, dimension, contents, overwrite risk, the list of what will not be written) and only starts the import after the overwrite box is ticked. The importer never switches dimension: everything goes into the dimension the bot joins in, and the page says so.
 
 **Result groups.** The panel sorts a finished run into four groups (`src/plugins/importer/result.ts`): *confirmed* (commands and container slots the server answered, signs read back with the same text), *failed* (the run stopped, commands never sent, command-block contents never written, signs that could not be written), *skipped* (what the planner could not write, entities) and *not confirmed* (refused commands, which can mean "already there", commands without an answer, command blocks that were only sent, signs without a matching read-back). The banner says success only when nothing is left in the last three groups; since the server never answers command-block writes, a structure with command blocks always ends as "sent, not confirmed". The copy-log buttons hide the typed server and account values, phone numbers, long ids, tokens, addresses and user names in paths (`redact.ts`).
 
 IPC channels: `importer:preview`, `importer:terminal-send`, `importer:status`, `importer:save-credentials`, `importer:clear-credentials`,
-`importer:login`, `importer:forget-session`, `importer:pick-file`, `importer:start`,
+`importer:login`, `importer:forget-session`, `importer:pick-file`, `importer:pick-yaml`, `importer:start`,
 `importer:cancel`, plus the `importer:event` stream.
 
 ## Credentials, session, device and keys
