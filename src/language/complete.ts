@@ -30,6 +30,8 @@ export interface Scene {
   rotations: string[];
   handles: string[];
   names: string[];
+  /** The names of players: the only ones a command accepts without a selector. */
+  players?: string[];
   tags: string[];
   objectives: string[];
   chains: string[];
@@ -64,6 +66,7 @@ export function sceneFrom(text: string, program: Program, structures: string[] =
     rotations: uniq(all(/^\s*(\w+)\s*=\s*(?:rot\(|\(\s*[^(),]*,[^(),]*\)\s*(?:#.*)?$)/gm)),
     handles: uniq(all(/^\s*(\w+)\s*=\s*ent\(/gm)),
     names: uniq(program.entities.flatMap((e) => (e.name ? [e.name] : []))),
+    players: uniq(program.entities.flatMap((e) => (e.name && e.type === 'minecraft:player' ? [e.name] : []))),
     tags: uniq([...program.entities.flatMap((e) => e.tags), ...all(/\btag\s+\S+\s+add\s+([\w:.-]+)/g), ...all(/\btag=([\w:.-]+)/g)]),
     objectives: uniq(all(/scoreboard\s+objectives\s+add\s+([\w.-]+)/g)),
     chains: program.chains.map((c) => c.name),
@@ -168,7 +171,7 @@ function leafCandidates(leaf: Leaf, scene: Scene): Candidate[] {
   }
   switch (leaf.t) {
     case 'target':
-      return [...['@s', '@a', '@e', '@p', '@r', '@n'].map((s) => c(s, 'value', 'selector')), ...scene.names.map((n) => c(n, 'value', 'entity name'))];
+      return [...['@s', '@a', '@e', '@p', '@r', '@n'].map((s) => c(s, 'value', 'selector')), ...(scene.players ?? []).map((n) => c(n, 'value', 'player name'))];
     case 'coord':
       return [c('~', 'value', 'relative'), c('^', 'value', 'local'), ...(leaf.name.endsWith(' x') ? scene.positions.map((p) => c(`\${${p}}`, 'variable', 'position (three coordinates)')) : [])];
     case 'coord3':

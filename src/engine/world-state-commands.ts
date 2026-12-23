@@ -289,7 +289,8 @@ export function querytarget({ tokens, ctx, env }: Cmd): number {
     trace(env, ctx, `querytarget ${tokens[1].text}: no targets`, 'no_targets');
     return 0;
   }
-  const data = found.map((e) => ({ dimension: 0, id: e.id - 4294967296, position: { x: e.pos[0], y: e.pos[1], z: e.pos[2] }, uniqueId: uuidOf(e.id), yRot: e.rot[0] }));
+  // A player's y is that of the eyes: 7.620009899139404 for one standing at 6 (probe pack 03, T09).
+  const data = found.map((e) => ({ dimension: 0, id: e.id - 4294967296, position: { x: e.pos[0], y: e.type === 'minecraft:player' ? Math.fround(e.pos[1] + 1.62001) : e.pos[1], z: e.pos[2] }, uniqueId: uuidOf(e.id), yRot: e.rot[0] }));
   chat(env, `Target data:${gameJson(data)}`);
   return found.length;
 }

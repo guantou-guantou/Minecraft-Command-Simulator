@@ -29,9 +29,13 @@ test('completions offer command names after a slash and replace the typed prefix
   assert.equal(text.slice(c.from, c.to), 'gam');
 });
 
-test('completions offer the entity names declared in the script', () => {
-  const { text, offset } = at('zed = ent(type=zombie, pos=(0, 0, 0), name=Zed)\n/kill Z|');
-  assert.ok(completions(text, offset).items.some((i) => i.label === 'Zed'));
+test('completions offer player names as targets, but not the names of other entities', () => {
+  // A bare name only ever means a player (probe pack 03, D11).
+  const offered = (type: string) => {
+    const { text, offset } = at(`zed = ent(type=${type}, pos=(0, 0, 0), name=Zed)\n/kill Z|`);
+    return completions(text, offset).items.some((i) => i.label === 'Zed');
+  };
+  assert.deepEqual([offered('player'), offered('zombie')], [true, false]);
 });
 
 test('hover explains a command word', () => {

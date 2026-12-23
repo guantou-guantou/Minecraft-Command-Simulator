@@ -68,7 +68,7 @@ const titleBody = (text: string): G => A(L('clear'), L('reset'), S(L('times'), i
 
 const slotTail = S(V('word', 'slot') , int('slot id'), O(KW('mode', ['destroy', 'keep'])), itemTail);
 
-const tpTail = S(O(A(S(L('facing'), A(pos('facing position'), target('facing entity'))), rotPair)), O(KW('checkForBlocks', ['true', 'false'])));
+const tpTail = S(O(A(S(L('facing'), A(pos('facing position'), target('facing entity'))), rotPair, V('rotvalue', 'yRot'))), O(KW('checkForBlocks', ['true', 'false'])));
 
 export const COMMANDS: Record<string, () => G> = {
   execute,
@@ -264,7 +264,7 @@ const VALID: Record<ValType, (t: string) => boolean> = {
   int: (t) => INTERP.test(t) || /^-?\d+$/.test(t),
   float: (t) => INTERP.test(t) || new RegExp(`^${NUM}$`).test(t),
   bool: (t) => t === 'true' || t === 'false',
-  coord: (t) => INTERP.test(t) || new RegExp(`^[~^]?(${NUM.slice(0)})?$`).test(t) && t !== '' && t !== '-',
+  coord: (t) => INTERP.test(t) || new RegExp(`^(?:[~^]?(${NUM})?|\\+${NUM})$`).test(t) && t !== '' && t !== '-',
   coord3: (t) => INTERP.test(t) || new RegExp(`^([~^]${NUM}?|${NUM}){3}$`).test(t) || /^([~^](-?[\d.]+)?){3}$/.test(t),
   rotvalue: (t) => INTERP.test(t) || new RegExp(`^~?(${NUM})?$`).test(t) && t !== '' && t !== '-',
   rotpair: (t) => INTERP.test(t),

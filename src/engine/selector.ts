@@ -70,7 +70,8 @@ export function isSingleSelector(text: string): boolean {
 export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
   if (!text.startsWith('@')) {
     const name = unquote(text);
-    return world.entities.filter((e) => e.name === name);
+    // A name without @ means a player, never another entity with that name tag (probe pack 03, D11).
+    return world.entities.filter((e) => e.type === 'minecraft:player' && e.name === name);
   }
   const m = /^@([a-z]+)(?:\[(.*)\])?$/s.exec(text);
   if (!m) throw syntax(`Invalid selector: ${text}`);

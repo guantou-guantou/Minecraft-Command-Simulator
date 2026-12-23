@@ -14,6 +14,8 @@ test('tp facing a position or entity, and checkForBlocks', () => {
   const run = (c: string) => s.runCommand(c, null, [0, 0, 0]);
   assert.equal(run('/tp @e[name=a] 0.0 64 0.0 facing 10.0 64 0.0'), true);
   assert.deepEqual(a().rot, [-90, 0]);
+  assert.equal(run('/tp @e[name=a] 3.0 64 3.0 abc'), false);
+  assert.deepEqual(a().pos, [0, 64, 0]); // a wrong rotation must not move anyone
   assert.equal(run('/tp @e[name=a] 0.0 64 0.0 facing @e[name=cow]'), true);
   assert.deepEqual(a().rot, [-90, 0]);
   assert.equal(run('/tp @e[name=a] 0.0 64 0.0 facing 0.0 64 10.0 true'), true);

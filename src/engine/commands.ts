@@ -4,7 +4,8 @@ import {
   anchoredOrigin, box, checkVolume, eyeHeight, floorVec, fmt, isCoordToken, lookRot, matchBlock, readAngle, readBlock,
   readCoords, sameBlock, syntax, trace,
 } from './args.ts';
-import { clampPitch, wrapYaw } from './geometry.ts';
+import { isBlocked } from './collision.ts';
+import { clampPitch, clampTpPitch, wrapYaw } from './geometry.ts';
 import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
@@ -86,12 +87,13 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
         const sel = need(i + 2, 'target');
         return branch(
           src, tokens, i + 3, ctx, env, resolveTargets(sel, ctx, env.world), `positioned as ${sel}`,
-          (e) => ({ ...ctx, pos: [...e.pos] }), (e) => `positioned as ${label(e)}: position ${fmt(e.pos)}`,
+          (e) => ({ ...ctx, pos: [...e.pos], anchor: 'feet' }), (e) => `positioned as ${label(e)}: position ${fmt(e.pos)}`,
         );
       }
       const { pos, next } = readCoords(tokens, i + 1, ctx);
       trace(env, ctx, `positioned ${fmt(pos)}`);
-      return executeFrom(src, tokens, next, { ...ctx, pos }, env);
+      // The eye height is in the new position now, it does not count again (probe pack 03, A18 and A19).
+      return executeFrom(src, tokens, next, { ...ctx, pos, anchor: 'feet' }, env);
     }
     case 'rotated': {
       if (tokens[i + 1]?.text === 'as') {
@@ -110,11 +112,12 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
         const sel = need(i + 2, 'target');
         const anchor = need(i + 3, 'anchor (eyes or feet)');
         if (anchor !== 'eyes' && anchor !== 'feet') throw syntax(`execute facing entity: anchor must be eyes or feet, got "${anchor}"`);
-        const from = anchoredOrigin(ctx);
+        // An `anchored eyes` before it is ignored and gone afterwards (probe pack 03, B17).
+        const from = ctx.pos;
         const point = (e: Entity): Vec3 => [e.pos[0], e.pos[1] + (anchor === 'eyes' ? eyeHeight(e.type) : 0), e.pos[2]];
         return branch(
           src, tokens, i + 4, ctx, env, resolveTargets(sel, ctx, env.world), `facing entity ${sel} ${anchor}`,
-          (e) => ({ ...ctx, rot: lookRot(from, point(e)) }),
+          (e) => ({ ...ctx, rot: lookRot(from, point(e)), anchor: 'feet' }),
           (e) => `facing ${label(e)} (${anchor}): rotation ${fmt(lookRot(from, point(e)))}`,
         );
       }
@@ -243,9 +246,13 @@ export function tag({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env 
   return done.length;
 }
 
+/** Texts of the game; the Chinese ones are in src/ui/gameText.ts (probe pack 03). */
+const NO_TARGETS = 'No targets matched selector';
+const TOO_MANY = 'Too many targets matched selector';
+
 export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }): number {
   const needExecutor = () => {
-    if (!ctx.executor) throw new CommandError('failed', 'teleport without a victim needs an executor');
+    if (!ctx.executor) throw new CommandError('failed', NO_TARGETS);
     return [ctx.executor];
   };
   if (!tokens[1]) throw syntax('Usage: tp [victim] <x y z | destination> [yRot] [xRot]');
@@ -267,15 +274,13 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
   let pitch: Token | undefined;
   let look: Vec3 | null = null;
   let checkTok: Token | undefined;
-  let to: { pos: Vec3; rot: [number, number] } | null = null;
+  let to: { pos: Vec3; rot: [number, number]; name: string } | null = null;
   if (dest) {
     const ds = resolveTargets(dest.text, ctx, env.world);
-    if (ds.length > 1) throw new CommandError('failed', 'tp destination must be a single entity');
-    if (!ds.length) {
-      trace(env, ctx, `tp: no destination matches ${dest.text}`, 'no_targets');
-      return 0;
-    }
-    to = { pos: [...ds[0].pos], rot: [...ds[0].rot] };
+    if (ds.length > 1) throw new CommandError('failed', TOO_MANY);
+    if (!ds.length) throw new CommandError('failed', NO_TARGETS);
+    // The yaw comes along, the pitch becomes 0 (probe pack 03, B21 and D13).
+    to = { pos: [...ds[0].pos], rot: [ds[0].rot[0], 0], name: shownName(ds[0]) };
     checkTok = tokens[dest === tokens[1] ? 2 : 3];
   } else {
     const read = readCoords(tokens, at, ctx);
@@ -290,34 +295,32 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
         k = r.next;
       } else {
         const fs = resolveTargets(tokens[k].text, ctx, env.world);
-        if (fs.length > 1) throw new CommandError('failed', 'tp facing needs a single entity');
-        if (!fs.length) {
-          trace(env, ctx, `tp: no entity matches ${tokens[k].text}`, 'no_targets');
-          return 0;
-        }
+        if (fs.length > 1) throw new CommandError('failed', TOO_MANY);
+        if (!fs.length) throw new CommandError('failed', NO_TARGETS);
         look = [...fs[0].pos];
         k++;
       }
     } else if (tokens[k] && tokens[k].text !== 'true' && tokens[k].text !== 'false') {
-      [yaw, pitch] = [tokens[k], tokens[k + 1]];
-      k += 2;
+      yaw = tokens[k++];
+      if (tokens[k] && tokens[k].text !== 'true' && tokens[k].text !== 'false') pitch = tokens[k++];
     }
     checkTok = tokens[k];
   }
   if (checkTok && checkTok.text !== 'true' && checkTok.text !== 'false') throw syntax(`tp: checkForBlocks must be true or false, got "${checkTok.text}"`);
   const checkBlocks = checkTok?.text === 'true';
-  if (!victims.length) {
-    trace(env, ctx, `tp: no targets for ${tokens[1].text}`, 'no_targets');
-    return 0;
-  }
+  if (!victims.length) throw new CommandError('failed', NO_TARGETS);
+  // Read before anyone moves, so that a wrong rotation leaves everything in place.
+  const newYaw = yaw && wrapYaw(readAngle(yaw, ctx.rot[0]));
+  // A yaw without a pitch means `~` for the pitch: that of the execution, not of the victim (probe pack 03, B03 and the chat part).
+  const newPitch = yaw && clampTpPitch(pitch ? readAngle(pitch, ctx.rot[1]) : ctx.rot[1]);
+  const where = to ? to.name : pos!.map((v) => v.toFixed(2)).join(', ');
   const moved: Entity[] = [];
   for (const v of victims) {
     const oldPos = fmt(v.pos);
     const oldRot = fmt(v.rot);
     if (checkBlocks) {
       const dp = to ? to.pos : pos!;
-      const cell = dp.map(Math.floor) as Vec3;
-      const blocked = [cell, [cell[0], cell[1] + 1, cell[2]] as Vec3].some((c) => env.world.inRegion(c) && env.world.getBlock(c, ctxDim(ctx)) !== AIR);
+      const blocked = isBlocked(env.world, v.type, dp, ctxDim(ctx));
       if (blocked) {
         trace(env, ctx, `tp: ${label(v)} was not teleported, the destination is blocked`, 'failed');
         continue;
@@ -330,9 +333,12 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
       v.rot = [...to.rot];
     } else {
       v.pos = [...pos!];
-      if (yaw) v.rot[0] = wrapYaw(readAngle(yaw, ctx.rot[0]));
-      if (pitch) v.rot[1] = clampPitch(readAngle(pitch, ctx.rot[1]));
-      if (look) v.rot = lookRot(v.pos, look);
+      if (newYaw !== undefined) v.rot[0] = newYaw;
+      if (newPitch !== undefined) v.rot[1] = newPitch;
+      if (look) {
+        const [y, p] = lookRot(v.pos, look);
+        v.rot = [y, clampTpPitch(p)];
+      }
     }
     moved.push(v);
     env.emit({
@@ -340,9 +346,9 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
       what: `moved ${oldPos} -> ${fmt(v.pos)}, rotation ${oldRot} -> ${fmt(v.rot)}${oldDim !== v.dim ? `; dimension ${oldDim} -> ${v.dim}` : ''}`,
     });
   }
-  if (!moved.length) throw new CommandError('failed', 'tp: no target could be teleported');
-  // The form for a position is verified in game; the one for a destination entity is not, so it prints nothing.
-  if (!to) feedback(env, `Teleported ${moved.map(shownName).join(', ')} to ${pos!.map((v) => v.toFixed(2)).join(', ')}`);
+  if (!moved.length) throw new CommandError('failed', `Unable to teleport ${victims.map(shownName).join(', ')} to ${(to ? to.pos : pos!).map((v) => v.toFixed(2)).join(', ')} because the area isn't clear of blocks`);
+  for (const v of moved) if (v.type === 'minecraft:player') env.emit({ type: 'chat', kind: 'system', tick: env.tick, line: env.line, sender: null, to: shownName(v), text: `You have been teleported to ${where}` });
+  feedback(env, `Teleported ${moved.map(shownName).join(', ')} to ${where}`);
   return moved.length;
 }
 

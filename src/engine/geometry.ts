@@ -4,6 +4,8 @@ const RAD = Math.PI / 180;
 const clean = (n: number) => Math.round(n * 1e9) / 1e9;
 
 export const wrapYaw = (y: number) => ((((y + 180) % 360) + 360) % 360) - 180;
+/** The pitch `tp` can give: from about -89 (probe pack 03: at least -89, less than -88) to 90. */
+export const clampTpPitch = (p: number) => Math.max(-89, Math.min(90, p));
 export const clampPitch = (p: number) => Math.max(-90, Math.min(90, p));
 
 export function localPos(pos: Vec3, rot: [number, number], [left, up, forward]: Vec3): Vec3 {

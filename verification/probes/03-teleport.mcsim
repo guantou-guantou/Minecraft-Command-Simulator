@@ -1,0 +1,1042 @@
+# 游戏内核对 · 探测包 03：坐标和传送
+#
+# 必须粘贴到 -1 0 -13：测量的基准面和传送目的地都是绝对坐标。填写方法见同名 .md 文件。
+# 从北往南 5 个按钮：A 组、B 组、C 组、D 组、清理。每组自己准备数据，可以单独重测。
+#
+# 每个编号有自己的实体，起点都是 20.5 5.0 10.5，偏航 90、俯仰 20。被测指令后面的有条件方块在成功时打印「成功」。
+# 一组测完后统一测量所有实体（和 01b 一样用二分法，见各组的注释），再各打印一行坐标和朝向。
+# 全部在同一个游戏刻里完成，实体来不及下落或互相推动。
+
+fill(type=stone, from=(-1, 0, -13), to=(40, 0, 21))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# C 组的障碍物
+block(type=stone, pos=(5, 1, 18))
+block(type=stone, pos=(8, 2, 18))
+block(type=stone, pos=(12, 1, 18))
+block(type=white_carpet, pos=(14, 1, 18))
+block(type=stone_block_slab, pos=(17, 1, 18))
+block(type=torch, pos=(20, 1, 18))
+block(type=stone, pos=(23, 3, 18))
+
+# ---------- 按钮 5：清理 ----------
+block(type=stone_button, pos=(0, 2, 15), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 15), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives remove vp_p
+    /say ==== 已清理 ====
+
+# ---------- 按钮 4：D 组 ----------
+# 目标、目的地和回执
+block(type=stone_button, pos=(0, 2, 13), states=["facing_direction"=1])
+chain targets(pos=(0, 1, 13), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives remove vp_p
+    /scoreboard objectives add vp_x dummy
+    /scoreboard objectives add vp_y dummy
+    /scoreboard objectives add vp_z dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard objectives add vp_p dummy
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D03
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D04
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D05a
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D05b
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D06a
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D06b
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D07
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D08
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D09
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D10
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D11
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D12
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D13
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D14
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned D15
+    /execute positioned 20.5 5.0 10.5 run tag @e[r=0.5,type=!player,type=!item] add vp_m
+    /tag @e[name=D05a] add vp_d5
+    /tag @e[name=D05b] add vp_d5
+    /tag @e[name=D06a] add vp_d6
+    /tag @e[name=D06b] add vp_d6
+    /summon armor_stand 15.5 5.0 10.5 -60 15 minecraft:entity_spawned T1
+    /summon armor_stand 15.5 7.0 12.5 0 0 minecraft:entity_spawned T2
+    /tag @e[name=T1] add vp_t
+    /tag @e[name=T2] add vp_t
+    /tag @e[tag=vp_m] add vp
+    /tag @e[tag=vp_t] add vp
+    cb(facing=north)
+    /scoreboard players set @e[tag=vp_m] vp_x 0
+    cb(facing=west)
+    /scoreboard players set @e[tag=vp_m] vp_y 0
+    /scoreboard players set @e[tag=vp_m] vp_z 0
+    /scoreboard players set @e[tag=vp_m] vp_w 0
+    /scoreboard players set @e[tag=vp_m] vp_p 0
+    /execute if block 0 1 13 command_block run say 粘贴位置正确
+    /gamerule commandblockoutput true
+    /say ==== D 组开始 ====
+    /tp @e[name=vp_none] 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    /tp 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    /execute as @e[name=D03] run tp 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    /execute as @e[name=D04] run tp @e[name=T1,c=1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    /tp @e[tag=vp_d5] 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tp @e[tag=vp_d6] @e[name=T1,c=1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tp @e[name=D07] @e[tag=vp_t]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    /tp @e[name=D08] @e[name=T1,c=1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    /tp @e[name=D09] @e[name=T1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /tp @e[name=D10] @e[name=vp_none]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D10 成功"}]}
+    /tp @e[name=D11] T1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D11 成功"}]}
+    /teleport @e[name=D12] 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D12 成功"}]}
+    /tp @e[name=D13] @e[name=D13]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D13 成功"}]}
+    /tp @e[name=D14] 10 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D14 成功"}]}
+    /tp @e[name=D15] 10.5 5.0 10.5 abc
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D15 成功"}]}
+    /gamerule commandblockoutput false
+    # 偏航、俯仰二分：不小于「下限+S」就减 S，并把 S 记到分数上
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run scoreboard players add @s vp_w 180
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run tp @s ~ ~ ~ ~-180 ~
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run scoreboard players add @s vp_w 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run tp @s ~ ~ ~ ~-90 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run scoreboard players add @s vp_w 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run tp @s ~ ~ ~ ~-45 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run scoreboard players add @s vp_w 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run tp @s ~ ~ ~ ~-23 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run scoreboard players add @s vp_w 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run tp @s ~ ~ ~ ~-12 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run scoreboard players add @s vp_w 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run tp @s ~ ~ ~ ~-6 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run scoreboard players add @s vp_w 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run tp @s ~ ~ ~ ~-3 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run scoreboard players add @s vp_w 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run tp @s ~ ~ ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run scoreboard players add @s vp_w 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run tp @s ~ ~ ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run scoreboard players add @s vp_p 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run tp @s ~ ~ ~ ~ ~-90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run scoreboard players add @s vp_p 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run tp @s ~ ~ ~ ~ ~-45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run scoreboard players add @s vp_p 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run tp @s ~ ~ ~ ~ ~-23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run scoreboard players add @s vp_p 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run tp @s ~ ~ ~ ~ ~-12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run scoreboard players add @s vp_p 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run tp @s ~ ~ ~ ~ ~-6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run scoreboard players add @s vp_p 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run tp @s ~ ~ ~ ~ ~-3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run scoreboard players add @s vp_p 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run tp @s ~ ~ ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run scoreboard players add @s vp_p 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run tp @s ~ ~ ~ ~ ~-1
+    # x 二分：离基准面 -16.0 ~ ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] run scoreboard players add @s vp_x 3200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] at @s run tp @s ~-32 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] run scoreboard players add @s vp_x 1600
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] at @s run tp @s ~-16 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] run scoreboard players add @s vp_x 800
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] at @s run tp @s ~-8 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] run scoreboard players add @s vp_x 400
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] at @s run tp @s ~-4 ~ ~
+    cb(facing=west)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] run scoreboard players add @s vp_x 200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] at @s run tp @s ~-2 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] run scoreboard players add @s vp_x 100
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] at @s run tp @s ~-1 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] run scoreboard players add @s vp_x 50
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] at @s run tp @s ~-0.5 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] run scoreboard players add @s vp_x 25
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] at @s run tp @s ~-0.25 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] run scoreboard players add @s vp_x 13
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] at @s run tp @s ~-0.13 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] run scoreboard players add @s vp_x 7
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] at @s run tp @s ~-0.07 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] run scoreboard players add @s vp_x 4
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] at @s run tp @s ~-0.04 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] run scoreboard players add @s vp_x 2
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] at @s run tp @s ~-0.02 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] run scoreboard players add @s vp_x 1
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] at @s run tp @s ~-0.01 ~ ~
+    # y 二分：离基准面 ~ 0.0 ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] run scoreboard players add @s vp_y 800
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] at @s run tp @s ~ ~-8 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] run scoreboard players add @s vp_y 400
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] at @s run tp @s ~ ~-4 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] run scoreboard players add @s vp_y 200
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] at @s run tp @s ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] run scoreboard players add @s vp_y 100
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] at @s run tp @s ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] run scoreboard players add @s vp_y 50
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] at @s run tp @s ~ ~-0.5 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] run scoreboard players add @s vp_y 25
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] at @s run tp @s ~ ~-0.25 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] run scoreboard players add @s vp_y 13
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] at @s run tp @s ~ ~-0.13 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] run scoreboard players add @s vp_y 7
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] at @s run tp @s ~ ~-0.07 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] run scoreboard players add @s vp_y 4
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] at @s run tp @s ~ ~-0.04 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] run scoreboard players add @s vp_y 2
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] at @s run tp @s ~ ~-0.02 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] run scoreboard players add @s vp_y 1
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] at @s run tp @s ~ ~-0.01 ~
+    # z 二分：离基准面 ~ ~ -32.0 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] run scoreboard players add @s vp_z 3200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] at @s run tp @s ~ ~ ~-32
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] run scoreboard players add @s vp_z 1600
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] at @s run tp @s ~ ~ ~-16
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] run scoreboard players add @s vp_z 800
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] at @s run tp @s ~ ~ ~-8
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] run scoreboard players add @s vp_z 400
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] at @s run tp @s ~ ~ ~-4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] run scoreboard players add @s vp_z 200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] at @s run tp @s ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] run scoreboard players add @s vp_z 100
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] at @s run tp @s ~ ~ ~-1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] run scoreboard players add @s vp_z 50
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] at @s run tp @s ~ ~ ~-0.5
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] run scoreboard players add @s vp_z 25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] at @s run tp @s ~ ~ ~-0.25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] run scoreboard players add @s vp_z 13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] at @s run tp @s ~ ~ ~-0.13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] run scoreboard players add @s vp_z 7
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] at @s run tp @s ~ ~ ~-0.07
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] run scoreboard players add @s vp_z 4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] at @s run tp @s ~ ~ ~-0.04
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] run scoreboard players add @s vp_z 2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] at @s run tp @s ~ ~ ~-0.02
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] run scoreboard players add @s vp_z 1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] at @s run tp @s ~ ~ ~-0.01
+    /scoreboard players remove @e[tag=vp_m] vp_w 180
+    /scoreboard players remove @e[tag=vp_m] vp_p 90
+    /scoreboard players remove @e[tag=vp_m] vp_x 1600
+    /scoreboard players remove @e[tag=vp_m] vp_z 3200
+    /gamerule commandblockoutput true
+    /execute as @e[name=D03,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D03 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D04,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D04 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D05a,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D05a x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D05b,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D05b x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D06a,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D06a x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D06b,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D06b x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D07,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D07 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D08,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D08 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    cb(facing=north)
+    /execute as @e[name=D09,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D09 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    cb(facing=west)
+    /execute as @e[name=D10,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D10 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D11,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D11 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D12,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D12 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D13,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D13 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D14,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D14 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=D15,tag=vp_m] run tellraw @a {"rawtext":[{"text":"D15 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# ---------- 按钮 3：C 组 ----------
+# checkForBlocks
+block(type=stone_button, pos=(0, 2, 6), states=["facing_direction"=1])
+chain blocked(pos=(0, 1, 6), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives remove vp_p
+    /scoreboard objectives add vp_x dummy
+    /scoreboard objectives add vp_y dummy
+    /scoreboard objectives add vp_z dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard objectives add vp_p dummy
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C01
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C02
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C03
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C04
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C05
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C06
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C07
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C08
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C09
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C10
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C11
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned C12
+    /execute positioned 20.5 5.0 10.5 run tag @e[r=0.5,type=!player,type=!item] add vp_m
+    /summon armor_stand 5.5 1.0 18.5 0 0 minecraft:entity_spawned T1
+    /tag @e[name=T1] add vp_t
+    /tag @e[tag=vp_m] add vp
+    /tag @e[tag=vp_t] add vp
+    /scoreboard players set @e[tag=vp_m] vp_x 0
+    /scoreboard players set @e[tag=vp_m] vp_y 0
+    /scoreboard players set @e[tag=vp_m] vp_z 0
+    /scoreboard players set @e[tag=vp_m] vp_w 0
+    /scoreboard players set @e[tag=vp_m] vp_p 0
+    /execute if block 0 1 6 command_block run say 粘贴位置正确
+    /gamerule commandblockoutput true
+    /say ==== C 组开始 ====
+    /tag @e[tag=vp_none] add vp
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=west)
+    /tp @e[name=C01] 2.5 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    /tp @e[name=C02] 5.5 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 成功"}]}
+    /tp @e[name=C03] 8.5 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /tp @e[name=C04] 11.8 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    /tp @e[name=C05] 14.5 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /tp @e[name=C06] 17.5 1.5 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /tp @e[name=C07] 20.5 1.0 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /tp @e[name=C08] 23.5 1.5 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /tp @e[name=C09] 26.5 0.9 18.5 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /tp @e[name=C10] 5.5 1.0 18.5 false
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C10 成功"}]}
+    /tp @e[name=C11] 5.5 1.0 18.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C11 成功"}]}
+    /tp @e[name=C12] @e[name=T1,c=1] true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C12 成功"}]}
+    /gamerule commandblockoutput false
+    # 偏航、俯仰二分：不小于「下限+S」就减 S，并把 S 记到分数上
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run scoreboard players add @s vp_w 180
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run tp @s ~ ~ ~ ~-180 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run scoreboard players add @s vp_w 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run tp @s ~ ~ ~ ~-90 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run scoreboard players add @s vp_w 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run tp @s ~ ~ ~ ~-45 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run scoreboard players add @s vp_w 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run tp @s ~ ~ ~ ~-23 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run scoreboard players add @s vp_w 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run tp @s ~ ~ ~ ~-12 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run scoreboard players add @s vp_w 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run tp @s ~ ~ ~ ~-6 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run scoreboard players add @s vp_w 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run tp @s ~ ~ ~ ~-3 ~
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run scoreboard players add @s vp_w 2
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run tp @s ~ ~ ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run scoreboard players add @s vp_w 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run tp @s ~ ~ ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run scoreboard players add @s vp_p 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run tp @s ~ ~ ~ ~ ~-90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run scoreboard players add @s vp_p 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run tp @s ~ ~ ~ ~ ~-45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run scoreboard players add @s vp_p 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run tp @s ~ ~ ~ ~ ~-23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run scoreboard players add @s vp_p 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run tp @s ~ ~ ~ ~ ~-12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run scoreboard players add @s vp_p 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run tp @s ~ ~ ~ ~ ~-6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run scoreboard players add @s vp_p 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run tp @s ~ ~ ~ ~ ~-3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run scoreboard players add @s vp_p 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run tp @s ~ ~ ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run scoreboard players add @s vp_p 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run tp @s ~ ~ ~ ~ ~-1
+    # x 二分：离基准面 -16.0 ~ ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] run scoreboard players add @s vp_x 3200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] at @s run tp @s ~-32 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] run scoreboard players add @s vp_x 1600
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] at @s run tp @s ~-16 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] run scoreboard players add @s vp_x 800
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] at @s run tp @s ~-8 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] run scoreboard players add @s vp_x 400
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] at @s run tp @s ~-4 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] run scoreboard players add @s vp_x 200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] at @s run tp @s ~-2 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] run scoreboard players add @s vp_x 100
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] at @s run tp @s ~-1 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] run scoreboard players add @s vp_x 50
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] at @s run tp @s ~-0.5 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] run scoreboard players add @s vp_x 25
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] at @s run tp @s ~-0.25 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] run scoreboard players add @s vp_x 13
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] at @s run tp @s ~-0.13 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] run scoreboard players add @s vp_x 7
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] at @s run tp @s ~-0.07 ~ ~
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] run scoreboard players add @s vp_x 4
+    cb(facing=west)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] at @s run tp @s ~-0.04 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] run scoreboard players add @s vp_x 2
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] at @s run tp @s ~-0.02 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] run scoreboard players add @s vp_x 1
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] at @s run tp @s ~-0.01 ~ ~
+    # y 二分：离基准面 ~ 0.0 ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] run scoreboard players add @s vp_y 800
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] at @s run tp @s ~ ~-8 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] run scoreboard players add @s vp_y 400
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] at @s run tp @s ~ ~-4 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] run scoreboard players add @s vp_y 200
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] at @s run tp @s ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] run scoreboard players add @s vp_y 100
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] at @s run tp @s ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] run scoreboard players add @s vp_y 50
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] at @s run tp @s ~ ~-0.5 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] run scoreboard players add @s vp_y 25
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] at @s run tp @s ~ ~-0.25 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] run scoreboard players add @s vp_y 13
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] at @s run tp @s ~ ~-0.13 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] run scoreboard players add @s vp_y 7
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] at @s run tp @s ~ ~-0.07 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] run scoreboard players add @s vp_y 4
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] at @s run tp @s ~ ~-0.04 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] run scoreboard players add @s vp_y 2
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] at @s run tp @s ~ ~-0.02 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] run scoreboard players add @s vp_y 1
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] at @s run tp @s ~ ~-0.01 ~
+    # z 二分：离基准面 ~ ~ -32.0 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] run scoreboard players add @s vp_z 3200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] at @s run tp @s ~ ~ ~-32
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] run scoreboard players add @s vp_z 1600
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] at @s run tp @s ~ ~ ~-16
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] run scoreboard players add @s vp_z 800
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] at @s run tp @s ~ ~ ~-8
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] run scoreboard players add @s vp_z 400
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] at @s run tp @s ~ ~ ~-4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] run scoreboard players add @s vp_z 200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] at @s run tp @s ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] run scoreboard players add @s vp_z 100
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] at @s run tp @s ~ ~ ~-1
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] run scoreboard players add @s vp_z 50
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] at @s run tp @s ~ ~ ~-0.5
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] run scoreboard players add @s vp_z 25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] at @s run tp @s ~ ~ ~-0.25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] run scoreboard players add @s vp_z 13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] at @s run tp @s ~ ~ ~-0.13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] run scoreboard players add @s vp_z 7
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] at @s run tp @s ~ ~ ~-0.07
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] run scoreboard players add @s vp_z 4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] at @s run tp @s ~ ~ ~-0.04
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] run scoreboard players add @s vp_z 2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] at @s run tp @s ~ ~ ~-0.02
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] run scoreboard players add @s vp_z 1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] at @s run tp @s ~ ~ ~-0.01
+    /scoreboard players remove @e[tag=vp_m] vp_w 180
+    /scoreboard players remove @e[tag=vp_m] vp_p 90
+    /scoreboard players remove @e[tag=vp_m] vp_x 1600
+    /scoreboard players remove @e[tag=vp_m] vp_z 3200
+    /gamerule commandblockoutput true
+    /execute as @e[name=C01,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C01 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C02,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C02 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C03,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C03 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C04,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C04 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C05,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C05 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C06,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C06 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C07,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C07 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C08,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C08 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C09,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C09 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C10,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C10 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C11,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C11 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=C12,tag=vp_m] run tellraw @a {"rawtext":[{"text":"C12 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 2：B 组 ----------
+# 朝向
+block(type=stone_button, pos=(0, 2, 0), states=["facing_direction"=1])
+chain rotation(pos=(0, 1, 0), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives remove vp_p
+    /scoreboard objectives add vp_x dummy
+    /scoreboard objectives add vp_y dummy
+    /scoreboard objectives add vp_z dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard objectives add vp_p dummy
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B01
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B02
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B03
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B04
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B05
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B06
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B07
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B08
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B09
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B10
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B11
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B12
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B13
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B14
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B15
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B16
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B17
+    /summon wolf 20.5 5.0 10.5 90 20 minecraft:entity_spawned B18
+    /summon wolf 20.5 5.0 10.5 90 20 minecraft:entity_spawned B19
+    /summon wolf 20.5 5.0 10.5 90 20 minecraft:entity_spawned B20
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B21
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B22
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned B23
+    /execute positioned 20.5 5.0 10.5 run tag @e[r=0.5,type=!player,type=!item] add vp_m
+    /summon armor_stand 15.5 5.0 10.5 0 0 minecraft:entity_spawned T1
+    /summon armor_stand 15.5 7.0 12.5 -60 15 minecraft:entity_spawned T2
+    cb(facing=north)
+    /tag @e[name=T1] add vp_t
+    cb(facing=west)
+    /tag @e[name=T2] add vp_t
+    /tag @e[tag=vp_m] add vp
+    /tag @e[tag=vp_t] add vp
+    /scoreboard players set @e[tag=vp_m] vp_x 0
+    /scoreboard players set @e[tag=vp_m] vp_y 0
+    /scoreboard players set @e[tag=vp_m] vp_z 0
+    /scoreboard players set @e[tag=vp_m] vp_w 0
+    /scoreboard players set @e[tag=vp_m] vp_p 0
+    /execute if block 0 1 0 command_block run say 粘贴位置正确
+    /gamerule commandblockoutput true
+    /say ==== B 组开始 ====
+    /tp @e[name=B01] 10.5 5.0 10.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /tp @e[name=B02] 10.5 5.0 10.5 45 30
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /tp @e[name=B03] 10.5 5.0 10.5 45
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /tp @e[name=B04] 10.5 5.0 10.5 ~45 ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /execute as @e[name=B05] at @s run tp @s 10.5 5.0 10.5 ~45 ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /tp @e[name=B06] 10.5 5.0 10.5 270 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /tp @e[name=B07] 10.5 5.0 10.5 180 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /tp @e[name=B08] 10.5 5.0 10.5 725 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /tp @e[name=B09] 10.5 5.0 10.5 0 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /tp @e[name=B10] 10.5 5.0 10.5 0 -100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B10 成功"}]}
+    /execute rotated 30 20 run tp @e[name=B11] 10.5 5.0 10.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B11 成功"}]}
+    /execute rotated 30 20 run tp @e[name=B12] 10.5 5.0 10.5 ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B12 成功"}]}
+    /tp @e[name=B13] 10.5 5.0 10.5 facing 15.5 5.0 15.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B13 成功"}]}
+    /tp @e[name=B14] 10.5 5.0 10.5 facing 15.5 9.0 10.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B14 成功"}]}
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=east)
+    /tp @e[name=B15] 10.5 5.0 10.5 facing @e[name=T1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B15 成功"}]}
+    /execute positioned 10.5 5.0 10.5 facing entity @e[name=T1] eyes run tp @e[name=B16] ~ ~ ~ ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B16 成功"}]}
+    /execute as @e[name=B17] positioned 10.5 5.0 10.5 anchored eyes facing entity @e[name=T1] feet run tp @s ~ ~ ~ ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B17 成功"}]}
+    /tp @e[name=B18] 10.5 5.0 10.5 45 30
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B18 成功"}]}
+    /tp @e[name=B19] 10.5 5.0 10.5 facing 15.5 5.0 15.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B19 成功"}]}
+    /tp @e[name=B20] 10.5 5.0 10.5 facing @e[name=T1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B20 成功"}]}
+    /tp @e[name=B21] @e[name=T2,c=1]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B21 成功"}]}
+    /tp @e[name=B22] 10.5 5.0 10.5 facing @e[tag=vp_t]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B22 成功"}]}
+    /tp @e[name=B23] 10.5 5.0 10.5 facing @e[name=vp_none]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B23 成功"}]}
+    /gamerule commandblockoutput false
+    # 偏航、俯仰二分：不小于「下限+S」就减 S，并把 S 记到分数上
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run scoreboard players add @s vp_w 180
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run tp @s ~ ~ ~ ~-180 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run scoreboard players add @s vp_w 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run tp @s ~ ~ ~ ~-90 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run scoreboard players add @s vp_w 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run tp @s ~ ~ ~ ~-45 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run scoreboard players add @s vp_w 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run tp @s ~ ~ ~ ~-23 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run scoreboard players add @s vp_w 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run tp @s ~ ~ ~ ~-12 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run scoreboard players add @s vp_w 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run tp @s ~ ~ ~ ~-6 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run scoreboard players add @s vp_w 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run tp @s ~ ~ ~ ~-3 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run scoreboard players add @s vp_w 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run tp @s ~ ~ ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run scoreboard players add @s vp_w 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run tp @s ~ ~ ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run scoreboard players add @s vp_p 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run tp @s ~ ~ ~ ~ ~-90
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run scoreboard players add @s vp_p 45
+    cb(facing=west)
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run tp @s ~ ~ ~ ~ ~-45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run scoreboard players add @s vp_p 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run tp @s ~ ~ ~ ~ ~-23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run scoreboard players add @s vp_p 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run tp @s ~ ~ ~ ~ ~-12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run scoreboard players add @s vp_p 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run tp @s ~ ~ ~ ~ ~-6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run scoreboard players add @s vp_p 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run tp @s ~ ~ ~ ~ ~-3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run scoreboard players add @s vp_p 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run tp @s ~ ~ ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run scoreboard players add @s vp_p 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run tp @s ~ ~ ~ ~ ~-1
+    # x 二分：离基准面 -16.0 ~ ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] run scoreboard players add @s vp_x 3200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] at @s run tp @s ~-32 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] run scoreboard players add @s vp_x 1600
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] at @s run tp @s ~-16 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] run scoreboard players add @s vp_x 800
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] at @s run tp @s ~-8 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] run scoreboard players add @s vp_x 400
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] at @s run tp @s ~-4 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] run scoreboard players add @s vp_x 200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] at @s run tp @s ~-2 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] run scoreboard players add @s vp_x 100
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] at @s run tp @s ~-1 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] run scoreboard players add @s vp_x 50
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] at @s run tp @s ~-0.5 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] run scoreboard players add @s vp_x 25
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] at @s run tp @s ~-0.25 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] run scoreboard players add @s vp_x 13
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] at @s run tp @s ~-0.13 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] run scoreboard players add @s vp_x 7
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] at @s run tp @s ~-0.07 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] run scoreboard players add @s vp_x 4
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] at @s run tp @s ~-0.04 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] run scoreboard players add @s vp_x 2
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] at @s run tp @s ~-0.02 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] run scoreboard players add @s vp_x 1
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] at @s run tp @s ~-0.01 ~ ~
+    # y 二分：离基准面 ~ 0.0 ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] run scoreboard players add @s vp_y 800
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] at @s run tp @s ~ ~-8 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] run scoreboard players add @s vp_y 400
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] at @s run tp @s ~ ~-4 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] run scoreboard players add @s vp_y 200
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] at @s run tp @s ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] run scoreboard players add @s vp_y 100
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] at @s run tp @s ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] run scoreboard players add @s vp_y 50
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] at @s run tp @s ~ ~-0.5 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] run scoreboard players add @s vp_y 25
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] at @s run tp @s ~ ~-0.25 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] run scoreboard players add @s vp_y 13
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] at @s run tp @s ~ ~-0.13 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] run scoreboard players add @s vp_y 7
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] at @s run tp @s ~ ~-0.07 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] run scoreboard players add @s vp_y 4
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] at @s run tp @s ~ ~-0.04 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] run scoreboard players add @s vp_y 2
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] at @s run tp @s ~ ~-0.02 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] run scoreboard players add @s vp_y 1
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] at @s run tp @s ~ ~-0.01 ~
+    # z 二分：离基准面 ~ ~ -32.0 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] run scoreboard players add @s vp_z 3200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] at @s run tp @s ~ ~ ~-32
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] run scoreboard players add @s vp_z 1600
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] at @s run tp @s ~ ~ ~-16
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] run scoreboard players add @s vp_z 800
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] at @s run tp @s ~ ~ ~-8
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] run scoreboard players add @s vp_z 400
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] at @s run tp @s ~ ~ ~-4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] run scoreboard players add @s vp_z 200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] at @s run tp @s ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] run scoreboard players add @s vp_z 100
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] at @s run tp @s ~ ~ ~-1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] run scoreboard players add @s vp_z 50
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] at @s run tp @s ~ ~ ~-0.5
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] run scoreboard players add @s vp_z 25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] at @s run tp @s ~ ~ ~-0.25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] run scoreboard players add @s vp_z 13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] at @s run tp @s ~ ~ ~-0.13
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] run scoreboard players add @s vp_z 7
+    cb(facing=west)
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] at @s run tp @s ~ ~ ~-0.07
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] run scoreboard players add @s vp_z 4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] at @s run tp @s ~ ~ ~-0.04
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] run scoreboard players add @s vp_z 2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] at @s run tp @s ~ ~ ~-0.02
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] run scoreboard players add @s vp_z 1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] at @s run tp @s ~ ~ ~-0.01
+    /scoreboard players remove @e[tag=vp_m] vp_w 180
+    /scoreboard players remove @e[tag=vp_m] vp_p 90
+    /scoreboard players remove @e[tag=vp_m] vp_x 1600
+    /scoreboard players remove @e[tag=vp_m] vp_z 3200
+    /gamerule commandblockoutput true
+    /execute as @e[name=B01,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B01 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B02,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B02 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B03,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B03 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B04,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B04 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B05,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B05 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B06,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B06 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B07,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B07 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B08,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B08 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B09,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B09 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B10,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B10 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B11,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B11 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B12,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B12 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B13,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B13 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B14,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B14 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B15,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B15 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B16,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B16 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B17,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B17 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B18,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B18 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B19,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B19 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B20,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B20 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B21,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B21 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B22,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B22 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=B23,tag=vp_m] run tellraw @a {"rawtext":[{"text":"B23 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 1：A 组 ----------
+# 坐标写法
+block(type=stone_button, pos=(0, 2, -7), states=["facing_direction"=1])
+chain position(pos=(0, 1, -7), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /scoreboard objectives remove vp_x
+    /scoreboard objectives remove vp_y
+    /scoreboard objectives remove vp_z
+    /scoreboard objectives remove vp_w
+    /scoreboard objectives remove vp_p
+    /scoreboard objectives add vp_x dummy
+    /scoreboard objectives add vp_y dummy
+    /scoreboard objectives add vp_z dummy
+    /scoreboard objectives add vp_w dummy
+    /scoreboard objectives add vp_p dummy
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A01
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A02
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A03
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A04
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A05
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A06
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A07
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A08
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A09
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A10
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A11
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A12
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A13
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A14
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A15
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A16
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A17
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A18
+    /summon armor_stand 20.5 5.0 10.5 90 20 minecraft:entity_spawned A19
+    /execute positioned 20.5 5.0 10.5 run tag @e[r=0.5,type=!player,type=!item] add vp_m
+    /tag @e[tag=vp_m] add vp
+    /tag @e[tag=vp_t] add vp
+    /scoreboard players set @e[tag=vp_m] vp_x 0
+    /scoreboard players set @e[tag=vp_m] vp_y 0
+    /scoreboard players set @e[tag=vp_m] vp_z 0
+    /scoreboard players set @e[tag=vp_m] vp_w 0
+    cb(facing=north)
+    /scoreboard players set @e[tag=vp_m] vp_p 0
+    cb(facing=west)
+    /execute if block 0 1 -7 command_block run say 粘贴位置正确
+    /gamerule commandblockoutput true
+    /say ==== A 组开始 ====
+    /tp @e[name=A01] 10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /tp @e[name=A02] -3 5 -20
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /tp @e[name=A03] -3.0 5.5 -20.0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /tp @e[name=A04] ~2 ~3 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /tp @e[name=A05] ~2~3~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /tp @e[name=A06] ~.5 ~1.25 ~-.5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /tp @e[name=A07] +10 5 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /tp @e[name=A08] ~ ^1 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A08 成功"}]}
+    /execute as @e[name=A09] at @s run tp @s ~1 ~ ~-1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A09 成功"}]}
+    /execute as @e[name=A10] run tp @s ~1 ~4 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A10 成功"}]}
+    /execute as @e[name=A11] at @s run tp @s ^1 ^ ^3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A11 成功"}]}
+    /execute positioned 10 5 10 rotated 30 45 run tp @e[name=A12] ^1 ^2 ^3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 成功"}]}
+    /execute positioned 10 5 10 rotated 0 90 run tp @e[name=A13] ^ ^1 ^2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A13 成功"}]}
+    /execute positioned 10 5 10 run tp @e[name=A14] ~ ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A14 成功"}]}
+    /execute positioned -2.3 5.7 -8.6 align xyz run tp @e[name=A15] ~ ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A15 成功"}]}
+    /execute as @e[name=A16] at @s anchored eyes run tp @s ^ ^ ^
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A16 成功"}]}
+    /execute as @e[name=A17] at @s anchored eyes run tp @s ~ ~ ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A17 成功"}]}
+    /execute as @e[name=A18] at @s anchored eyes positioned ^ ^ ^ run tp @s ^ ^ ^
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A18 成功"}]}
+    cb(facing=north)
+    /tag @e[tag=vp_none] add vp
+    cb(facing=east)
+    /execute as @e[name=A19] at @s anchored eyes positioned ~ ~ ~ run tp @s ^ ^ ^
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A19 成功"}]}
+    /gamerule commandblockoutput false
+    # 偏航、俯仰二分：不小于「下限+S」就减 S，并把 S 记到分数上
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run scoreboard players add @s vp_w 180
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=0,ry=179] run tp @s ~ ~ ~ ~-180 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run scoreboard players add @s vp_w 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-90,ry=179] run tp @s ~ ~ ~ ~-90 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run scoreboard players add @s vp_w 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-135,ry=179] run tp @s ~ ~ ~ ~-45 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run scoreboard players add @s vp_w 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-157,ry=179] run tp @s ~ ~ ~ ~-23 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run scoreboard players add @s vp_w 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-168,ry=179] run tp @s ~ ~ ~ ~-12 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run scoreboard players add @s vp_w 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-174,ry=179] run tp @s ~ ~ ~ ~-6 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run scoreboard players add @s vp_w 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-177,ry=179] run tp @s ~ ~ ~ ~-3 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run scoreboard players add @s vp_w 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-178,ry=179] run tp @s ~ ~ ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run scoreboard players add @s vp_w 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rym=-179,ry=179] run tp @s ~ ~ ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run scoreboard players add @s vp_p 90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=0,rx=90] run tp @s ~ ~ ~ ~ ~-90
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run scoreboard players add @s vp_p 45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-45,rx=90] run tp @s ~ ~ ~ ~ ~-45
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run scoreboard players add @s vp_p 23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-67,rx=90] run tp @s ~ ~ ~ ~ ~-23
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run scoreboard players add @s vp_p 12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-78,rx=90] run tp @s ~ ~ ~ ~ ~-12
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run scoreboard players add @s vp_p 6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-84,rx=90] run tp @s ~ ~ ~ ~ ~-6
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run scoreboard players add @s vp_p 3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-87,rx=90] run tp @s ~ ~ ~ ~ ~-3
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run scoreboard players add @s vp_p 2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-88,rx=90] run tp @s ~ ~ ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run scoreboard players add @s vp_p 1
+    /execute as @e[tag=vp_m] at @s if entity @s[rxm=-89,rx=90] run tp @s ~ ~ ~ ~ ~-1
+    # x 二分：离基准面 -16.0 ~ ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] run scoreboard players add @s vp_x 3200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=32] at @s run tp @s ~-32 ~ ~
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] run scoreboard players add @s vp_x 1600
+    cb(facing=west)
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=16] at @s run tp @s ~-16 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] run scoreboard players add @s vp_x 800
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=8] at @s run tp @s ~-8 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] run scoreboard players add @s vp_x 400
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=4] at @s run tp @s ~-4 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] run scoreboard players add @s vp_x 200
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=2] at @s run tp @s ~-2 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] run scoreboard players add @s vp_x 100
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=1] at @s run tp @s ~-1 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] run scoreboard players add @s vp_x 50
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.5] at @s run tp @s ~-0.5 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] run scoreboard players add @s vp_x 25
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.25] at @s run tp @s ~-0.25 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] run scoreboard players add @s vp_x 13
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.13] at @s run tp @s ~-0.13 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] run scoreboard players add @s vp_x 7
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.07] at @s run tp @s ~-0.07 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] run scoreboard players add @s vp_x 4
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.04] at @s run tp @s ~-0.04 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] run scoreboard players add @s vp_x 2
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.02] at @s run tp @s ~-0.02 ~ ~
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] run scoreboard players add @s vp_x 1
+    /execute as @e[tag=vp_m] at @s positioned -16.0 ~ ~ if entity @s[rm=0.01] at @s run tp @s ~-0.01 ~ ~
+    # y 二分：离基准面 ~ 0.0 ~ 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] run scoreboard players add @s vp_y 800
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=8] at @s run tp @s ~ ~-8 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] run scoreboard players add @s vp_y 400
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=4] at @s run tp @s ~ ~-4 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] run scoreboard players add @s vp_y 200
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=2] at @s run tp @s ~ ~-2 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] run scoreboard players add @s vp_y 100
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=1] at @s run tp @s ~ ~-1 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] run scoreboard players add @s vp_y 50
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.5] at @s run tp @s ~ ~-0.5 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] run scoreboard players add @s vp_y 25
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.25] at @s run tp @s ~ ~-0.25 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] run scoreboard players add @s vp_y 13
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.13] at @s run tp @s ~ ~-0.13 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] run scoreboard players add @s vp_y 7
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.07] at @s run tp @s ~ ~-0.07 ~
+    cb(facing=north)
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] run scoreboard players add @s vp_y 4
+    cb(facing=east)
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.04] at @s run tp @s ~ ~-0.04 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] run scoreboard players add @s vp_y 2
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.02] at @s run tp @s ~ ~-0.02 ~
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] run scoreboard players add @s vp_y 1
+    /execute as @e[tag=vp_m] at @s positioned ~ 0.0 ~ if entity @s[rm=0.01] at @s run tp @s ~ ~-0.01 ~
+    # z 二分：离基准面 ~ ~ -32.0 不小于 S 就朝它移动 S（分数单位 0.01 格）
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] run scoreboard players add @s vp_z 3200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=32] at @s run tp @s ~ ~ ~-32
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] run scoreboard players add @s vp_z 1600
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=16] at @s run tp @s ~ ~ ~-16
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] run scoreboard players add @s vp_z 800
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=8] at @s run tp @s ~ ~ ~-8
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] run scoreboard players add @s vp_z 400
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=4] at @s run tp @s ~ ~ ~-4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] run scoreboard players add @s vp_z 200
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=2] at @s run tp @s ~ ~ ~-2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] run scoreboard players add @s vp_z 100
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=1] at @s run tp @s ~ ~ ~-1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] run scoreboard players add @s vp_z 50
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.5] at @s run tp @s ~ ~ ~-0.5
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] run scoreboard players add @s vp_z 25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.25] at @s run tp @s ~ ~ ~-0.25
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] run scoreboard players add @s vp_z 13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.13] at @s run tp @s ~ ~ ~-0.13
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] run scoreboard players add @s vp_z 7
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.07] at @s run tp @s ~ ~ ~-0.07
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] run scoreboard players add @s vp_z 4
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.04] at @s run tp @s ~ ~ ~-0.04
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] run scoreboard players add @s vp_z 2
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.02] at @s run tp @s ~ ~ ~-0.02
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] run scoreboard players add @s vp_z 1
+    /execute as @e[tag=vp_m] at @s positioned ~ ~ -32.0 if entity @s[rm=0.01] at @s run tp @s ~ ~ ~-0.01
+    /scoreboard players remove @e[tag=vp_m] vp_w 180
+    /scoreboard players remove @e[tag=vp_m] vp_p 90
+    /scoreboard players remove @e[tag=vp_m] vp_x 1600
+    /scoreboard players remove @e[tag=vp_m] vp_z 3200
+    /gamerule commandblockoutput true
+    /execute as @e[name=A01,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A01 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A02,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A02 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A03,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A03 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    cb(facing=north)
+    /execute as @e[name=A04,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A04 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    cb(facing=west)
+    /execute as @e[name=A05,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A05 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A06,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A06 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A07,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A07 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A08,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A08 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A09,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A09 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A10,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A10 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A11,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A11 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A12,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A12 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A13,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A13 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A14,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A14 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A15,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A15 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A16,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A16 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A17,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A17 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A18,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A18 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /execute as @e[name=A19,tag=vp_m] run tellraw @a {"rawtext":[{"text":"A19 x="},{"score":{"name":"@s","objective":"vp_x"}},{"text":" y="},{"score":{"name":"@s","objective":"vp_y"}},{"text":" z="},{"score":{"name":"@s","objective":"vp_z"}},{"text":" 偏航="},{"score":{"name":"@s","objective":"vp_w"}},{"text":" 俯仰="},{"score":{"name":"@s","objective":"vp_p"}}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp]
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====

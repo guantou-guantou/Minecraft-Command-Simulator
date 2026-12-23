@@ -61,14 +61,16 @@ ent(type=armor_stand, position=(9,9,9), name=q, rotation=(45, 0))
   assert.deepEqual([s.world.entities[0].pos, s.world.entities[0].rot], [[0, 1, 0], [20, 0]]);
   s.runCommand('/execute rotated 100 30 run tp p ~ ~ ~ ~20 ~-10', null, [0, 0, 0]);
   assert.deepEqual(s.world.entities[0].rot, [120, 20]);
-  s.runCommand('/tp p q', null, [0, 0, 0]);
+  // A bare name is a player's (probe pack 03, D11): q is not one.
+  assert.equal(s.runCommand('/tp p q', null, [0, 0, 0]), false);
+  s.runCommand('/tp p @e[name=q]', null, [0, 0, 0]);
   assert.deepEqual([s.world.entities[0].pos, s.world.entities[0].rot], [[9.5, 9, 9.5], [45, 0]]);
   s.runCommand('/tp 0 0 0 200', s.world.entities[0], [0, 0, 0]);
   assert.deepEqual(s.world.entities[0].rot, [-160, 0]);
   assert.equal(s.runCommand('/tp 1 2 3', null, [0, 0, 0]), false);
   assert.equal(s.runCommand('/tp p 1 2 3 facing 0 0 0', null, [0, 0, 0]), true);
   assert.equal(s.runCommand('/tp p 1 2 3 facing nobody', null, [0, 0, 0]), false);
-  assert.equal(errors(s).length, 1);
+  assert.equal(errors(s).length, 3);
 });
 
 test('chain without "at" runs at exactly (0,0,0), with "at" at the block center', () => {
