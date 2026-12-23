@@ -27,6 +27,23 @@ export interface ImporterStatus {
   riskRemainingMs: number;
 }
 
+export interface ImporterYamlConfig {
+  scene?: 'rental' | 'lobby';
+  serverNumber?: string;
+  serverId?: string;
+  serverPassword?: string;
+  file?: string;
+  at?: [number, number, number];
+  signMode?: 'skip' | 'write' | 'verify';
+  withTerm?: boolean;
+}
+
+export interface ImporterYamlPick {
+  path: string;
+  name: string;
+  config: ImporterYamlConfig;
+}
+
 export interface ImporterRequest {
   /** session = 复用已保存的登录态（不需要密码/验证码） */
   kind: 'session' | 'password' | 'sms';
@@ -216,6 +233,8 @@ export interface DesktopApi {
   importerForgetSession(): Promise<{ saved: boolean }>;
   /** 选一个结构文件，返回绝对路径（子进程要自己读盘）。 */
   importerPickFile(): Promise<string | null>;
+  /** Picks a YAML importer config and returns its normalized form. */
+  importerPickYaml(): Promise<ImporterYamlPick | null>;
   /** Reads the file and plans the import without logging in or connecting. */
   importerPreview(req: { file: string; at: [number, number, number]; signMode?: 'skip' | 'write' | 'verify' }): Promise<ImporterPlanSummary>;
   /** Writes the BDX content (base64, uncompressed) to a temporary .bdx file and returns its path. */

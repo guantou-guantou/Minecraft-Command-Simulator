@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('desktop', {
   importerPreview: (req) => ipcRenderer.invoke('importer:preview', req),
   previewStructure: (file,digest) => ipcRenderer.invoke('structure:preview',file,digest),
   importerPickFile: () => ipcRenderer.invoke('importer:pick-file'),
+  importerPickYaml: () => ipcRenderer.invoke('importer:pick-yaml'),
   importerStageBdx: (base64) => ipcRenderer.invoke('importer:stage-bdx', base64),
   importerSendSms: (mobile) => ipcRenderer.invoke('importer:send-sms', mobile),
   onImporterEvent: listen('importer:event'),

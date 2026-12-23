@@ -577,6 +577,11 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure'] }, { name: 'All files', extensions: ['*'] }] });
     return r.canceled ? null : r.filePaths[0] || null;
   });
+  ipcMain.handle('importer:pick-yaml', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'YAML config', extensions: ['yaml', 'yml'] }, { name: 'All files', extensions: ['*'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return importerCore.loadImporterYaml(r.filePaths[0]);
+  });
   // 发验证码单独跑一个短命子进程：不启动整轮导入，失败也不污染会话
   ipcMain.handle('importer:send-sms', (_e, mobile) => {
     const ctx = importerCtx();

@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const yaml = require('js-yaml');
 
 /** Where the bundled CLI lives: in the repo during development, under dist-importer in the app. */
 const cliPath = (appRoot) => path.join(appRoot, 'dist-importer', 'importer', 'cli.js');
@@ -40,6 +41,110 @@ const writeJson = (file, value) => {
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
+};
+
+const yamlDefined = (value) => value !== undefined && value !== null;
+const yamlText = (value, field, trim = true) => {
+  if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`YAML 的 ${field} 必须是字符串`);
+  const text = String(value);
+  return trim ? text.trim() : text;
+};
+const YAML_LOGIN_FIELDS = ['login', 'loginKind', 'account', 'password', 'mobile', 'code', 'smsCode'];
+const yamlFirst = (...values) => values.find((value) => yamlDefined(value));
+
+/**
+ * Turns a parsed YAML object into the same fields the importer panel edits.
+ * Relative structure paths are resolved against the YAML file's directory.
+ */
+const normalizeImporterYaml = (raw, yamlFile = 'importer.yaml') => {
+  if (!yamlDefined(raw)) raw = {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('YAML 顶层必须是对象');
+  const server = raw.server && typeof raw.server === 'object' && !Array.isArray(raw.server) ? raw.server : {};
+  const imported = raw.import && typeof raw.import === 'object' && !Array.isArray(raw.import) ? raw.import : {};
+  // Accounts and passwords do not belong in a file that gets kept or passed on; the panel reuses the saved login.
+  const loginField = YAML_LOGIN_FIELDS.find((name) => yamlDefined(raw[name]));
+  if (loginField) throw new Error(`YAML 不支持登录信息，请删除 ${loginField}，在面板里登录`);
+  const out = {};
+
+  const sceneRaw = yamlFirst(raw.scene, server.scene);
+  let scene;
+  if (yamlDefined(sceneRaw)) {
+    const value = String(sceneRaw).trim().toLowerCase();
+    if (['rental', 'server', '租赁服'].includes(value)) scene = 'rental';
+    else if (['lobby', 'room', '联机大厅'].includes(value)) scene = 'lobby';
+    else throw new Error('YAML 的 scene 只能是 rental 或 lobby');
+  }
+
+  const numberRaw = yamlFirst(raw.serverNumber, raw.server_number, raw.number, server.number);
+  const roomRaw = yamlFirst(raw.roomId, raw.room_id, server.roomId);
+  const serverIdRaw = yamlFirst(raw.serverId, raw.server_id, server.id);
+  const serverPasswordRaw = yamlFirst(raw.serverPassword, raw.roomPassword, server.password);
+
+  if (!scene) {
+    if (yamlDefined(roomRaw)) scene = 'lobby';
+    else if (yamlDefined(numberRaw)) {
+      const digits = String(numberRaw).trim();
+      if (/^\d{15,20}$/.test(digits)) scene = 'lobby';
+      else if (/^\d{4,8}$/.test(digits)) scene = 'rental';
+    }
+  }
+  if (scene) out.scene = scene;
+
+  const numberValue = scene === 'lobby' ? yamlFirst(roomRaw, numberRaw) : yamlFirst(numberRaw, roomRaw);
+  if (yamlDefined(numberValue)) out.serverNumber = yamlText(numberValue, 'serverNumber');
+  if (yamlDefined(serverIdRaw)) out.serverId = yamlText(serverIdRaw, 'serverId');
+  if (yamlDefined(serverPasswordRaw)) out.serverPassword = yamlText(serverPasswordRaw, 'serverPassword', false);
+
+  const fileRaw = yamlFirst(raw.file, raw.structureFile, raw.structure, imported.file);
+  if (yamlDefined(fileRaw)) {
+    let file = yamlText(fileRaw, 'file');
+    if (file && !path.isAbsolute(file)) file = path.resolve(path.dirname(yamlFile), file);
+    out.file = file;
+  }
+
+  const atRaw = yamlFirst(raw.at, raw.position, raw.pasteAt, imported.at);
+  if (yamlDefined(atRaw)) {
+    let values = atRaw;
+    if (atRaw && typeof atRaw === 'object' && !Array.isArray(atRaw)) values = [atRaw.x, atRaw.y, atRaw.z];
+    if (!Array.isArray(values) || values.length !== 3) throw new Error('YAML 的 at 必须是 [x, y, z]');
+    const at = values.map((value) => (yamlDefined(value) && String(value).trim() !== '' ? Number(value) : NaN));
+    if (at.some((value) => !Number.isFinite(value))) throw new Error('YAML 的 at 坐标必须是数字');
+    out.at = at;
+  }
+
+  const signModeRaw = yamlFirst(raw.signMode, raw.sign_mode, imported.signMode);
+  if (yamlDefined(signModeRaw)) {
+    const value = String(signModeRaw).trim().toLowerCase();
+    if (!['skip', 'write', 'verify'].includes(value)) throw new Error('YAML 的 signMode 只能是 skip、write 或 verify');
+    out.signMode = value;
+  }
+
+  const withTermRaw = yamlFirst(raw.withTerm, raw.with_term, raw.terminal, raw.keepTerminal);
+  if (yamlDefined(withTermRaw)) {
+    if (typeof withTermRaw === 'boolean') out.withTerm = withTermRaw;
+    else if (typeof withTermRaw === 'string' && /^(true|false)$/i.test(withTermRaw.trim())) out.withTerm = /^true$/i.test(withTermRaw.trim());
+    else throw new Error('YAML 的 withTerm 必须是 true 或 false');
+  }
+
+  if (!Object.keys(out).length) throw new Error('YAML 里没有可用的导入器字段');
+  return out;
+};
+
+// Numbers stay text: a 19-digit room id does not fit a JavaScript number and would silently become another room.
+const YAML_SCHEMA = yaml.FAILSAFE_SCHEMA.extend({ implicit: [yaml.types.null, yaml.types.bool] });
+
+const parseImporterYaml = (text, yamlFile) => {
+  const loaded = yaml.load(String(text), { schema: YAML_SCHEMA });
+  return normalizeImporterYaml(loaded, yamlFile);
+};
+
+const loadImporterYaml = (file) => {
+  const config = parseImporterYaml(fs.readFileSync(file, 'utf8'), file);
+  if (config.file) {
+    if (!fs.existsSync(config.file)) throw new Error(`结构文件不存在：${config.file}`);
+    if (!fs.statSync(config.file).isFile()) throw new Error(`结构文件不是普通文件：${config.file}`);
+  }
+  return { path: file, name: path.basename(file), config };
 };
 
 /** The credential blob is encrypted when the OS can do it; otherwise we refuse to store it. */
@@ -334,4 +439,4 @@ const buildConfig = ({ key, device, login, serverNumber, serverId, serverPasswor
 /** 跑一个短命的子命令（目前只有 `sms`），事件同样按 JSON 行回。 */
 const runCommand = (options) => run({ ...options, command: options.command || 'sms' });
 
-module.exports = { cliPath, keyFile, extractLinkKey, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, buildConfig };
+module.exports = { cliPath, keyFile, extractLinkKey, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, buildConfig, normalizeImporterYaml, parseImporterYaml, loadImporterYaml };

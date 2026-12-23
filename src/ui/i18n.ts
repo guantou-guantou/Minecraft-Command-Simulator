@@ -3,6 +3,9 @@ export type Lang = 'en' | 'zh';
 export const EN = {
   'importer.title': 'Import',
   'importer.tip': 'Build a structure in a NetEase rental server or lobby room through the AI command channel. Sign in once; the password stays in the main process.',
+  'importer.importYaml': 'Import YAML config',
+  'importer.importYamlHint': 'Fill server, structure file and target coordinates from a YAML file.',
+  'importer.yamlLoaded': 'Loaded YAML config: {name}',
   'importer.server': 'Import destination',
   'importer.scene': 'Scene',
   'importer.sceneRental': 'Rental server (4-8 digit number)',
@@ -516,6 +519,9 @@ export type Key = keyof typeof EN;
 export const ZH: Record<Key, string> = {
   'importer.title': '导入',
   'importer.tip': '通过 AI 命令通道，把结构盖到网易租赁服或联机大厅房间里。登录一次即可，密码留在主进程。',
+  'importer.importYaml': '导入 YAML 配置',
+  'importer.importYamlHint': '从 YAML 文件一次填入服务器、结构文件和目标坐标。',
+  'importer.yamlLoaded': '已载入 YAML 配置：{name}',
   'importer.server': '导入目标',
   'importer.scene': '场景',
   'importer.sceneRental': '租赁服（4-8 位服务器号）',

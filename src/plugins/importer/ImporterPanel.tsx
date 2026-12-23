@@ -12,6 +12,7 @@ import { SceneExportError } from '../../engine/scene-export.ts';
 import { guardFunctions } from '../../ui/functionsGuard.ts';
 import { sceneToBdx, toBase64 } from './sceneBdx.ts';
 import { ConfirmCard } from './ConfirmCard.tsx';
+import { serverFields } from './yamlServer.ts';
 import { copyText } from './clipboard.ts';
 import { redactText } from './redact.ts';
 import { classifyResult } from './result.ts';
@@ -169,6 +170,29 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   const pickFile = async () => {
     const path = await api.importerPickFile();
     if (path) setFile(path);
+  };
+
+  const loadYamlConfig = async () => {
+    try {
+      const picked = await api.importerPickYaml();
+      if (!picked) return;
+      const c = picked.config;
+      if (c.scene !== undefined) setScene(c.scene);
+      const server = serverFields({ serverNumber, serverId, serverPassword }, c);
+      setServerNumber(server.serverNumber);
+      setServerId(server.serverId);
+      setServerPassword(server.serverPassword);
+      if (c.file !== undefined) setFile(c.file);
+      if (c.at !== undefined) {
+        setAt(fieldsOf(c.at));
+        setCustomAt(true);
+      }
+      if (c.signMode !== undefined) setSignMode(c.signMode);
+      if (c.withTerm !== undefined) setWithTerm(c.withTerm);
+      setResult(t('importer.yamlLoaded', { name: picked.name }));
+    } catch (err) {
+      setResult(`${t('importer.failed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   const coordinateFields = (
@@ -431,6 +455,10 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
   return (
     <div className="pane importer">
       <p className="muted">{t('importer.tip')}</p>
+      <div className="row">
+        <button disabled={running || staging} onClick={() => void loadYamlConfig()}>{t('importer.importYaml')}</button>
+        <span className="muted">{t('importer.importYamlHint')}</span>
+      </div>
       {status && !status.cliExists && <p className="warn">{t('importer.nocli')}</p>}
       {status && !status.canEncrypt && <p className="warn">{t('importer.noencrypt')}</p>}
       {status && status.riskRemainingMs > 0 && (

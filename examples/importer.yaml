@@ -1,0 +1,30 @@
+# MC Command Simulator 导入器配置模板
+# 在导入面板点“导入 YAML 配置”选择本文件；没有写的字段保持界面当前值；
+# 但换了服务器号或房间 ID 时，没写的 serverId 和 serverPassword 会清空，不沿用上一个服务器的。
+# 结构文件使用绝对路径，或相对于本 YAML 文件所在目录的路径。
+
+# rental = 租赁服；lobby = 联机大厅。留空时按 serverNumber 位数推断。
+scene: rental
+
+# 租赁服号（4-8 位）或联机大厅房间 id（19 位）
+serverNumber: "12345678"
+
+# 仅租赁服使用；留空时按服号自动检索
+# serverId: ""
+
+# 租赁服密码 / 联机大厅房间密码；没有就留空
+serverPassword: ""
+
+# 结构文件
+file: "build.bdx"
+
+# 粘贴到世界中的坐标 [x, y, z]
+at: [0, 64, 0]
+
+# 告示牌文字：skip = 跳过，write = 写入并回读（默认），verify = 仅回读
+signMode: write
+
+# 导入结束后保持终端连接
+withTerm: false
+
+# 不能写登录信息（账号、密码、手机号、验证码），请在面板里登录；应用会复用已保存的登录态。
