@@ -14,7 +14,7 @@ contain real addresses); this file is the version that goes into the repository.
 ## What the importer is
 
 The importer logs into a NetEase Minecraft **rental server** with a normal account, joins it as
-a bot, and rebuilds a structure (BDX or mcstructure; `.mcworld` and `.schematic` are NOT implemented, `load.ts` says so) inside the world through
+a bot, and rebuilds a structure (BDX, mcstructure, or a `.mcsim` script's starting scene; `.mcworld` and `.schematic` are NOT implemented, `load.ts` says so) inside the world through
 the server's AI command channel. Command-block *contents* go out as a separate packet
 (`CommandBlockUpdate`), because a command cannot carry them.
 
@@ -33,7 +33,7 @@ src/importer/
   load.ts           structure file -> cells
   naccount/         NetEase account: mpay (password + SMS), uni_sauth, pe-auth, chain, address
   transport/        RakNet + NetEase login + the command channel
-  netease/          protocol pieces: join burst, PyRpc commands, block entities
+  netease/          protocol pieces: join burst, PyRpc commands, block entities, MCP decoder
 src/plugins/importer/
   index.tsx         panel registration
   ImporterPanel.tsx the UI (no protocol imports — it only talks to `desktop.importer*`)
@@ -205,6 +205,12 @@ unhelpful error. `validateConfig` rejects unsafe integers and asks for a string.
 - `desktop`, `desktop:dir`, `desktop:dist` call `npm run importer:build` **after**
   `npm run docs:html` and before `vite build`. `tests/docs-html.test.ts` asserts that the scripts
   start with `npm run docs:html && `; keep that order.
+- `desktop:dir` and `desktop:dist` end with `npm run desktop:check`. The checker finds the
+  `release/win*-unpacked` output (for example `win-unpacked` on x64 or `win-arm64-unpacked` when
+  cross-building on an arm64 Mac), requires the packaged app version to match this checkout, and
+  verifies `resources/app/dist-importer/importer/cli.js` plus the GUI, planner, NetEase transport
+  and package files are present and non-empty. `MCCS_DESKTOP_DIR` overrides the unpacked-directory
+  path for tests. The same check is a step in the Windows CI workflow.
 - The CI workflow builds the importer before `docs:html`, because the same test also asserts that
   `docs:html` is immediately followed by `npx vite build`.
 - `npm test` covers `tests/importer-*.test.ts` (protocol codecs, plan, SMS login, GUI/bridge).
@@ -399,6 +405,67 @@ Dropping the connection mid-import used to abort the run. Now:
   cursor, up to `NC_RESUME_TRIES` (default 3) times. Each retry is logged with the batch it resumes
   from.
 
+## MCP check-num and the local solver (2026-12-22)
+
+`GetMCPCheckNum [first, [smallSalt, ...]]` asks for the `SetMCPCheckNum [answer]` reply. The first
+argument is not opaque: a hex-encoded, rotor-encrypted, zlib-compressed Python 2.7 module.
+`src/importer/netease/mcp.ts` decodes it locally:
+
+1. classic six-rotor `rotor.decrypt`;
+2. zlib inflate;
+3. mask the first 130 bytes with `0x9c`, then reverse the whole buffer;
+4. custom Python 2.7 marshal: tag `M` is a code object with the field order in
+   `McpMarshalReader`; tags `b`/`m` are RC4 strings with key
+   `8d06e8c8b7d7b7284651ae04`; `b` strings go into the marshal string-ref table, `m` strings do not.
+
+The `CalcCheckNum` code object carries the two per-challenge salts in `co_consts[2]` and
+`co_consts[3]`. With `md5(salt1 + body + salt2)`:
+
+```text
+valM = md5(salt1 + smallSalt + "0" + salt2)                     # static client value c = 0
+tmps = [((ord(c) * 2 + 5) ^ 255) for c in valM]
+       + [engineVersion, osName, patchVersion, sys.platform,
+          RUNTIME_PLATFORM, 12, localPlayerId]
+h3   = md5(salt1 + "".join(str(x) for x in tmps) + salt2)
+flag = setting.is_nolauncher() and not record.is_pccocos()       # false on observed Windows
+sign = md5(salt1 + valM[16:] + "False[]3" + h3 + valM[:16] + salt2)
+answer = [valM, sign, flag, [], "", "", 3, h3]
+```
+
+The protected runtime's third arithmetic opcode is XOR, not `&`; replacing `ord` with `len`
+produced 248 per character (`(1 * 2 + 5) ^ 255`). The boolean expression is `and not`, not `or`.
+Both pre-update live vectors in `tests/importer-mcp.test.ts` reproduce the client's h1/h2/h3
+exactly; they are evaluated with a frozen copy of the old environment. After the 2026-12-22
+evening client update, the official Windows values are engine `3.10.31.303787`, patch
+`3.10.32.303812`, `windows`/`win32`, runtime platform `0`, check version `3`. An official
+`GetStaticCheckNumClient("testsalt")` result (its value and salts are kept
+in a local file only) is checked as well. A client update can change these values: re-read
+`record.get_engine_version()` / `record.get_patch_version()` and the module salts, then update
+this constant and its tests.
+
+`answerCheckNum` in `transport/netease.ts` now computes the reply locally and sends
+`checkNumReply(answer)` — `["SetMCPCheckNum", answer, null]`; the answer list is the RPC argument
+list and is not wrapped again. The old gateway call was removed: a live join on 2026-12-22 reached
+`GetMCPCheckNum` and `POST https://g79apigatewayobt.minecraft.cn/api/phoenix/transfer_check_num`
+answered HTTP 404 with an HTML "404 Page Not Found". That path belongs to a third-party phoenix
+relay (the reference implementation points it at `prism.adblanlu.qzz.io`), not the official
+gateway, so it was never a usable official route and `transferCheckNum` in `naccount/api.ts` was
+deleted. No relay is contacted.
+
+The `localPlayerId` input is the mod API's player id: the StartGame `entityId`
+(`entityUniqueId` in the transport), the same value the join burst sends as `playerId` in its
+`ModEventC2S` messages. It is not the packet-level runtime entity id. `NC_MCP_PLAYER_ID` overrides
+it for A/B probing. The official script calls `client.extraClientApi.GetLocalPlayerId()` here.
+On the updated 2026-12-22 client, a probe reading that value from inside a normal Python game
+callback (the `Update` function) returned the StartGame `entityId`, and the client's own
+`GetCheckNum("testsalt")` vector reproduced exactly when `localPlayerId` was set to that same
+value. A Frida call from an external, non-game thread still returned `-1`, so probes have to run
+inside the game's Python callback context. A live join also shows the server's
+`VoicePlayersUidSyncClientEvent` carrying the same `playerId` as the StartGame `entityId`.
+The server's accept/reject signal for the answer has not been isolated (no ack was seen after
+the reply), so that remains the live check. The temporary `/tmp/mcp-compare.log` diagnostics
+were removed with the gateway comparison.
+
 ## Environment variables
 
 Config: `NC_STATE_DIR`, `NC_DEVICE_ID`, `NC_DEVICE_UDID`, `NC_DEVICE_KEY`, `NC_DEVICE_UNIQUE_ID`, `NC_CLIENT_IP`, `NC_LINK_PRIVATE_KEY`, `NC_LINK_KEY_FILE`, `NC_KEEP_DEVICE_ID`,
@@ -415,9 +482,10 @@ Timing: `NC_TP_SETTLE_MS`, `NC_CMDBLOCK_SETTLE_MS`, `NC_CMDBLOCK_LINGER_MS`, `NC
 `NC_CMD_TIMEOUT_MS`, `NC_LINGER_MS`, `NC_JOIN_GAP_MS`, `NC_MOD_SETTLE_MS`, `NC_READY_TIMEOUT_MS`,
 `NC_CONNECT_TRIES`, `NC_CONNECT_GAP_MS`, `NC_GAP_MS`, `NC_SIGN_CLICK_MS`, `NC_SIGN_LINGER_MS`, `NC_SIGN_SEND`,
 `NC_INV_WAIT_MS` (wait for a window-0 inventory refresh before clicking a block; default 800).
+Item cleanup: `NC_KILL_ITEM_INTERVAL` (seconds; default 30, clamp 1–300; `0` disables). At batch/group boundaries the runner sends `kill @e[type=item]` once the interval has elapsed. The selector is global, not limited to the target area.
 
 Transport/protocol switches: `NC_CHECKSUM`, `NC_AUTH_TICK_MS`, `NC_AUTH_TOKEN_ALG`, `NC_AUTH_FORM`,
-`NC_AUTH_TOKEN_ENC`, `NC_JOIN_MCP`, `NC_LINK_*`, `NC_HANDSHAKE_UNCOMPRESSED`, `NC_MAX_DROPS`.
+`NC_AUTH_TOKEN_ENC`, `NC_JOIN_MCP`, `NC_MCP_PLAYER_ID`, `NC_LINK_*`, `NC_HANDSHAKE_UNCOMPRESSED`, `NC_MAX_DROPS`.
 
 Debug: `NC_DEBUG`, `NC_SHOW_PYRPC`, `NC_SHOW_UPDATE`, `NC_CRYPTO_DEBUG`, `NC_LINK_DEBUG`,
 `NC_AUTH_DEBUG`, `NC_OUT_DEBUG`, `NC_BATCH_DUMP`, `NC_INFLATE_DUMP`, `NC_INV_DUMP`.
@@ -708,8 +776,9 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
 - Additional source blocks tested with +DATA: furnace, blast furnace and smoker (`Items`), brewing
   stand (`Items`), chiseled bookshelf (with a valid book; `Items`), jukebox (`RecordItem`), lectern
   (`book`), decorated pot (`item`), campfire/soul campfire, beacon, command/repeating/chain command
-  blocks and structure block all returned block-entity NBT. They are not in `CONTAINER_SIZE` and
-  are not planned for import yet.
+  blocks and structure block all returned block-entity NBT. Structure block settings are handled
+  separately through `StructureBlockUpdate(90)` (below); the other blocks are not in
+  `CONTAINER_SIZE` and are not planned for import yet.
 - A shulker box item inside another shulker box is rejected by the server (`ItemStackRequest`
   status 55). `nestedContainerProblem` rejects that at planning time and the workbench builder
   refuses it instead of flattening the item.
@@ -732,6 +801,41 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   and recursively counts nested containers and named, enchanted or trimmed items inside it.
   An item with several of these properties counts once.
 
+### Structure block settings via StructureBlockUpdate(90) (measured 2026-12-24)
+
+- A `structure_block` cell with BDX `entityNbt` is no longer degraded. The plan keeps its block
+  state in the initial place phase and records a `StructureBlockTask` with the original actor NBT,
+  after moving only its `x`/`y`/`z` fields to the destination. It does not create an extra structure
+  block.
+- After placement, `NeteaseTransport.writeStructureBlocks` builds the protocol-898
+  client-to-server `StructureBlockUpdate(90)` and sends it while standing near the block. It carries
+  the structure name, filtered name (empty unless the BDX has one), dataField, mode, include-players
+  and show-bounding-box flags, palette name, ignore flags, size, offset, last editor id, rotation,
+  mirror, animation mode/seconds, integrity, seed, pivot, redstone save mode, trigger and waterlogged
+  flags. **`StructureBlockType` and `RedstoneSaveMode` are signed zigzag varint32s.** Sending mode 1
+  as a plain varint made the server read `-1` (invalid) and switch the block to Data mode; this was
+  the cause of the first wrong readback.
+- The server replies with a `BlockActorData(56)` update for the target. The runner compares
+  `structureName`, `data`, the three sizes and the three offsets against the source and stops the
+  import on a mismatch. Live test at `210,150,210` using the authentic structure block in
+  `tests/fixtures/test_structure.mcstructure`: the readback had block state `save`, `data=1`,
+  `structureName="mystructure:test_structure"`, size `3/3/3`, offset `0/-1/0`, integrity `100`,
+  `showBoundingBox=1` and the source `lastTouchedPlayerId`; result `ok=true`, no degraded blocks.
+  MCP was answered locally during the same connection.
+- Modes: the same live path was also tested with two adjacent structure blocks in `load` and
+  `corner` modes. Both returned the requested `data=2`/`data=3`, their block states matched, and the
+  result counted 2/2 confirmed structure blocks. Save mode was tested earlier.
+- Limits: packet 90 has no wire field for the NBT-only `removeBlocks` flag and `isPowered` is a
+  runtime redstone state. A follow-up probe sent the full actor over `BlockActorData(56)` after
+  packet 90; the source `removeBlocks=1` did not appear in the authoritative actor (it read 0), and
+  the extra 56 produced no readback, so that route is not used. A source structure block with
+  `removeBlocks=1` remains unconfirmed. This path restores existing structure blocks in a BDX, not
+  structure-block items in containers.
+- The native banner-pattern / player-head item experiment remains parked behind
+  `NC_NATIVE_NBT_PROBE=1`. Its live tests showed the server's authoritative actor after the
+  `BlockActorData(56)` write (and after an interaction click) still had no `Patterns` or
+  `SkullOwner`, and `+DATA` returned no such fields. By default those items still degrade.
+
 ### In-game progress panel (measured 2026-12-16)
 
 - `NeteaseTransport.actionbar()` sends a multi-line `titleraw @a actionbar`; each line is a rawtext
@@ -744,8 +848,8 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   count on the action bar. The confirmation page counts all planned command blocks, including empty ones.
 - Rawtext rows start with `§6§lＭＣＣＳ` and use no square brackets around the title or bars;
   block/item/data bars use 80 `▏` cells with aqua / green / light-purple fills, yellow leading
-  segment, dark-gray remainder. The title is format-neutral: direct `.bdx` and `.mcstructure` files
-  both use the same `cells → plan` path, so the panel says 结构导入 rather than naming BDX. Rows
+  segment, dark-gray remainder. The title is format-neutral: direct `.bdx`, `.mcstructure` and `.mcsim` files
+  all use the same `cells → plan` path, so the panel says 结构导入 rather than naming BDX. Rows
   whose total is zero are omitted (for example a run with no items loses the item row; the data row is hidden
   only when there are no NBT items, sign tasks or non-empty command blocks).
 - ETA replaces elapsed as the primary clock. It is estimated from measured per-command /
@@ -770,6 +874,40 @@ The `ItemStackRequest` channel is no longer just a guess. Against the live renta
   blocks (4 with content, 2 empty). The confirmation page reports 14 container slots, and the run
   completed without degraded blocks; the command-block content path was also verified separately
   by activating a test block and observing its marker block.
+
+### Dropped-item cleanup (2026-12-24)
+
+- `runPlan` starts an interval at the permission gate. At every phase batch and between long
+  console/sign/command-block/structure-block groups it calls `maybeCleanItems`; if
+  `NC_KILL_ITEM_INTERVAL` has elapsed, it sends the literal `kill @e[type=item]` and resets the
+  interval. Default is 30 seconds; values are clamped to 1–300 seconds, and `0` disables it.
+- The cleanup is skipped for `signMode=verify`. Rejected/no-op cleanup commands are logged once and
+  never abort the import. Because the command is global, it can also clear item entities outside the
+  target area; set `NC_KILL_ITEM_INTERVAL=0` to turn it off.
+- The cleanup is checked at batch/group boundaries, so one long in-flight transport call is not
+  interrupted mid-way. A unit test uses a delayed mock batch to assert that the command is sent
+  after the interval. The t4 baseline above finished in 5.18 s, so its default 30 s interval did
+  not fire during that run; the cleanup command itself is therefore covered by the unit test, not
+  by a live item-entity observation.
+
+### Large-structure baseline and target ticking (measured 2026-12-24)
+
+- `t4_200x200.bdx` (41,761 non-air blocks, 846 commands, 14 batches) imported at
+  `(210,150,210)` with the target platform at high altitude. The runner result was
+  `ok=true`: 846/846 commands accepted, 0 rejected, 0 timeouts, `summary.ms=5178` — about
+  **8,065 blocks/s** and 163 commands/s end to end (permission wait, target-ticking setup and
+  the 1.2 s load wait included; the 169 separate cleanup fills afterwards are not included).
+- The target covers 13×13 = 169 chunks. The old target-ticking code skipped any target over 100
+  chunks, and the test run then lost 318 of 846 commands as chunks unloaded. `beginTargetTickingArea`
+  now partitions the rectangle into strips of at most 100 chunks (up to 8 areas). For this target
+  it created `mcsimtarget1` (x 208..415, z 208..303) and `mcsimtarget2` (z 304..415); both adds
+  succeeded and the retry produced no rejected commands. Stale target areas are removed at the
+  start and end of the run.
+- The spawned platform was removed afterwards with 169 chunk-aligned `fill ... air` commands; all
+  succeeded. This cleanup is separate from the periodic dropped-item cleanup below.
+- Existing 100×100 baseline (10,841 blocks, 246 commands): 3.84 s. The 200×200 result above is
+  the current large-structure end-to-end measurement. The progress panel learns command timing from
+  its first batches; its conservative 40 ms initial command estimate was not changed.
 
 ### Import speed and command-block safety (measured after reset, 2026-12-16)
 
@@ -926,9 +1064,34 @@ The working pieces live in `src/importer/netease/item-stack.ts`, `block-entity.t
    barrel, hopper, dispenser, dropper and every shulker box color. Nested containers are now handled
    recursively by building the inner block, picking it with +DATA and moving the item into its parent;
    heads, banners and container types outside that set still need their own working flows.
-3. Item-entity cleanup during a big import (`kill @e[type=item]` on an interval).
-4. A performance baseline on a large structure, recorded next to the plan numbers.
-5. An end-to-end check that a packaged build (`desktop:dir`) really contains `dist-importer/`.
+3. **Item-entity cleanup during a big import — resolved 2026-12-24.** The runner sends
+   `kill @e[type=item]` at `NC_KILL_ITEM_INTERVAL` (default 30 s) boundaries; see the cleanup
+   section above. Scheduling is covered by a delayed-mock unit test; the t4 baseline did not run
+   long enough to trigger the default interval on a live server.
+4. **Performance baseline on a large structure — resolved 2026-12-24.** `t4_200x200.bdx`
+   (41,761 blocks, 846 commands) completed in 5.178 s with zero rejected commands; see the
+   large-structure baseline above. Target ticking areas are now split into ≤100-chunk regions.
+5. **Packaged-build check — resolved 2026-12-24.** `desktop:dir`/`desktop:dist` end with
+   `npm run desktop:check`, which checks the unpacked app for the importer files; the Windows CI
+   workflow runs the same check. See "Build and test".
+
+## 直接导入 .mcsim 文件(2026-12-24)
+
+导入面板的结构文件输入和文件选择器现在都接受 `.mcsim`。`loadStructureFile` 把脚本的**起始场景**
+（和「导出整个场景为 .bdx」一致，不是运行后的实时世界）转成 `cells`，随后走和其他结构文件相同的
+`planImport` 流程。命令方块链按命令方块导入；`block(...)` 里的容器物品、方块实体 NBT、实体信息
+都通过 `exportSceneBlocks` 保留（实体本身仍和以前一样只提示未导入）。
+
+- `include "file.mcsim"` 按项目规则解析：向上找到最近的 `mcsim.json` 时以它所在目录作为项目根，
+  否则以所选文件所在目录为根。项目内的 `../` include 也能解析。
+- 起始场景优先使用主世界；只有主世界没有可导出内容且恰好只有一个其他维度时才自动使用那个维度。
+  有主世界内容但同时声明了其他维度时，会给出“其他维度未包含”的警告；主世界为空而有多个其他维度时
+  会提示先按维度导出。
+- 这是**起始场景**导入：不会执行脚本里的命令来生成运行后的世界。要导入运行后的场景，仍使用
+  「导入当前场景」或先导出当前场景。脚本里定义的函数不会随结构写入服务器；命令块调用
+  `/function` 时，需要另行部署对应的函数文件。
+- 放置坐标仍由面板的「粘贴到」决定；`.mcsim` 脚本坐标不会自动成为粘贴坐标。
+- 文件路径可以在面板里手填，也可以通过文件选择器选择；YAML 配置和命令行使用同一个加载器。
 
 ## 导入当前场景(0.8.0)
 
