@@ -90,6 +90,10 @@ export class World {
   tickingAreas: TickingArea[] = [];
   /** Functions waiting for schedule on_area_loaded. */
   scheduled: { tick: number; fn: string; pos: Vec3; line: number }[] = [];
+  /** Parts of animated structures that are still to be placed. */
+  builds: { tick: number; run: () => void }[] = [];
+  /** Names that a failed `/structure load` left behind: deleting one succeeds once (verified in game, probe packs 06 and 06b). */
+  missingStructures = new Set<string>();
   /** Which objective each scoreboard display slot shows. */
   scoreDisplay: Record<string, { objective: string; order: string } | undefined> = {};
   /** Display names of objectives (the optional last argument of `objectives add`). */

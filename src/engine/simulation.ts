@@ -104,7 +104,7 @@ export class Simulation {
     return cb && cb.line === source.line ? source : undefined;
   }
 
-  get pendingJobs() { return this.queue.length > 0 || this.world.scheduled.length > 0; }
+  get pendingJobs() { return this.queue.length > 0 || this.world.scheduled.length > 0 || this.world.builds.length > 0; }
   /** The result of the last call of step(). */
   lastStep: StepInfo | null = null;
   /** Statistics for the profile panel: per script line and per tick; cleared by reset() and resetProfile(). */
@@ -231,7 +231,7 @@ export class Simulation {
       }
       this.emit(e);
     };
-    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++, cloned: this.cloned };
+    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++, cloned: this.cloned, waitingAt: this.waitingAt };
     try {
       const ok = executeCommand(src, { executor, pos, rot, anchor: 'feet' as const, ...(dim ? { dim } : {}) }, env) > 0;
       if (dropped) {
@@ -353,16 +353,28 @@ export class Simulation {
   /**
    * A command block written by clone is a new block. An always active impulse or repeating block gets its signal in the next tick and
    * then waits as usual, also when the same block stood there and had run (verified in game, probe pack 05). A block switched with
-   * setblock does not start, although it keeps its always active setting. In which order several of them start is open: the game does not follow the order they were placed in.
+   * setblock does not start, although it keeps its always active setting. Structure load works the same way, and it also brings back the
+   * runs that were waiting when the structure was saved, with the ticks they had left: a repeating block then has two lines of runs
+   * (verified in game, probe packs 06 and 06b). In which order several of them start is open: the game does not follow the order they were placed in.
    */
-  private cloned = (pos: Vec3, old: BlockData, dim: Dimension): void => {
+  private cloned = (pos: Vec3, old: BlockData, dim: Dimension, waiting: number[] = []): void => {
     const data = this.blockAt(pos, dim)!;
     const active = (b: BlockData) => !!b.cb && b.cb.power === 'always_on' && COMMAND_BLOCK_MODE[b.id] !== undefined && b.id !== CHAIN_BLOCK;
-    if (!active(old) && !active(data)) return;
+    const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim }));
+    if (!active(old) && !active(data)) return stored();
     const cell = ck(pos, dim);
     this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
     this.rt(pos, dim).powered = active(data);
     if (active(data)) this.queue.push({ tick: this.tick + 1 + firstWait(cbOf(data), COMMAND_BLOCK_MODE[data.id] === 'rep'), pos, dim });
+    stored();
+  };
+
+  /** Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. */
+  private waitingAt = (pos: Vec3, dim: Dimension): number[] => {
+    const data = this.blockAt(pos, dim);
+    if (!data || (data.id !== CHAIN_BLOCK && cbOf(data).power !== 'always_on')) return [];
+    const cell = ck(pos, dim);
+    return this.queue.flatMap((j) => ('pos' in j && ck(j.pos, j.dim) === cell ? [Math.max(0, j.tick - this.tick)] : []));
   };
 
   private cancelVirtual(chain: Chain): void {
@@ -431,6 +443,11 @@ export class Simulation {
 
   private beginTick(): void {
     tickWorld(this.world);
+    const due = this.world.builds.filter((b) => b.tick <= this.tick);
+    if (due.length) {
+      this.world.builds = this.world.builds.filter((b) => b.tick > this.tick);
+      for (const b of due.sort((a, b) => a.tick - b.tick)) b.run();
+    }
     this.tickEffects();
     tickAnimations(this.world.entities, this.tick + 1, this.emit, this.quiet, this.world.molangTemp);
     this.ran.clear();
@@ -582,8 +599,8 @@ export class Simulation {
     const target = add(pos, DIR_VEC[facing]);
     const next = this.blockAt(target, dim);
     if (next?.id === CHAIN_BLOCK) this.passSignal({ tick: this.tick + cbOf(next).delay, pos: target, dim });
-    // A block that cloned itself is already waiting for its first run as a new block.
-    const waiting = this.queue.some((j) => 'pos' in j && ck(j.pos, j.dim) === cell);
+    // A block that cloned itself is already waiting for its first run as a new block. (A loaded block can have a second line of runs, which does not count.)
+    const waiting = this.world.generation(pos, dim) !== gen && this.queue.some((j) => 'pos' in j && ck(j.pos, j.dim) === cell);
     if (mode === 'rep' && rt.powered && !waiting) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos, dim });
   }
 

@@ -108,7 +108,8 @@ export function templateToNbt(t: StructureTemplate): Nbt {
         }
         layer.push(int(p));
         const be = blockEntityOf(b, [t.origin[0] + x, t.origin[1] + y, t.origin[2] + z]);
-        if (be) positionData[String(i)] = compound({ block_entity_data: be });
+        const ticks = t.waiting?.filter((w) => w.cell === i).map((w) => compound({ tick_delay: int(w.delay) })) ?? [];
+        if (be || ticks.length) positionData[String(i)] = compound({ ...(be ? { block_entity_data: be } : {}), ...(ticks.length ? { tick_queue_data: list(10, ticks) } : {}) });
       }
   return compound({
     format_version: int(1),
@@ -160,6 +161,7 @@ export function importMcstructure(bytes: Uint8Array): StructureTemplate {
   const total = size[0] * size[1] * size[2];
   if (layer0.v.length !== total) throw new NbtError(`Block count ${layer0.v.length} does not match size ${size.join('x')}`);
   const positionData = field(dflt, 'block_position_data', 'compound')?.v ?? {};
+  const waiting = Object.entries(positionData).flatMap(([cell, data]) => listOf(data, 'tick_queue_data').map((w) => ({ cell: Number(cell), delay: Math.max(0, num(w, 'tick_delay')) })));
   const blocks: BlockData[] = layer0.v.map((idx, i) => {
     const k = idx.t === 'int' ? idx.v : -1;
     const entry = pal[k];
@@ -189,5 +191,5 @@ export function importMcstructure(bytes: Uint8Array): StructureTemplate {
       tags: listOf(e, 'Tags').flatMap((t) => (t.t === 'string' ? [t.v] : [])), items, raw: e,
     };
   });
-  return { size, origin, blocks, entities };
+  return { size, origin, blocks, entities, ...(waiting.length ? { waiting } : {}) };
 }

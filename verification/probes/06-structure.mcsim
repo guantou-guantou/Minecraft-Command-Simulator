@@ -1,0 +1,978 @@
+# 游戏内核对 · 探测包 06：structure
+#
+# 必须粘贴到 -1 0 -1：E、F 组要和区块边界对齐。填写方法见同名 .md 文件。
+# 从北往南 8 个按钮：A 保存和载入、B 旋转位置、C 旋转状态、D 实体、E 载入一直激活的方块、F 动画、G 完整度、清理。
+# 按一次后等聊天栏出现「结束」再按下一个。结构名都以 vp6_ 开头，按「清理」会全部删除。
+#
+# E 组的模板里有保持开启的方块，导入后就会运行，但它们要求脚下是金块，条件不成立，不做任何事，也不刷屏。
+
+region(from=(-16, 0, -16), to=(66, 70, 120))
+fill(type=stone, from=(-1, 0, -1), to=(40, 0, 104))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：保存和载入 ----------
+block(type=stone_button, pos=(0, 2, 3), states=["facing_direction"=1])
+chain saveload(pos=(0, 1, 3), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=item,r=60]
+    /fill ~-6 ~ ~2 ~33 ~ ~8 air
+    /setblock ~-7 ~ ~2 stone
+    /setblock ~-6 ~ ~2 gold_block
+    /setblock ~7 ~ ~2 stone
+    /setblock ~8 ~ ~2 gold_block
+    /setblock ~13 ~ ~2 stone
+    /setblock ~14 ~ ~2 gold_block
+    /setblock ~15 ~ ~2 stone
+    /setblock ~16 ~ ~2 gold_block
+    /setblock ~-11 ~ ~6 stone
+    /setblock ~-10 ~ ~6 gold_block
+    /setblock ~-9 ~ ~6 stone
+    /setblock ~-8 ~ ~6 gold_block
+    /setblock ~1 ~ ~2 stone
+    /setblock ~2 ~ ~2 gold_block
+    /setblock ~ ~ ~2 structure_void
+    /setblock ~10 ~ ~2 chest
+    /replaceitem block ~9 ~ ~2 slot.container 0 diamond 5
+    /fill ~-8 ~ ~4 ~-6 ~ ~4 dirt
+    /fill ~-5 ~ ~4 ~-3 ~ ~4 dirt
+    /fill ~-2 ~ ~4 ~ ~ ~4 dirt
+    /fill ~1 ~ ~4 ~3 ~ ~4 dirt
+    /fill ~-12 ~ ~8 ~-10 ~ ~8 dirt
+    /fill ~-9 ~ ~8 ~-7 ~ ~8 dirt
+    cb(delay=5)
+    /structure save vp6_air ~-14 ~ ~2 ~-12 ~ ~2
+    /structure save vp6_void ~-11 ~ ~2 ~-9 ~ ~2
+    /structure save vp6_chest ~ ~ ~2 ~2 ~ ~2
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A01 保存石头、空气、金块"}]}
+    /structure save vp6_a ~-35 ~ ~2 ~-33 ~ ~2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 同名再保存一次"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /structure save vp6_a ~-39 ~ ~3 ~-37 ~ ~3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 载入到空气里"}]}
+    /structure load vp6_a ~-28 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /execute if block ~-26 ~ ~5 stone run tellraw @a {"rawtext":[{"text":"A03 第一格是石头"}]}
+    /execute if block ~-24 ~ ~5 air run tellraw @a {"rawtext":[{"text":"A03 第二格是空气"}]}
+    /execute if block ~-23 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"A03 第二格是泥土"}]}
+    /execute if block ~-21 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"A03 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 原样再载入一次"}]}
+    /structure load vp6_a ~-21 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 载入到泥土上，中间是空气"}]}
+    /structure load vp6_air ~-10 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /execute if block ~-8 ~ ~5 stone run tellraw @a {"rawtext":[{"text":"A05 第一格是石头"}]}
+    /execute if block ~-6 ~ ~5 air run tellraw @a {"rawtext":[{"text":"A05 第二格是空气"}]}
+    /execute if block ~-5 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"A05 第二格是泥土"}]}
+    /execute if block ~-3 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"A05 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 载入到泥土上，中间是结构空位"}]}
+    /structure load vp6_void ~1 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /execute if block ~3 ~ ~5 stone run tellraw @a {"rawtext":[{"text":"A06 第一格是石头"}]}
+    /execute if block ~5 ~ ~5 air run tellraw @a {"rawtext":[{"text":"A06 第二格是空气"}]}
+    /execute if block ~6 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"A06 第二格是泥土"}]}
+    /execute if block ~8 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"A06 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 保存时不含方块"}]}
+    /structure save vp6_nob ~12 ~ ~3 ~14 ~ ~3 true memory false
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /structure load vp6_nob ~14 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 载入成功"}]}
+    /execute if block ~16 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"A07 第一格还是泥土"}]}
+    /tellraw @a {"rawtext":[{"text":"A08 载入时不含方块"}]}
+    /structure load vp6_air ~22 ~ ~5 0_degrees none true false
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A08 成功"}]}
+    /execute if block ~24 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"A08 第一格还是泥土"}]}
+    /tellraw @a {"rawtext":[{"text":"A09 载入装着 5 个钻石的箱子"}]}
+    /structure load vp6_chest ~30 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A09 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"A10 载入不存在的结构"}]}
+    cb(facing=east)
+    /structure load vp6_none ~36 ~ ~6
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A11 名字写全 mystructure:"}]}
+    /structure load mystructure:vp6_a ~-3 ~ ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A11 成功"}]}
+    /execute if block ~-5 ~ ~10 stone run tellraw @a {"rawtext":[{"text":"A11 第一格是石头"}]}
+    /execute if block ~-5 ~ ~10 air run tellraw @a {"rawtext":[{"text":"A11 第二格是空气"}]}
+    /execute if block ~-6 ~ ~10 dirt run tellraw @a {"rawtext":[{"text":"A11 第二格是泥土"}]}
+    /execute if block ~-6 ~ ~10 gold_block run tellraw @a {"rawtext":[{"text":"A11 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A12 起点终点反着保存"}]}
+    /structure save vp6_rev ~-4 ~ ~8 ~-6 ~ ~8
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 成功"}]}
+    /structure load vp6_rev ~-8 ~ ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 载入成功"}]}
+    /execute if block ~-10 ~ ~10 stone run tellraw @a {"rawtext":[{"text":"A12 第一格是石头"}]}
+    /execute if block ~-10 ~ ~10 air run tellraw @a {"rawtext":[{"text":"A12 第二格是空气"}]}
+    /execute if block ~-11 ~ ~10 dirt run tellraw @a {"rawtext":[{"text":"A12 第二格是泥土"}]}
+    /execute if block ~-11 ~ ~10 gold_block run tellraw @a {"rawtext":[{"text":"A12 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A13 删除结构"}]}
+    /structure delete vp6_rev
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A14 再删除一次"}]}
+    /structure delete vp6_rev
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A15 完整度 0，载入到泥土上"}]}
+    /structure load vp6_air ~-9 ~ ~10 0_degrees none true true false 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A15 成功"}]}
+    /execute if block ~-11 ~ ~10 stone run tellraw @a {"rawtext":[{"text":"A15 第一格是石头"}]}
+    /execute if block ~-11 ~ ~10 air run tellraw @a {"rawtext":[{"text":"A15 第二格是空气"}]}
+    /execute if block ~-12 ~ ~10 dirt run tellraw @a {"rawtext":[{"text":"A15 第二格是泥土"}]}
+    /execute if block ~-12 ~ ~10 gold_block run tellraw @a {"rawtext":[{"text":"A15 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A16 完整度 100，载入到泥土上"}]}
+    /structure load vp6_air ~-12 ~ ~10 0_degrees none true true false 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A16 成功"}]}
+    /execute if block ~-14 ~ ~10 stone run tellraw @a {"rawtext":[{"text":"A16 第一格是石头"}]}
+    /execute if block ~-14 ~ ~10 air run tellraw @a {"rawtext":[{"text":"A16 第二格是空气"}]}
+    /execute if block ~-15 ~ ~10 dirt run tellraw @a {"rawtext":[{"text":"A16 第二格是泥土"}]}
+    /execute if block ~-15 ~ ~10 gold_block run tellraw @a {"rawtext":[{"text":"A16 第三格是金块"}]}
+    /tellraw @a {"rawtext":[{"text":"A17 三格空气，载入到空气里"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /structure save vp6_empty ~-15 ~ ~9 ~-13 ~ ~9
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A17 成功"}]}
+    /structure load vp6_empty ~-13 ~ ~11
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A17 载入成功"}]}
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：旋转和镜像：位置 ----------
+block(type=stone_button, pos=(0, 2, 15), states=["facing_direction"=1])
+chain turn(pos=(0, 1, 15), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /fill ~-5 ~ ~2 ~34 ~ ~5 air
+    /fill ~-6 ~ ~2 ~-4 ~ ~3 stone
+    /setblock ~-7 ~ ~2 gold_block
+    /setblock ~-8 ~ ~3 diamond_block
+    /structure save vp6_turn ~-9 ~ ~2 ~-7 ~ ~3
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B01 不转"}]}
+    /structure load vp6_turn ~-8 ~ ~2 0_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /execute if block ~-10 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B01 金块在西北"}]}
+    /execute if block ~-9 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B01 金块在东北"}]}
+    /execute if block ~-12 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B01 金块在西南"}]}
+    /execute if block ~-11 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B01 金块在东南"}]}
+    /execute if block ~-14 ~ ~2 diamond_block run tellraw @a {"rawtext":[{"text":"B01 钻石块在西北"}]}
+    /execute if block ~-13 ~ ~2 diamond_block run tellraw @a {"rawtext":[{"text":"B01 钻石块在东北"}]}
+    /execute if block ~-16 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B01 钻石块在西南"}]}
+    /execute if block ~-15 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B01 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B02 转 90 度"}]}
+    /structure load vp6_turn ~-15 ~ ~2 90_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /execute if block ~-17 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B02 金块在西北"}]}
+    /execute if block ~-17 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B02 金块在东北"}]}
+    /execute if block ~-19 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B02 金块在西南"}]}
+    /execute if block ~-19 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B02 金块在东南"}]}
+    /execute if block ~-21 ~ ~2 diamond_block run tellraw @a {"rawtext":[{"text":"B02 钻石块在西北"}]}
+    /execute if block ~-21 ~ ~2 diamond_block run tellraw @a {"rawtext":[{"text":"B02 钻石块在东北"}]}
+    /execute if block ~-23 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B02 钻石块在西南"}]}
+    /execute if block ~-23 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B02 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B03 转 180 度"}]}
+    /structure load vp6_turn ~-22 ~ ~2 180_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /execute if block ~-24 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B03 金块在西北"}]}
+    /execute if block ~-23 ~ ~2 gold_block run tellraw @a {"rawtext":[{"text":"B03 金块在东北"}]}
+    /execute if block ~-26 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B03 金块在西南"}]}
+    cb(facing=north)
+    /execute if block ~-25 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B03 金块在东南"}]}
+    cb(facing=west)
+    /execute if block ~-27 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B03 钻石块在西北"}]}
+    /execute if block ~-24 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B03 钻石块在东北"}]}
+    /execute if block ~-25 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B03 钻石块在西南"}]}
+    /execute if block ~-22 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B03 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B04 转 270 度"}]}
+    /structure load vp6_turn ~-18 ~ ~3 270_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /execute if block ~-16 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B04 金块在西北"}]}
+    /execute if block ~-14 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B04 金块在东北"}]}
+    /execute if block ~-14 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"B04 金块在西南"}]}
+    /execute if block ~-12 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"B04 金块在东南"}]}
+    /execute if block ~-12 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B04 钻石块在西北"}]}
+    /execute if block ~-10 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B04 钻石块在东北"}]}
+    /execute if block ~-10 ~ ~5 diamond_block run tellraw @a {"rawtext":[{"text":"B04 钻石块在西南"}]}
+    /execute if block ~-8 ~ ~5 diamond_block run tellraw @a {"rawtext":[{"text":"B04 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B05 镜像 x"}]}
+    /structure load vp6_turn ~-3 ~ ~3 0_degrees x
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /execute if block ~-1 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B05 金块在西北"}]}
+    /execute if block ~2 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B05 金块在东北"}]}
+    /execute if block ~1 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B05 金块在西南"}]}
+    /execute if block ~4 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B05 金块在东南"}]}
+    /execute if block ~3 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B05 钻石块在西北"}]}
+    /execute if block ~6 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B05 钻石块在东北"}]}
+    /execute if block ~5 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B05 钻石块在西南"}]}
+    /execute if block ~8 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B05 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B06 镜像 z"}]}
+    /structure load vp6_turn ~12 ~ ~3 0_degrees z
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /execute if block ~14 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B06 金块在西北"}]}
+    /execute if block ~17 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"B06 金块在东北"}]}
+    /execute if block ~16 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B06 金块在西南"}]}
+    /execute if block ~19 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B06 金块在东南"}]}
+    /execute if block ~18 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B06 钻石块在西北"}]}
+    /execute if block ~21 ~ ~3 diamond_block run tellraw @a {"rawtext":[{"text":"B06 钻石块在东北"}]}
+    /execute if block ~20 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B06 钻石块在西南"}]}
+    /execute if block ~23 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B06 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B07 镜像 xz"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=east)
+    /structure load vp6_turn ~28 ~ ~4 0_degrees xz
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /execute if block ~26 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B07 金块在西北"}]}
+    /execute if block ~27 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B07 金块在东北"}]}
+    /execute if block ~24 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"B07 金块在西南"}]}
+    /execute if block ~25 ~ ~5 gold_block run tellraw @a {"rawtext":[{"text":"B07 金块在东南"}]}
+    /execute if block ~22 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B07 钻石块在西北"}]}
+    /execute if block ~23 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B07 钻石块在东北"}]}
+    /execute if block ~20 ~ ~5 diamond_block run tellraw @a {"rawtext":[{"text":"B07 钻石块在西南"}]}
+    /execute if block ~21 ~ ~5 diamond_block run tellraw @a {"rawtext":[{"text":"B07 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B08 转 90 度加镜像 x"}]}
+    /structure load vp6_turn ~21 ~ ~4 90_degrees x
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /execute if block ~19 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B08 金块在西北"}]}
+    /execute if block ~19 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B08 金块在东北"}]}
+    /execute if block ~17 ~ ~6 gold_block run tellraw @a {"rawtext":[{"text":"B08 金块在西南"}]}
+    /execute if block ~17 ~ ~6 gold_block run tellraw @a {"rawtext":[{"text":"B08 金块在东南"}]}
+    /execute if block ~15 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B08 钻石块在西北"}]}
+    /execute if block ~15 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B08 钻石块在东北"}]}
+    /execute if block ~13 ~ ~6 diamond_block run tellraw @a {"rawtext":[{"text":"B08 钻石块在西南"}]}
+    /execute if block ~13 ~ ~6 diamond_block run tellraw @a {"rawtext":[{"text":"B08 钻石块在东南"}]}
+    /tellraw @a {"rawtext":[{"text":"B09 转 90 度加镜像 z"}]}
+    /structure load vp6_turn ~14 ~ ~4 90_degrees z
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /execute if block ~12 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B09 金块在西北"}]}
+    /execute if block ~12 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"B09 金块在东北"}]}
+    /execute if block ~10 ~ ~6 gold_block run tellraw @a {"rawtext":[{"text":"B09 金块在西南"}]}
+    /execute if block ~10 ~ ~6 gold_block run tellraw @a {"rawtext":[{"text":"B09 金块在东南"}]}
+    /execute if block ~8 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B09 钻石块在西北"}]}
+    /execute if block ~8 ~ ~4 diamond_block run tellraw @a {"rawtext":[{"text":"B09 钻石块在东北"}]}
+    /execute if block ~6 ~ ~6 diamond_block run tellraw @a {"rawtext":[{"text":"B09 钻石块在西南"}]}
+    /execute if block ~6 ~ ~6 diamond_block run tellraw @a {"rawtext":[{"text":"B09 钻石块在东南"}]}
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：C 组：旋转和镜像：方块状态 ----------
+block(type=stone_button, pos=(0, 2, 25), states=["facing_direction"=1])
+chain states(pos=(0, 1, 25), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /fill ~-5 ~ ~2 ~21 ~ ~10 air
+    /setblock ~-6 ~ ~2 command_block ["facing_direction"=5]
+    /structure save vp6_k0 ~-7 ~ ~2 ~-7 ~ ~2
+    /setblock ~-4 ~ ~2 oak_stairs ["weirdo_direction"=0]
+    /structure save vp6_k1 ~-5 ~ ~2 ~-5 ~ ~2
+    /setblock ~-2 ~ ~2 oak_log ["pillar_axis"="x"]
+    /structure save vp6_k2 ~-3 ~ ~2 ~-3 ~ ~2
+    /setblock ~ ~ ~2 standing_sign ["ground_sign_direction"=1]
+    /structure save vp6_k3 ~-1 ~ ~2 ~-1 ~ ~2
+    /setblock ~2 ~ ~2 trapdoor ["direction"=0]
+    /structure save vp6_k4 ~1 ~ ~2 ~1 ~ ~2
+    /setblock ~4 ~ ~2 furnace ["minecraft:cardinal_direction"="east"]
+    /structure save vp6_k5 ~3 ~ ~2 ~3 ~ ~2
+    /setblock ~6 ~ ~2 rail ["rail_direction"=0]
+    /structure save vp6_k6 ~5 ~ ~2 ~5 ~ ~2
+    cb(delay=5)
+    /structure load vp6_k0 ~-20 ~ ~4 90_degrees none
+    /structure load vp6_k1 ~-17 ~ ~4 90_degrees none
+    /structure load vp6_k2 ~-14 ~ ~4 90_degrees none
+    /structure load vp6_k3 ~-11 ~ ~4 90_degrees none
+    /structure load vp6_k4 ~-8 ~ ~4 90_degrees none
+    /structure load vp6_k5 ~-5 ~ ~4 90_degrees none
+    /structure load vp6_k6 ~-2 ~ ~4 90_degrees none
+    /structure load vp6_k0 ~-27 ~ ~6 180_degrees none
+    /structure load vp6_k1 ~-24 ~ ~6 180_degrees none
+    /structure load vp6_k2 ~-21 ~ ~6 180_degrees none
+    /structure load vp6_k3 ~-18 ~ ~6 180_degrees none
+    /structure load vp6_k4 ~-15 ~ ~6 180_degrees none
+    /structure load vp6_k5 ~-12 ~ ~6 180_degrees none
+    /structure load vp6_k6 ~-9 ~ ~6 180_degrees none
+    /structure load vp6_k0 ~-34 ~ ~8 0_degrees x
+    /structure load vp6_k1 ~-31 ~ ~8 0_degrees x
+    /structure load vp6_k2 ~-28 ~ ~8 0_degrees x
+    /structure load vp6_k3 ~-25 ~ ~8 0_degrees x
+    /structure load vp6_k4 ~-22 ~ ~8 0_degrees x
+    cb(facing=north)
+    /structure load vp6_k5 ~-19 ~ ~8 0_degrees x
+    cb(facing=west)
+    /structure load vp6_k6 ~-15 ~ ~9 0_degrees x
+    /structure load vp6_k0 ~-38 ~ ~11 0_degrees z
+    /structure load vp6_k1 ~-33 ~ ~11 0_degrees z
+    /structure load vp6_k2 ~-28 ~ ~11 0_degrees z
+    /structure load vp6_k3 ~-23 ~ ~11 0_degrees z
+    /structure load vp6_k4 ~-18 ~ ~11 0_degrees z
+    /structure load vp6_k5 ~-13 ~ ~11 0_degrees z
+    /structure load vp6_k6 ~-8 ~ ~11 0_degrees z
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"C 原来的：命令方块 东，楼梯 0，原木 x，告示牌 1，活板门 0，熔炉 东，铁轨 0"}]}
+    /tellraw @a {"rawtext":[{"text":"C1 90 度"}]}
+    /execute if block ~-29 ~ ~5 command_block ["facing_direction"=5] run tellraw @a {"rawtext":[{"text":"C1 命令方块 东"}]}
+    /execute if block ~-28 ~ ~5 command_block ["facing_direction"=3] run tellraw @a {"rawtext":[{"text":"C1 命令方块 南"}]}
+    /execute if block ~-27 ~ ~5 command_block ["facing_direction"=4] run tellraw @a {"rawtext":[{"text":"C1 命令方块 西"}]}
+    /execute if block ~-26 ~ ~5 command_block ["facing_direction"=2] run tellraw @a {"rawtext":[{"text":"C1 命令方块 北"}]}
+    /execute if block ~-21 ~ ~5 oak_stairs ["weirdo_direction"=0] run tellraw @a {"rawtext":[{"text":"C1 楼梯 0"}]}
+    /execute if block ~-20 ~ ~5 oak_stairs ["weirdo_direction"=1] run tellraw @a {"rawtext":[{"text":"C1 楼梯 1"}]}
+    /execute if block ~-19 ~ ~5 oak_stairs ["weirdo_direction"=2] run tellraw @a {"rawtext":[{"text":"C1 楼梯 2"}]}
+    /execute if block ~-18 ~ ~5 oak_stairs ["weirdo_direction"=3] run tellraw @a {"rawtext":[{"text":"C1 楼梯 3"}]}
+    /execute if block ~-13 ~ ~5 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"C1 原木 x"}]}
+    /execute if block ~-12 ~ ~5 oak_log ["pillar_axis"="z"] run tellraw @a {"rawtext":[{"text":"C1 原木 z"}]}
+    /execute if block ~-7 ~ ~5 standing_sign ["ground_sign_direction"=1] run tellraw @a {"rawtext":[{"text":"C1 告示牌 1"}]}
+    /execute if block ~-6 ~ ~5 standing_sign ["ground_sign_direction"=5] run tellraw @a {"rawtext":[{"text":"C1 告示牌 5"}]}
+    /execute if block ~-5 ~ ~5 standing_sign ["ground_sign_direction"=7] run tellraw @a {"rawtext":[{"text":"C1 告示牌 7"}]}
+    /execute if block ~-4 ~ ~5 standing_sign ["ground_sign_direction"=9] run tellraw @a {"rawtext":[{"text":"C1 告示牌 9"}]}
+    /execute if block ~-3 ~ ~5 standing_sign ["ground_sign_direction"=13] run tellraw @a {"rawtext":[{"text":"C1 告示牌 13"}]}
+    /execute if block ~-2 ~ ~5 standing_sign ["ground_sign_direction"=15] run tellraw @a {"rawtext":[{"text":"C1 告示牌 15"}]}
+    /execute if block ~-1 ~ ~5 standing_sign ["ground_sign_direction"=3] run tellraw @a {"rawtext":[{"text":"C1 告示牌 3"}]}
+    /execute if block ~ ~ ~5 standing_sign ["ground_sign_direction"=11] run tellraw @a {"rawtext":[{"text":"C1 告示牌 11"}]}
+    /execute if block ~5 ~ ~5 trapdoor ["direction"=0] run tellraw @a {"rawtext":[{"text":"C1 活板门 0"}]}
+    /execute if block ~6 ~ ~5 trapdoor ["direction"=1] run tellraw @a {"rawtext":[{"text":"C1 活板门 1"}]}
+    /execute if block ~7 ~ ~5 trapdoor ["direction"=2] run tellraw @a {"rawtext":[{"text":"C1 活板门 2"}]}
+    /execute if block ~8 ~ ~5 trapdoor ["direction"=3] run tellraw @a {"rawtext":[{"text":"C1 活板门 3"}]}
+    /execute if block ~13 ~ ~5 furnace ["minecraft:cardinal_direction"="east"] run tellraw @a {"rawtext":[{"text":"C1 熔炉 东"}]}
+    /execute if block ~14 ~ ~5 furnace ["minecraft:cardinal_direction"="south"] run tellraw @a {"rawtext":[{"text":"C1 熔炉 南"}]}
+    /execute if block ~15 ~ ~5 furnace ["minecraft:cardinal_direction"="west"] run tellraw @a {"rawtext":[{"text":"C1 熔炉 西"}]}
+    /execute if block ~16 ~ ~5 furnace ["minecraft:cardinal_direction"="north"] run tellraw @a {"rawtext":[{"text":"C1 熔炉 北"}]}
+    /execute if block ~21 ~ ~5 rail ["rail_direction"=0] run tellraw @a {"rawtext":[{"text":"C1 铁轨 0"}]}
+    /execute if block ~22 ~ ~5 rail ["rail_direction"=1] run tellraw @a {"rawtext":[{"text":"C1 铁轨 1"}]}
+    /tellraw @a {"rawtext":[{"text":"C2 180 度"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~7 command_block ["facing_direction"=5] run tellraw @a {"rawtext":[{"text":"C2 命令方块 东"}]}
+    cb(facing=east)
+    /execute if block ~ ~ ~8 command_block ["facing_direction"=3] run tellraw @a {"rawtext":[{"text":"C2 命令方块 南"}]}
+    /execute if block ~-1 ~ ~8 command_block ["facing_direction"=4] run tellraw @a {"rawtext":[{"text":"C2 命令方块 西"}]}
+    /execute if block ~-2 ~ ~8 command_block ["facing_direction"=2] run tellraw @a {"rawtext":[{"text":"C2 命令方块 北"}]}
+    /execute if block ~1 ~ ~8 oak_stairs ["weirdo_direction"=0] run tellraw @a {"rawtext":[{"text":"C2 楼梯 0"}]}
+    /execute if block ~ ~ ~8 oak_stairs ["weirdo_direction"=1] run tellraw @a {"rawtext":[{"text":"C2 楼梯 1"}]}
+    /execute if block ~-1 ~ ~8 oak_stairs ["weirdo_direction"=2] run tellraw @a {"rawtext":[{"text":"C2 楼梯 2"}]}
+    /execute if block ~-2 ~ ~8 oak_stairs ["weirdo_direction"=3] run tellraw @a {"rawtext":[{"text":"C2 楼梯 3"}]}
+    /execute if block ~1 ~ ~8 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"C2 原木 x"}]}
+    /execute if block ~ ~ ~8 oak_log ["pillar_axis"="z"] run tellraw @a {"rawtext":[{"text":"C2 原木 z"}]}
+    /execute if block ~3 ~ ~8 standing_sign ["ground_sign_direction"=1] run tellraw @a {"rawtext":[{"text":"C2 告示牌 1"}]}
+    /execute if block ~2 ~ ~8 standing_sign ["ground_sign_direction"=5] run tellraw @a {"rawtext":[{"text":"C2 告示牌 5"}]}
+    /execute if block ~1 ~ ~8 standing_sign ["ground_sign_direction"=7] run tellraw @a {"rawtext":[{"text":"C2 告示牌 7"}]}
+    /execute if block ~ ~ ~8 standing_sign ["ground_sign_direction"=9] run tellraw @a {"rawtext":[{"text":"C2 告示牌 9"}]}
+    /execute if block ~-1 ~ ~8 standing_sign ["ground_sign_direction"=13] run tellraw @a {"rawtext":[{"text":"C2 告示牌 13"}]}
+    /execute if block ~-2 ~ ~8 standing_sign ["ground_sign_direction"=15] run tellraw @a {"rawtext":[{"text":"C2 告示牌 15"}]}
+    /execute if block ~-3 ~ ~8 standing_sign ["ground_sign_direction"=3] run tellraw @a {"rawtext":[{"text":"C2 告示牌 3"}]}
+    /execute if block ~-4 ~ ~8 standing_sign ["ground_sign_direction"=11] run tellraw @a {"rawtext":[{"text":"C2 告示牌 11"}]}
+    /execute if block ~-1 ~ ~8 trapdoor ["direction"=0] run tellraw @a {"rawtext":[{"text":"C2 活板门 0"}]}
+    /execute if block ~-2 ~ ~8 trapdoor ["direction"=1] run tellraw @a {"rawtext":[{"text":"C2 活板门 1"}]}
+    /execute if block ~-3 ~ ~8 trapdoor ["direction"=2] run tellraw @a {"rawtext":[{"text":"C2 活板门 2"}]}
+    /execute if block ~-4 ~ ~8 trapdoor ["direction"=3] run tellraw @a {"rawtext":[{"text":"C2 活板门 3"}]}
+    /execute if block ~-1 ~ ~8 furnace ["minecraft:cardinal_direction"="east"] run tellraw @a {"rawtext":[{"text":"C2 熔炉 东"}]}
+    /execute if block ~-2 ~ ~8 furnace ["minecraft:cardinal_direction"="south"] run tellraw @a {"rawtext":[{"text":"C2 熔炉 南"}]}
+    /execute if block ~-3 ~ ~8 furnace ["minecraft:cardinal_direction"="west"] run tellraw @a {"rawtext":[{"text":"C2 熔炉 西"}]}
+    /execute if block ~-4 ~ ~8 furnace ["minecraft:cardinal_direction"="north"] run tellraw @a {"rawtext":[{"text":"C2 熔炉 北"}]}
+    /execute if block ~-1 ~ ~8 rail ["rail_direction"=0] run tellraw @a {"rawtext":[{"text":"C2 铁轨 0"}]}
+    /execute if block ~-2 ~ ~8 rail ["rail_direction"=1] run tellraw @a {"rawtext":[{"text":"C2 铁轨 1"}]}
+    /tellraw @a {"rawtext":[{"text":"C3 镜像 x"}]}
+    /execute if block ~-28 ~ ~10 command_block ["facing_direction"=5] run tellraw @a {"rawtext":[{"text":"C3 命令方块 东"}]}
+    /execute if block ~-29 ~ ~10 command_block ["facing_direction"=3] run tellraw @a {"rawtext":[{"text":"C3 命令方块 南"}]}
+    /execute if block ~-30 ~ ~10 command_block ["facing_direction"=4] run tellraw @a {"rawtext":[{"text":"C3 命令方块 西"}]}
+    /execute if block ~-31 ~ ~10 command_block ["facing_direction"=2] run tellraw @a {"rawtext":[{"text":"C3 命令方块 北"}]}
+    /execute if block ~-28 ~ ~10 oak_stairs ["weirdo_direction"=0] run tellraw @a {"rawtext":[{"text":"C3 楼梯 0"}]}
+    /execute if block ~-29 ~ ~10 oak_stairs ["weirdo_direction"=1] run tellraw @a {"rawtext":[{"text":"C3 楼梯 1"}]}
+    /execute if block ~-30 ~ ~10 oak_stairs ["weirdo_direction"=2] run tellraw @a {"rawtext":[{"text":"C3 楼梯 2"}]}
+    /execute if block ~-31 ~ ~10 oak_stairs ["weirdo_direction"=3] run tellraw @a {"rawtext":[{"text":"C3 楼梯 3"}]}
+    /execute if block ~-28 ~ ~10 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"C3 原木 x"}]}
+    /execute if block ~-29 ~ ~10 oak_log ["pillar_axis"="z"] run tellraw @a {"rawtext":[{"text":"C3 原木 z"}]}
+    /execute if block ~-26 ~ ~10 standing_sign ["ground_sign_direction"=1] run tellraw @a {"rawtext":[{"text":"C3 告示牌 1"}]}
+    cb(facing=north)
+    /execute if block ~-27 ~ ~10 standing_sign ["ground_sign_direction"=5] run tellraw @a {"rawtext":[{"text":"C3 告示牌 5"}]}
+    cb(facing=west)
+    /execute if block ~-27 ~ ~11 standing_sign ["ground_sign_direction"=7] run tellraw @a {"rawtext":[{"text":"C3 告示牌 7"}]}
+    /execute if block ~-26 ~ ~11 standing_sign ["ground_sign_direction"=9] run tellraw @a {"rawtext":[{"text":"C3 告示牌 9"}]}
+    /execute if block ~-25 ~ ~11 standing_sign ["ground_sign_direction"=13] run tellraw @a {"rawtext":[{"text":"C3 告示牌 13"}]}
+    /execute if block ~-24 ~ ~11 standing_sign ["ground_sign_direction"=15] run tellraw @a {"rawtext":[{"text":"C3 告示牌 15"}]}
+    /execute if block ~-23 ~ ~11 standing_sign ["ground_sign_direction"=3] run tellraw @a {"rawtext":[{"text":"C3 告示牌 3"}]}
+    /execute if block ~-22 ~ ~11 standing_sign ["ground_sign_direction"=11] run tellraw @a {"rawtext":[{"text":"C3 告示牌 11"}]}
+    /execute if block ~-17 ~ ~11 trapdoor ["direction"=0] run tellraw @a {"rawtext":[{"text":"C3 活板门 0"}]}
+    /execute if block ~-16 ~ ~11 trapdoor ["direction"=1] run tellraw @a {"rawtext":[{"text":"C3 活板门 1"}]}
+    /execute if block ~-15 ~ ~11 trapdoor ["direction"=2] run tellraw @a {"rawtext":[{"text":"C3 活板门 2"}]}
+    /execute if block ~-14 ~ ~11 trapdoor ["direction"=3] run tellraw @a {"rawtext":[{"text":"C3 活板门 3"}]}
+    /execute if block ~-9 ~ ~11 furnace ["minecraft:cardinal_direction"="east"] run tellraw @a {"rawtext":[{"text":"C3 熔炉 东"}]}
+    /execute if block ~-8 ~ ~11 furnace ["minecraft:cardinal_direction"="south"] run tellraw @a {"rawtext":[{"text":"C3 熔炉 南"}]}
+    /execute if block ~-7 ~ ~11 furnace ["minecraft:cardinal_direction"="west"] run tellraw @a {"rawtext":[{"text":"C3 熔炉 西"}]}
+    /execute if block ~-6 ~ ~11 furnace ["minecraft:cardinal_direction"="north"] run tellraw @a {"rawtext":[{"text":"C3 熔炉 北"}]}
+    /execute if block ~-1 ~ ~11 rail ["rail_direction"=0] run tellraw @a {"rawtext":[{"text":"C3 铁轨 0"}]}
+    /execute if block ~ ~ ~11 rail ["rail_direction"=1] run tellraw @a {"rawtext":[{"text":"C3 铁轨 1"}]}
+    /tellraw @a {"rawtext":[{"text":"C4 镜像 z"}]}
+    /execute if block ~-22 ~ ~13 command_block ["facing_direction"=5] run tellraw @a {"rawtext":[{"text":"C4 命令方块 东"}]}
+    /execute if block ~-21 ~ ~13 command_block ["facing_direction"=3] run tellraw @a {"rawtext":[{"text":"C4 命令方块 南"}]}
+    /execute if block ~-20 ~ ~13 command_block ["facing_direction"=4] run tellraw @a {"rawtext":[{"text":"C4 命令方块 西"}]}
+    /execute if block ~-19 ~ ~13 command_block ["facing_direction"=2] run tellraw @a {"rawtext":[{"text":"C4 命令方块 北"}]}
+    /execute if block ~-14 ~ ~13 oak_stairs ["weirdo_direction"=0] run tellraw @a {"rawtext":[{"text":"C4 楼梯 0"}]}
+    /execute if block ~-13 ~ ~13 oak_stairs ["weirdo_direction"=1] run tellraw @a {"rawtext":[{"text":"C4 楼梯 1"}]}
+    /execute if block ~-12 ~ ~13 oak_stairs ["weirdo_direction"=2] run tellraw @a {"rawtext":[{"text":"C4 楼梯 2"}]}
+    /execute if block ~-11 ~ ~13 oak_stairs ["weirdo_direction"=3] run tellraw @a {"rawtext":[{"text":"C4 楼梯 3"}]}
+    /execute if block ~-6 ~ ~13 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"C4 原木 x"}]}
+    /execute if block ~-5 ~ ~13 oak_log ["pillar_axis"="z"] run tellraw @a {"rawtext":[{"text":"C4 原木 z"}]}
+    /execute if block ~ ~ ~13 standing_sign ["ground_sign_direction"=1] run tellraw @a {"rawtext":[{"text":"C4 告示牌 1"}]}
+    /execute if block ~1 ~ ~13 standing_sign ["ground_sign_direction"=5] run tellraw @a {"rawtext":[{"text":"C4 告示牌 5"}]}
+    /execute if block ~2 ~ ~13 standing_sign ["ground_sign_direction"=7] run tellraw @a {"rawtext":[{"text":"C4 告示牌 7"}]}
+    /execute if block ~3 ~ ~13 standing_sign ["ground_sign_direction"=9] run tellraw @a {"rawtext":[{"text":"C4 告示牌 9"}]}
+    /execute if block ~4 ~ ~13 standing_sign ["ground_sign_direction"=13] run tellraw @a {"rawtext":[{"text":"C4 告示牌 13"}]}
+    /execute if block ~5 ~ ~13 standing_sign ["ground_sign_direction"=15] run tellraw @a {"rawtext":[{"text":"C4 告示牌 15"}]}
+    /execute if block ~6 ~ ~13 standing_sign ["ground_sign_direction"=3] run tellraw @a {"rawtext":[{"text":"C4 告示牌 3"}]}
+    /execute if block ~7 ~ ~13 standing_sign ["ground_sign_direction"=11] run tellraw @a {"rawtext":[{"text":"C4 告示牌 11"}]}
+    /execute if block ~12 ~ ~13 trapdoor ["direction"=0] run tellraw @a {"rawtext":[{"text":"C4 活板门 0"}]}
+    /execute if block ~13 ~ ~13 trapdoor ["direction"=1] run tellraw @a {"rawtext":[{"text":"C4 活板门 1"}]}
+    /execute if block ~14 ~ ~13 trapdoor ["direction"=2] run tellraw @a {"rawtext":[{"text":"C4 活板门 2"}]}
+    /execute if block ~15 ~ ~13 trapdoor ["direction"=3] run tellraw @a {"rawtext":[{"text":"C4 活板门 3"}]}
+    cb(facing=north)
+    /execute if block ~20 ~ ~13 furnace ["minecraft:cardinal_direction"="east"] run tellraw @a {"rawtext":[{"text":"C4 熔炉 东"}]}
+    cb(facing=east)
+    /execute if block ~20 ~ ~14 furnace ["minecraft:cardinal_direction"="south"] run tellraw @a {"rawtext":[{"text":"C4 熔炉 南"}]}
+    /execute if block ~19 ~ ~14 furnace ["minecraft:cardinal_direction"="west"] run tellraw @a {"rawtext":[{"text":"C4 熔炉 西"}]}
+    /execute if block ~18 ~ ~14 furnace ["minecraft:cardinal_direction"="north"] run tellraw @a {"rawtext":[{"text":"C4 熔炉 北"}]}
+    /execute if block ~21 ~ ~14 rail ["rail_direction"=0] run tellraw @a {"rawtext":[{"text":"C4 铁轨 0"}]}
+    /execute if block ~20 ~ ~14 rail ["rail_direction"=1] run tellraw @a {"rawtext":[{"text":"C4 铁轨 1"}]}
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 4：D 组：实体 ----------
+block(type=stone_button, pos=(0, 2, 39), states=["facing_direction"=1])
+chain entities(pos=(0, 1, 39), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=armor_stand,name=vp6]
+    /kill @e[type=armor_stand,tag=vp6]
+    /summon armor_stand vp6 ~-6.25 ~-0.5 ~1.75
+    /summon armor_stand vp6 ~27.7 ~-0.5 ~2
+    cb(delay=2)
+    /execute positioned ~-8.25 ~-0.5 ~1.75 run tp @e[type=armor_stand,r=1] ~ ~ ~ 90 0
+    /execute positioned ~-9.25 ~-0.5 ~1.75 run tag @e[type=armor_stand,r=1] add vp6
+    cb(delay=5)
+    /structure save vp6_ent ~-10 ~ ~2 ~-8 ~ ~3
+    /structure save vp6_noent ~-11 ~ ~2 ~-9 ~ ~3 false memory true
+    /structure save vp6_edge ~20 ~ ~2 ~22 ~ ~3
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D01 默认载入"}]}
+    /structure load vp6_ent ~-15 ~ ~6
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D02 保存时不含实体"}]}
+    /structure load vp6_noent ~-14 ~ ~6
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D03 载入时不含实体"}]}
+    /structure load vp6_ent ~-13 ~ ~6 0_degrees none false
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D04 转 90 度"}]}
+    /structure load vp6_ent ~-12 ~ ~6 90_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D05 转 180 度"}]}
+    /structure load vp6_ent ~-11 ~ ~6 180_degrees none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 镜像 x"}]}
+    /structure load vp6_ent ~-10 ~ ~6 0_degrees x
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 镜像 z"}]}
+    /structure load vp6_ent ~-9 ~ ~6 0_degrees z
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D08 实体在边界外 0.2 格，碰撞箱伸进来"}]}
+    /structure load vp6_edge ~-8 ~ ~6
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D09 同一处载入两次"}]}
+    cb(facing=west)
+    /structure load vp6_ent ~-6 ~ ~7
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /structure load vp6_ent ~-4 ~ ~7
+    cb(delay=5)
+    /gamerule commandblockoutput false
+    /scoreboard players set D01 vp_n 0
+    /scoreboard players set D02 vp_n 0
+    /scoreboard players set D03 vp_n 0
+    /scoreboard players set D04 vp_n 0
+    /scoreboard players set D05 vp_n 0
+    /scoreboard players set D06 vp_n 0
+    /scoreboard players set D07 vp_n 0
+    /scoreboard players set D08 vp_n 0
+    /scoreboard players set D09 vp_n 0
+    /execute positioned ~-24 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D01 vp_n 1
+    /execute positioned ~-19 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D02 vp_n 1
+    /execute positioned ~-14 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D03 vp_n 1
+    /execute positioned ~-9 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D04 vp_n 1
+    /execute positioned ~-4 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D05 vp_n 1
+    /execute positioned ~1 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D06 vp_n 1
+    /execute positioned ~6 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D07 vp_n 1
+    /execute positioned ~11 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D08 vp_n 1
+    /execute positioned ~16 ~-0.5 ~7.5 as @e[type=armor_stand,r=2] run scoreboard players add D09 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"D 每处的盔甲架数量（D09 载入了两次）："},{"text":"D01="},{"score":{"name":"D01","objective":"vp_n"}},{"text":" "},{"text":"D02="},{"score":{"name":"D02","objective":"vp_n"}},{"text":" "},{"text":"D03="},{"score":{"name":"D03","objective":"vp_n"}},{"text":" "},{"text":"D04="},{"score":{"name":"D04","objective":"vp_n"}},{"text":" "},{"text":"D05="},{"score":{"name":"D05","objective":"vp_n"}},{"text":" "},{"text":"D06="},{"score":{"name":"D06","objective":"vp_n"}},{"text":" "},{"text":"D07="},{"score":{"name":"D07","objective":"vp_n"}},{"text":" "},{"text":"D08="},{"score":{"name":"D08","objective":"vp_n"}},{"text":" "},{"text":"D09="},{"score":{"name":"D09","objective":"vp_n"}},{"text":" "}]}
+    /execute positioned ~-15.25 ~-0.5 ~6.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D01 位置在西北角"}]}
+    /execute positioned ~-11.75 ~-0.5 ~6.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D01 位置在东北角"}]}
+    /execute positioned ~-13.25 ~-0.5 ~8.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D01 位置在西南角"}]}
+    /execute positioned ~-9.75 ~-0.5 ~8.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D01 位置在东南角"}]}
+    /execute positioned ~-10 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=80,ry=100] run tellraw @a {"rawtext":[{"text":"D01 面朝西（90）"}]}
+    /execute positioned ~-9 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=-10,ry=10] run tellraw @a {"rawtext":[{"text":"D01 面朝南（0）"}]}
+    /execute positioned ~-8 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=-100,ry=-80] run tellraw @a {"rawtext":[{"text":"D01 面朝东（-90）"}]}
+    /execute positioned ~-7 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=170,ry=180] run tellraw @a {"rawtext":[{"text":"D01 面朝北（180）"}]}
+    /execute positioned ~-6 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=-180,ry=-170] run tellraw @a {"rawtext":[{"text":"D01 面朝北（-180）"}]}
+    /execute positioned ~5.75 ~-0.5 ~6.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D04 位置在西北角"}]}
+    /execute positioned ~8.25 ~-0.5 ~6.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D04 位置在东北角"}]}
+    /execute positioned ~7.75 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D04 位置在西南角"}]}
+    /execute positioned ~10.25 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D04 位置在东南角"}]}
+    /execute positioned ~11 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=80,ry=100] run tellraw @a {"rawtext":[{"text":"D04 面朝西（90）"}]}
+    /execute positioned ~12 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=-10,ry=10] run tellraw @a {"rawtext":[{"text":"D04 面朝南（0）"}]}
+    /execute positioned ~13 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=-100,ry=-80] run tellraw @a {"rawtext":[{"text":"D04 面朝东（-90）"}]}
+    cb(facing=north)
+    /execute positioned ~14 ~-0.5 ~7.5 if entity @e[type=armor_stand,r=2,rym=170,ry=180] run tellraw @a {"rawtext":[{"text":"D04 面朝北（180）"}]}
+    cb(facing=east)
+    /execute positioned ~14 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-180,ry=-170] run tellraw @a {"rawtext":[{"text":"D04 面朝北（-180）"}]}
+    /execute positioned ~15.75 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D05 位置在西北角"}]}
+    /execute positioned ~17.25 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D05 位置在东北角"}]}
+    /execute positioned ~13.75 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D05 位置在西南角"}]}
+    /execute positioned ~15.25 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D05 位置在东南角"}]}
+    /execute positioned ~13 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=80,ry=100] run tellraw @a {"rawtext":[{"text":"D05 面朝西（90）"}]}
+    /execute positioned ~12 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-10,ry=10] run tellraw @a {"rawtext":[{"text":"D05 面朝南（0）"}]}
+    /execute positioned ~11 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-100,ry=-80] run tellraw @a {"rawtext":[{"text":"D05 面朝东（-90）"}]}
+    /execute positioned ~10 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=170,ry=180] run tellraw @a {"rawtext":[{"text":"D05 面朝北（180）"}]}
+    /execute positioned ~9 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-180,ry=-170] run tellraw @a {"rawtext":[{"text":"D05 面朝北（-180）"}]}
+    /execute positioned ~10.75 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D06 位置在西北角"}]}
+    /execute positioned ~12.25 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D06 位置在东北角"}]}
+    /execute positioned ~8.75 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D06 位置在西南角"}]}
+    /execute positioned ~10.25 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D06 位置在东南角"}]}
+    /execute positioned ~8 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=80,ry=100] run tellraw @a {"rawtext":[{"text":"D06 面朝西（90）"}]}
+    /execute positioned ~7 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-10,ry=10] run tellraw @a {"rawtext":[{"text":"D06 面朝南（0）"}]}
+    /execute positioned ~6 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-100,ry=-80] run tellraw @a {"rawtext":[{"text":"D06 面朝东（-90）"}]}
+    /execute positioned ~5 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=170,ry=180] run tellraw @a {"rawtext":[{"text":"D06 面朝北（180）"}]}
+    /execute positioned ~4 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-180,ry=-170] run tellraw @a {"rawtext":[{"text":"D06 面朝北（-180）"}]}
+    /execute positioned ~5.75 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D07 位置在西北角"}]}
+    /execute positioned ~7.25 ~-0.5 ~7.75 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D07 位置在东北角"}]}
+    /execute positioned ~3.75 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D07 位置在西南角"}]}
+    /execute positioned ~5.25 ~-0.5 ~9.25 if entity @e[type=armor_stand,r=0.1] run tellraw @a {"rawtext":[{"text":"D07 位置在东南角"}]}
+    /execute positioned ~3 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=80,ry=100] run tellraw @a {"rawtext":[{"text":"D07 面朝西（90）"}]}
+    /execute positioned ~2 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-10,ry=10] run tellraw @a {"rawtext":[{"text":"D07 面朝南（0）"}]}
+    /execute positioned ~1 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-100,ry=-80] run tellraw @a {"rawtext":[{"text":"D07 面朝东（-90）"}]}
+    /execute positioned ~ ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=170,ry=180] run tellraw @a {"rawtext":[{"text":"D07 面朝北（180）"}]}
+    /execute positioned ~-1 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,rym=-180,ry=-170] run tellraw @a {"rawtext":[{"text":"D07 面朝北（-180）"}]}
+    /execute positioned ~-26 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,tag=vp6] run tellraw @a {"rawtext":[{"text":"D01 标签还在"}]}
+    /execute positioned ~-27 ~-0.5 ~8.5 if entity @e[type=armor_stand,r=2,name=vp6] run tellraw @a {"rawtext":[{"text":"D01 名字还在"}]}
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# ---------- 按钮 5：E 组：载入一直激活的命令方块 ----------
+block(type=stone_button, pos=(0, 2, 66), states=["facing_direction"=1])
+chain start(pos=(0, 1, 66), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== E 组开始，等到「结束」再按下一个 ====
+    /fill ~-1 ~ ~2 ~ ~ ~6 air
+    /fill ~6 ~ ~2 ~7 ~ ~6 air
+    /scoreboard players set E01 vp_n 0
+    /scoreboard players set E02 vp_n 0
+    /scoreboard players set E03 vp_n 0
+    /scoreboard players set E04 vp_n 0
+    /scoreboard players set E05 vp_n 0
+    /scoreboard players set E06 vp_n 0
+    /structure save vp6_e01 ~-13 ~ ~2 ~-12 ~ ~2
+    /structure save vp6_e02 ~-6 ~ ~2 ~-5 ~ ~2
+    cb(facing=north)
+    /structure save vp6_e03 ~-15 ~ ~4 ~-14 ~ ~4
+    cb(facing=west)
+    /structure save vp6_e04 ~-7 ~ ~5 ~-6 ~ ~5
+    /structure save vp6_e05 ~-14 ~ ~7 ~-13 ~ ~7
+    /structure save vp6_e06 ~-5 ~ ~7 ~-4 ~ ~7
+    cb(delay=10)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"E 第一轮：同时载入 E01 到 E06"}]}
+    /time query gametime
+    /structure load vp6_e01 ~-5 ~ ~3
+    /structure load vp6_e02 ~4 ~ ~3
+    /structure load vp6_e03 ~-3 ~ ~5
+    /structure load vp6_e04 ~6 ~ ~5
+    /structure load vp6_e05 ~-1 ~ ~7
+    /structure load vp6_e06 ~8 ~ ~7
+    cb(delay=25)
+    /tellraw @a {"rawtext":[{"text":"E 第二轮：在执行过的 E05、E06 上再载入一次"}]}
+    /time query gametime
+    /structure load vp6_e05 ~3 ~ ~7
+    cb(facing=north)
+    /structure load vp6_e06 ~12 ~ ~7
+    cb(facing=east, delay=15)
+    /gamerule commandblockoutput false
+    /fill ~3 ~ ~4 ~4 ~ ~8 air
+    /fill ~10 ~ ~4 ~11 ~ ~8 air
+    /gamerule commandblockoutput true
+    /say ==== E 组结束 ====
+
+# 被测的方块
+chain E01(pos=(0, 1, 68), facing=east):
+    cb(mode=rep, power=always_on, delay=0, first_tick=true)
+    /execute if block ~ ~-1 ~ gold_block if score E01 vp_n matches ..2 run scoreboard players add E01 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E02(pos=(8, 1, 68), facing=east):
+    cb(mode=rep, power=always_on, delay=0, first_tick=false)
+    /execute if block ~ ~-1 ~ gold_block if score E02 vp_n matches ..2 run scoreboard players add E02 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E03(pos=(0, 1, 70), facing=east):
+    cb(mode=rep, power=always_on, delay=5, first_tick=true)
+    /execute if block ~ ~-1 ~ gold_block if score E03 vp_n matches ..2 run scoreboard players add E03 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E04(pos=(8, 1, 70), facing=east):
+    cb(mode=rep, power=always_on, delay=5, first_tick=false)
+    /execute if block ~ ~-1 ~ gold_block if score E04 vp_n matches ..2 run scoreboard players add E04 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E05(pos=(0, 1, 72), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add E05 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E06(pos=(8, 1, 72), facing=east):
+    cb(mode=imp, power=always_on, delay=5)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add E06 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+block(type=gold_block, pos=(4, 0, 68))
+block(type=gold_block, pos=(12, 0, 68))
+block(type=gold_block, pos=(4, 0, 70))
+block(type=gold_block, pos=(12, 0, 70))
+block(type=gold_block, pos=(4, 0, 72))
+block(type=gold_block, pos=(12, 0, 72))
+
+# ---------- 按钮 6：F 组：动画 ----------
+block(type=stone_button, pos=(0, 2, 87), states=["facing_direction"=1])
+chain animate(pos=(0, 1, 87), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== F 组开始，等到「结束」再按下一个 ====
+    /fill ~-5 ~ ~2 ~7 ~4 ~4 air
+    /fill ~-6 ~ ~2 ~-2 ~ ~2 stone
+    /fill ~-1 ~ ~2 ~-1 ~4 ~2 stone
+    /structure save vp6_row ~-8 ~ ~2 ~-4 ~ ~2
+    /structure save vp6_col ~-3 ~ ~2 ~-3 ~4 ~2
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F01 逐格 2 秒，东西向 5 格"}]}
+    /structure load vp6_row ~-12 ~ ~4 0_degrees none block_by_block 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F01 成功"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north, delay=1)
+    /scoreboard players set F01 vp_n 0
+    cb(facing=west)
+    /execute if block ~-15 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-13 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-11 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-9 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-7 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 1 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-8 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-6 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-4 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-2 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~ ~ ~5 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 11 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-1 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    cb(facing=north)
+    /execute if block ~1 ~ ~5 stone run scoreboard players add F01 vp_n 1
+    cb(facing=east)
+    /execute if block ~2 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~2 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~2 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 21 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-5 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-5 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-5 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-5 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-5 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 31 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=8)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-12 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-12 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-12 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    cb(facing=north)
+    /execute if block ~-12 ~ ~6 stone run scoreboard players add F01 vp_n 1
+    cb(facing=west)
+    /execute if block ~-11 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 39 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=4)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-12 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-10 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-8 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-6 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-4 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F01 第 43 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=17)
+    /scoreboard players set F01 vp_n 0
+    /execute if block ~-5 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-3 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~-1 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~1 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    /execute if block ~3 ~ ~7 stone run scoreboard players add F01 vp_n 1
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"F01 第 60 刻："},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 格"}]}
+    cb(facing=east, delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F02 逐层 2 秒，5 格高"}]}
+    /structure load vp6_col ~4 ~ ~8 0_degrees none layer_by_layer 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F02 成功"}]}
+    /gamerule commandblockoutput false
+    cb(delay=1)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~ ~ ~8 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-1 ~1 ~8 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-2 ~2 ~8 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-3 ~3 ~8 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-4 ~4 ~8 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 1 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~-7 ~ ~8 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-8 ~1 ~8 stone run scoreboard players add F02 vp_n 1
+    cb(facing=north)
+    /execute if block ~-9 ~2 ~8 stone run scoreboard players add F02 vp_n 1
+    cb(facing=west)
+    /execute if block ~-9 ~3 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-8 ~4 ~9 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 11 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~-5 ~ ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-4 ~1 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-3 ~2 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-2 ~3 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-1 ~4 ~9 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 21 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=10)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~2 ~ ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~3 ~1 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~4 ~2 ~9 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~5 ~3 ~9 stone run scoreboard players add F02 vp_n 1
+    cb(facing=north)
+    /execute if block ~6 ~4 ~9 stone run scoreboard players add F02 vp_n 1
+    cb(facing=east)
+    /tellraw @a {"rawtext":[{"text":"F02 第 31 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=8)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~4 ~ ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~3 ~1 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~2 ~2 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~1 ~3 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~ ~4 ~10 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 39 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(delay=4)
+    /scoreboard players set F02 vp_n 0
+    /execute if block ~-3 ~ ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-4 ~1 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-5 ~2 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-6 ~3 ~10 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-7 ~4 ~10 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 43 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    cb(facing=north, delay=17)
+    /scoreboard players set F02 vp_n 0
+    cb(facing=west)
+    /execute if block ~-9 ~ ~11 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-8 ~1 ~11 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-7 ~2 ~11 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-6 ~3 ~11 stone run scoreboard players add F02 vp_n 1
+    /execute if block ~-5 ~4 ~11 stone run scoreboard players add F02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"F02 第 60 刻："},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 格"}]}
+    /gamerule commandblockoutput true
+    /say ==== F 组结束 ====
+
+# ---------- 按钮 7：G 组：完整度 ----------
+block(type=stone_button, pos=(0, 2, 94), states=["facing_direction"=1])
+chain integrity(pos=(0, 1, 94), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== G 组开始，等到「结束」再按下一个 ====
+    /fill ~-5 ~ ~2 ~35 ~ ~6 air
+    /fill ~-6 ~ ~2 ~-2 ~ ~6 stone
+    /structure save vp6_full ~-7 ~ ~2 ~-3 ~ ~6
+    /fill ~-2 ~ ~2 ~2 ~ ~6 dirt
+    /fill ~3 ~ ~2 ~7 ~ ~6 dirt
+    /fill ~8 ~ ~2 ~12 ~ ~6 dirt
+    /fill ~13 ~ ~2 ~17 ~ ~6 dirt
+    /fill ~18 ~ ~2 ~22 ~ ~6 dirt
+    /fill ~23 ~ ~2 ~27 ~ ~6 dirt
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"G01 完整度 50，种子 abc"}]}
+    /structure load vp6_full ~-10 ~ ~2 0_degrees none true true false 50 abc
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G02 完整度 50，种子 abc，换个位置"}]}
+    /structure load vp6_full ~-7 ~ ~2 0_degrees none true true false 50 abc
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G03 完整度 50，种子 abd"}]}
+    /structure load vp6_full ~-4 ~ ~2 0_degrees none true true false 50 abd
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G04 完整度 50，不写种子"}]}
+    /structure load vp6_full ~-1 ~ ~2 0_degrees none true true false 50
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G05 完整度 50，不写种子，再来一次"}]}
+    /structure load vp6_full ~2 ~ ~2 0_degrees none true true false 50
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G06 完整度 90，种子 abc"}]}
+    /structure load vp6_full ~5 ~ ~2 0_degrees none true true false 90 abc
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G01 和 G02 比较"}]}
+    /testforblocks ~-28 ~ ~2 ~-24 ~ ~6 ~-22 ~ ~2 all
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G01 和 G02 完全相同"}]}
+    /tellraw @a {"rawtext":[{"text":"G01 和 G03 比较"}]}
+    /testforblocks ~-31 ~ ~2 ~-27 ~ ~6 ~-19 ~ ~2 all
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G01 和 G03 完全相同"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"G04 和 G05 比较"}]}
+    cb(facing=west)
+    /testforblocks ~-15 ~ ~3 ~-11 ~ ~7 ~-9 ~ ~3 all
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G04 和 G05 完全相同"}]}
+    /tellraw @a {"rawtext":[{"text":"G01 没放下的格数："}]}
+    /fill ~-30 ~ ~3 ~-26 ~ ~7 glass replace dirt
+    /tellraw @a {"rawtext":[{"text":"G02 没放下的格数："}]}
+    /fill ~-22 ~ ~3 ~-18 ~ ~7 glass replace dirt
+    /tellraw @a {"rawtext":[{"text":"G03 没放下的格数："}]}
+    /fill ~-14 ~ ~3 ~-10 ~ ~7 glass replace dirt
+    /tellraw @a {"rawtext":[{"text":"G04 没放下的格数："}]}
+    /fill ~-6 ~ ~3 ~-2 ~ ~7 glass replace dirt
+    /tellraw @a {"rawtext":[{"text":"G05 没放下的格数："}]}
+    /fill ~2 ~ ~3 ~6 ~ ~7 glass replace dirt
+    /tellraw @a {"rawtext":[{"text":"G06 没放下的格数："}]}
+    /fill ~10 ~ ~3 ~14 ~ ~7 glass replace dirt
+    /gamerule commandblockoutput true
+    /say ==== G 组结束 ====
+
+# ---------- 按钮 8：清理 ----------
+block(type=stone_button, pos=(0, 2, 102), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 102), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /fill ~-2 ~ ~-97 ~38 ~ ~-91 air
+    /fill ~-3 ~ ~-85 ~37 ~ ~-83 air
+    /fill ~-4 ~ ~-75 ~36 ~ ~-67 air
+    /fill ~-5 ~ ~-6 ~35 ~ ~-2 air
+    /fill ~-2 ~ ~-34 ~-1 ~ ~-30 air
+    /fill ~5 ~ ~-34 ~6 ~ ~-30 air
+    /fill ~-8 ~ ~-13 ~4 ~4 ~-11 air
+    /kill @e[type=armor_stand,name=vp6]
+    /kill @e[type=item,r=100]
+    /structure delete vp6_air
+    /structure delete vp6_void
+    /structure delete vp6_chest
+    /structure delete vp6_a
+    /structure delete vp6_nob
+    /structure delete vp6_rev
+    /structure delete vp6_empty
+    /structure delete vp6_turn
+    /structure delete vp6_k0
+    /structure delete vp6_k1
+    /structure delete vp6_k2
+    /structure delete vp6_k3
+    /structure delete vp6_k4
+    /structure delete vp6_k5
+    /structure delete vp6_k6
+    /structure delete vp6_ent
+    /structure delete vp6_noent
+    /structure delete vp6_edge
+    /structure delete vp6_e01
+    /structure delete vp6_e02
+    /structure delete vp6_e03
+    /structure delete vp6_e04
+    /structure delete vp6_e05
+    /structure delete vp6_e06
+    /structure delete vp6_row
+    /structure delete vp6_col
+    /structure delete vp6_full
+    /scoreboard objectives remove vp_n
+    cb(facing=south)
+    /gamerule commandblockoutput true
+    cb(facing=west)
+    /say ==== 已清理 ====

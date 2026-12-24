@@ -2,10 +2,10 @@ import { floorVec, isCoordToken, readCoords, syntax, trace } from './args.ts';
 import type { Vec3 } from '../language/types.ts';
 import { ENCHANT_DATA, ENCHANT_NAMES, conflictWith, enchantById } from './enchant-data.ts';
 import { keyFor } from './inventory.ts';
-import { captureStructure, normalizeStructureName, placeStructure, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
+import { captureStructure, normalizeStructureName, placeStructure, turnedSize, WORLD_BOTTOM, WORLD_TOP, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, label, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, feedback, label, refuse, type Entity, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 const isPlayer = (e: Entity) => e.type === 'minecraft:player';
@@ -215,11 +215,15 @@ const MIRRORS = ['x', 'z', 'none', 'xz'];
 
 const ROT_Q: Record<string, Rotation> = { '0_degrees': 0, '90_degrees': 1, '180_degrees': 2, '270_degrees': 3 };
 
+/** The largest structure `structure save` accepts (probe pack 06, H07). Imported files may be larger. */
+const MAX_STRUCTURE = [64, 384, 64];
+
 export function structure(cmd: Cmd): number {
   const { tokens, ctx, env } = cmd;
   const sub = tokens[1]?.text;
   if (!tokens[2] || (sub !== 'save' && sub !== 'load' && sub !== 'delete')) throw syntax('Usage: structure save|load|delete <name> ...');
-  const name = normalizeStructureName(tokens[2].text);
+  const written = tokens[2].text.replace(/^"(.*)"$/, '$1');
+  const name = normalizeStructureName(written);
   let i = 3;
   const coord = (what: string): Vec3 => {
     if (!isCoordToken(tokens[i])) throw syntax(`structure ${sub}: expected the ${what} position`);
@@ -229,11 +233,13 @@ export function structure(cmd: Cmd): number {
   };
   const opt = (): string | undefined => tokens[i]?.text;
   const world = env.world;
+  const notFound = `Cannot find structure ${name}. Check that the name is correct and try again.`;
   if (sub === 'delete') {
     if (tokens[3]) throw syntax(`structure delete: unexpected argument "${tokens[3].text}"`);
     const a = world.structures.delete(name);
     const b = env.library.delete(name);
-    if (!a && !b) throw failed(`structure delete: no structure named "${name}"`);
+    if (!world.missingStructures.delete(name) && !a && !b) return refuse(env, notFound);
+    feedback(env, `Deleted structure ${name}`);
     trace(env, ctx, `structure "${name}" deleted`, 'executed');
     return 1;
   }
@@ -243,14 +249,20 @@ export function structure(cmd: Cmd): number {
     let includeEntities = true;
     let includeBlocks = true;
     let mode = 'disk';
+    const modeFirst = opt() === 'disk' || opt() === 'memory';
     if (opt() === 'true' || opt() === 'false') includeEntities = bool(tokens[i++].text, 'includeEntities');
     if (opt() === 'disk' || opt() === 'memory') mode = tokens[i++].text;
     else if (opt() !== undefined && opt() !== 'true' && opt() !== 'false') throw syntax(`structure save: saveMode must be disk or memory, got "${opt()}"`);
-    if (opt() !== undefined) includeBlocks = bool(tokens[i++]?.text, 'includeBlocks');
+    // `save name from to memory` is a form of its own that ends there (probe pack 06, H13).
+    if (opt() !== undefined && !modeFirst) includeBlocks = bool(tokens[i++]?.text, 'includeBlocks');
     if (tokens[i]) throw syntax(`structure save: unexpected argument "${tokens[i].text}"`);
-    const tpl = captureStructure(world, from, to, includeEntities, includeBlocks, ctxDim(ctx));
+    const size = from.map((v, k) => Math.abs(v - to[k]) + 1);
+    if (size.some((v, k) => v > MAX_STRUCTURE[k])) return refuse(env, `The size of a structure cannot be larger than (${MAX_STRUCTURE.join(', ')}), this structure is (${size.join(', ')})`);
+    const tpl = captureStructure(world, from, to, includeEntities, includeBlocks, ctxDim(ctx), env.waitingAt);
+    world.missingStructures.delete(name);
     (mode === 'memory' ? world.structures : env.library).set(name, tpl);
     (mode === 'memory' ? env.library : world.structures).delete(name);
+    feedback(env, `Saved structure with name ${name}`);
     trace(env, ctx, `structure "${name}" saved (${mode}): ${tpl.size.join('x')} blocks, ${tpl.entities.length} entities`, 'executed');
     return 1;
   }
@@ -264,12 +276,10 @@ export function structure(cmd: Cmd): number {
     if (!MIRRORS.includes(opt()!)) throw syntax(`structure load: mirror must be one of ${MIRRORS.join(', ')}, got "${opt()}"`);
     o.mirror = tokens[i++].text as Mirror;
   }
-  let animated = false;
   if (opt() === 'block_by_block' || opt() === 'layer_by_layer') {
-    i++;
-    animated = true;
+    const kind = tokens[i++].text as 'block_by_block' | 'layer_by_layer';
     if (!/^-?(\d+\.?\d*|\.\d+)$/.test(opt() ?? '')) throw syntax('structure load: animationSeconds must be a number');
-    i++;
+    o.animation = { mode: kind, ticks: Math.max(0, Math.round(Number(tokens[i++].text) * 20)) };
   }
   if (opt() !== undefined) o.includeEntities = bool(tokens[i++].text, 'includeEntities');
   if (opt() !== undefined) o.includeBlocks = bool(tokens[i++].text, 'includeBlocks');
@@ -278,18 +288,25 @@ export function structure(cmd: Cmd): number {
   if (opt() !== undefined) {
     if (!/^-?(\d+\.?\d*|\.\d+)$/.test(opt()!)) throw syntax(`structure load: integrity must be a number, got "${opt()}"`);
     o.integrity = Number(tokens[i++].text);
-    if (o.integrity < 0 || o.integrity > 100) throw syntax('structure load: integrity must be between 0 and 100');
+    if (o.integrity < 0 || o.integrity > 100) return refuse(env, 'Integrity must be between 0 and 100');
   }
   if (opt() !== undefined) o.seed = tokens[i++].text;
   if (tokens[i]) throw syntax(`structure load: unexpected argument "${tokens[i].text}"`);
   const tpl = world.structures.get(name) ?? env.library.get(name);
-  if (!tpl) throw failed(`structure load: no structure named "${name}"`);
-  const r = placeStructure(world, tpl, at, o, env.line, ctxDim(ctx));
+  if (!tpl) {
+    world.missingStructures.add(name);
+    return refuse(env, notFound);
+  }
+  if (at[1] < WORLD_BOTTOM) return refuse(env, `Cannot place blocks outside of the world. Try a Y greater than ${WORLD_BOTTOM} in <to: x y z>.`);
+  if (at[1] + turnedSize(tpl.size, o.rotation)[1] - 1 > WORLD_TOP) return refuse(env, `Cannot place blocks outside of the world. Try a Y less than ${WORLD_TOP} in <to: x y z>.`);
+  const r = placeStructure(world, tpl, at, o, env.line, ctxDim(ctx), { tick: env.tick, wrote: env.cloned });
+  feedback(env, `Loaded structure with name ${written}`);
   trace(env, ctx, `structure "${name}" loaded at (${at.join(', ')}): ${r.blocks} blocks, ${r.entities} entities`, 'executed');
-  if (animated || waterlogged) trace(env, ctx, 'structure load: animation and waterlogged options are accepted but have no effect', 'unimplemented');
-  if (o.rotation || o.mirror !== 'none') trace(env, ctx, 'structure load: only facing_direction, cardinal_direction, direction, weirdo_direction and ground_sign_direction states are turned or mirrored', 'unimplemented');
+  if (waterlogged) trace(env, ctx, 'structure load: the waterlogged option is accepted but has no effect', 'unimplemented');
+  if (o.rotation || o.mirror !== 'none') trace(env, ctx, 'structure load: only facing_direction, cardinal_direction, direction, weirdo_direction, ground_sign_direction, rail_direction, pillar_axis and door_hinge_bit states are turned or mirrored', 'unimplemented');
   return 1;
 }
+
 const NAME_OK = (n: string) => n.length > 0;
 
 export function tickingarea(cmd: Cmd): number {

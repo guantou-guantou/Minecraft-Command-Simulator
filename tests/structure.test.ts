@@ -114,7 +114,7 @@ test('rotation and mirror move blocks, entities and direction states', () => {
   const e = s.world.entities.filter((x) => x.type === 'minecraft:armor_stand')[1];
   assert.deepEqual(e.pos, [10.5, 70, 11.5]);
   assert.equal(e.rot[0], -180);
-  run(s, '/structure load h 30 70 10 0_degrees x');
+  run(s, '/structure load h 30 70 10 0_degrees z');
   assert.equal(s.world.getBlock([33, 70, 10]), 'minecraft:stone');
   assert.equal(s.world.getBlockData([32, 70, 10]).states.weirdo_direction, 1);
   assert.equal(s.world.getBlockData([33, 70, 11]).states['minecraft:cardinal_direction'], 'north');
