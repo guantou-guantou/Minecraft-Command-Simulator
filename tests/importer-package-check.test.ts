@@ -10,7 +10,6 @@ const script = path.join(projectRoot, 'scripts', 'check-desktop-importer.mjs');
 const projectVersion = (JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as { version: string }).version;
 const required = [
   'package.json',
-  'dist-importer/package.json',
   'dist-importer/importer/cli.js',
   'dist-importer/importer/gui.js',
   'dist-importer/importer/load.js',

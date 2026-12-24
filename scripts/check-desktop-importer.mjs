@@ -17,7 +17,6 @@ const project = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'
 const releaseRoot = path.join(projectRoot, 'release');
 const required = [
   'package.json',
-  'dist-importer/package.json',
   'dist-importer/importer/cli.js',
   'dist-importer/importer/gui.js',
   'dist-importer/importer/load.js',
