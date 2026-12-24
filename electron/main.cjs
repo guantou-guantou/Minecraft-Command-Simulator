@@ -574,7 +574,7 @@ function registerIpc() {
     child.stdin.end();
   }));
   ipcMain.handle('importer:pick-file', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure', extensions: ['bdx', 'mcstructure'] }, { name: 'All files', extensions: ['*'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Structure or script', extensions: ['bdx', 'mcstructure', 'mcsim'] }, { name: 'All files', extensions: ['*'] }] });
     return r.canceled ? null : r.filePaths[0] || null;
   });
   ipcMain.handle('importer:pick-yaml', async () => {

@@ -15,7 +15,7 @@ serverNumber: "12345678"
 # 租赁服密码 / 联机大厅房间密码；没有就留空
 serverPassword: ""
 
-# 结构文件
+# 结构文件（支持 .bdx、.mcstructure；也可以直接填 .mcsim，按脚本起始场景导入）
 file: "build.bdx"
 
 # 粘贴到世界中的坐标 [x, y, z]

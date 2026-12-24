@@ -27,6 +27,8 @@
     "src/engine/**/*.ts",
     "src/nbt/**/*.ts",
     "src/language/**/*.ts",
-    "src/convert/**/*.ts"
+    "src/convert/**/*.ts",
+    "src/project/project.ts",
+    "src/diagnose.ts"
   ]
 }

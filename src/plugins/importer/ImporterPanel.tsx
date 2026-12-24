@@ -220,7 +220,7 @@ export function ImporterPanel({ ctx }: { ctx: PluginContext }) {
       <h4>{t('importer.file')}</h4>
       <label>
         <span className="row">
-          <input title={file} value={file} onChange={(e) => setFile(e.target.value)} placeholder="*.bdx / *.mcstructure" />
+          <input title={file} value={file} onChange={(e) => setFile(e.target.value)} placeholder="*.bdx / *.mcstructure / *.mcsim" />
           <button onClick={pickFile}>{t('importer.choose')}</button>
         </span>
       </label>

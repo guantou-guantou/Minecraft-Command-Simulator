@@ -64,7 +64,7 @@ const USAGE = `usage:
          [--encoding command-request|text] [--rate N]
   capture --pcap dump.pcap [--jsonl events.jsonl] [--raw] [--hex N]
   session-info --file session.json      (checks a session file without connecting; prints no tokens)
-  import --file scene.bdx|scene.mcstructure --at X Y Z   (quote the three numbers: --at "0 64 0")
+  import --file scene.bdx|scene.mcstructure|scene.mcsim --at X Y Z   (quote the three numbers: --at "0 64 0")
          [--batch N] [--no-fills] [--clear box] [--pack-entities] [--batch-delay MS]
          [--sign-mode skip|write|verify (default write)] [--dry-run]
          [--journal FILE] [--address HOST:PORT --protocol N --auth ...]
