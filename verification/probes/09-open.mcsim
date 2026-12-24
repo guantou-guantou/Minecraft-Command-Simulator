@@ -1,0 +1,910 @@
+# 游戏内核对 · 探测包 09：各包没有定论的项目
+#
+# 必须粘贴到 -1 0 -1：D 组要和区块边界对齐。填写方法见同名 .md 文件。
+# 从北往南 8 个按钮：A 记分板、B 朝向和碰撞箱、C 结构动画和箱子、D 同一刻的先后、E 背包全满、F 重启前、G 重启后、清理。
+# E 组会往背包里塞满屏障，结束后只清掉屏障，不碰别的物品。
+
+region(from=(-16, -64, -16), to=(66, 319, 92))
+fill(type=stone, from=(-1, 0, -1), to=(40, 0, 76))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：记分板 ----------
+block(type=stone_button, pos=(0, 2, 1), states=["facing_direction"=1])
+chain score(pos=(0, 1, 1), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=armor_stand,name=vp9]
+    /scoreboard objectives remove vp_c
+    /scoreboard objectives remove vp_a
+    /scoreboard objectives remove vp_b
+    /scoreboard objectives add vp_c dummy
+    /scoreboard objectives add vp_a dummy
+    /scoreboard objectives add vp_b dummy
+    /summon armor_stand vp9 ~-11 ~-0.5 ~2
+    /summon armor_stand vp9 ~-10 ~-0.5 ~2
+    /summon armor_stand vp9 ~-9 ~-0.5 ~2
+    cb(delay=3)
+    /execute positioned ~-14 ~-0.5 ~2 run scoreboard players set @e[type=armor_stand,name=vp9,r=0.5] vp_n 5
+    /execute positioned ~-13 ~-0.5 ~2 run scoreboard players set @e[type=armor_stand,name=vp9,r=0.5] vp_n 100
+    /execute positioned ~-12 ~-0.5 ~2 run scoreboard players set @e[type=armor_stand,name=vp9,r=0.5] vp_n 3
+    /scoreboard players set v vp_n 2147483637
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A01 2147483637 依次加 5、100、3，中间一个会溢出"}]}
+    /execute positioned ~-21 ~-0.5 ~2 run scoreboard players operation v vp_n += @e[type=armor_stand,name=vp9] vp_n
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A01 现在是 "},{"score":{"name":"v","objective":"vp_n"}},{"text":"（…42 停止，…45 跳过，…37 全部不算）"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 三个目标 5、100、3，test 1 到 10"}]}
+    /execute positioned ~-25 ~-0.5 ~2 run scoreboard players test @e[type=armor_stand,name=vp9] vp_n 1 10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /gamerule commandblockoutput false
+    /scoreboard players set w vp_c 1
+    /scoreboard players set w vp_a 2
+    /scoreboard players set w vp_b 3
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A03 players list 的顺序（按 c、a、b 建立）"}]}
+    /scoreboard players list w
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 random 成功的回执"}]}
+    /scoreboard players random w vp_n 5 9
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 reset 不写记分项"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /scoreboard players reset w
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 三个目标 remove"}]}
+    /scoreboard players remove @e[type=armor_stand,name=vp9] vp_n 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 三个目标 reset"}]}
+    /scoreboard players reset @e[type=armor_stand,name=vp9] vp_n
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /gamerule commandblockoutput false
+    /scoreboard players set v vp_n 5
+    /execute positioned ~-28 ~-0.5 ~3 run scoreboard players set @e[type=armor_stand,name=vp9,r=0.5] vp_n 5
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A08 scores 里写超大的数"}]}
+    /execute if entity @e[type=armor_stand,name=vp9,scores={vp_n=..99999999999}] run tellraw @a {"rawtext":[{"text":"A08 ..99999999999 成立"}]}
+    /execute if entity @e[type=armor_stand,name=vp9,scores={vp_n=-99999999999..}] run tellraw @a {"rawtext":[{"text":"A08 -99999999999.. 成立"}]}
+    /execute if entity @e[type=armor_stand,name=vp9,scores={vp_n=!99999999999}] run tellraw @a {"rawtext":[{"text":"A08 !99999999999 成立"}]}
+    /execute if entity @e[type=armor_stand,name=vp9,scores={vp_n=1..9}] run tellraw @a {"rawtext":[{"text":"A08 1..9 成立"}]}
+    /gamerule commandblockoutput false
+    /kill @e[type=armor_stand,name=vp9]
+    /scoreboard objectives remove vp_c
+    /scoreboard objectives remove vp_a
+    /scoreboard objectives remove vp_b
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：朝向和碰撞箱 ----------
+block(type=stone_button, pos=(0, 2, 12), states=["facing_direction"=1])
+chain collide(pos=(0, 1, 12), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=armor_stand,name=vp9]
+    /fill ~-6 ~ ~2 ~33 ~1 ~8 air
+    /summon armor_stand vp9 ~-6 ~-0.5 ~2
+    /summon armor_stand ~-4 ~-0.5 ~2 -60 0
+    /summon armor_stand vp9 ~-2 ~-0.5 ~2
+    /summon armor_stand vp9 ~ ~-0.5 ~2
+    /summon armor_stand vp9 ~2 ~-0.5 ~2
+    /summon armor_stand vp9 ~4 ~-0.5 ~2
+    cb(delay=3)
+    /execute positioned ~-12 ~-0.5 ~2 run tp @e[type=armor_stand,c=1,r=0.6] ~ ~ ~ -60 0
+    /execute positioned ~-1 ~-0.5 ~2 run tp @e[type=armor_stand,c=1,r=0.6] ~ ~ ~ 45 0
+    /execute positioned ~-8 ~-0.5 ~2 run tag @e[type=armor_stand,c=1,r=0.6] add vp9a
+    /execute positioned ~-6 ~-0.5 ~2 run tag @e[type=armor_stand,c=1,r=0.6] add vp9b
+    /execute positioned ~-1 ~-0.5 ~2 run tag @e[type=armor_stand,c=1,r=0.6] add vp9c
+    /execute positioned ~-17 ~-0.5 ~2 run tag @e[type=armor_stand,c=1,r=0.6] add vp9s
+    /execute positioned ~-15 ~-0.5 ~2 run tag @e[type=armor_stand,c=1,r=0.6] add vp9u
+    cb(delay=2)
+    /execute as @e[type=armor_stand,name=vp9,tag=vp9a] at @e[type=armor_stand,tag=vp9s] run tp @s 7.5 1.0 14.5 ~ ~
+    /execute as @e[type=armor_stand,name=vp9,tag=vp9b] at @e[type=armor_stand,tag=vp9u] run tp @s 10.5 1.0 14.5 ~ ~
+    /tellraw @a {"rawtext":[{"text":"B01 tp 写偏航 -60"}]}
+    /execute positioned ~-22 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-62,ry=-62] run tellraw @a {"rawtext":[{"text":"B01 偏航 -62"}]}
+    /execute positioned ~-23 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-61,ry=-61] run tellraw @a {"rawtext":[{"text":"B01 偏航 -61"}]}
+    /execute positioned ~-24 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-60,ry=-60] run tellraw @a {"rawtext":[{"text":"B01 偏航 -60"}]}
+    /execute positioned ~-25 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-59,ry=-59] run tellraw @a {"rawtext":[{"text":"B01 偏航 -59"}]}
+    /execute positioned ~-26 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=44,ry=44] run tellraw @a {"rawtext":[{"text":"B01 偏航 44"}]}
+    /execute positioned ~-27 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=45,ry=45] run tellraw @a {"rawtext":[{"text":"B01 偏航 45"}]}
+    /execute positioned ~-28 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=46,ry=46] run tellraw @a {"rawtext":[{"text":"B01 偏航 46"}]}
+    /tellraw @a {"rawtext":[{"text":"B02 summon 写偏航 -60"}]}
+    /execute positioned ~-27 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-62,ry=-62] run tellraw @a {"rawtext":[{"text":"B02 偏航 -62"}]}
+    /execute positioned ~-28 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-61,ry=-61] run tellraw @a {"rawtext":[{"text":"B02 偏航 -61"}]}
+    /execute positioned ~-29 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-60,ry=-60] run tellraw @a {"rawtext":[{"text":"B02 偏航 -60"}]}
+    /execute positioned ~-30 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-59,ry=-59] run tellraw @a {"rawtext":[{"text":"B02 偏航 -59"}]}
+    /execute positioned ~-31 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=44,ry=44] run tellraw @a {"rawtext":[{"text":"B02 偏航 44"}]}
+    /execute positioned ~-32 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=45,ry=45] run tellraw @a {"rawtext":[{"text":"B02 偏航 45"}]}
+    /execute positioned ~-33 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=46,ry=46] run tellraw @a {"rawtext":[{"text":"B02 偏航 46"}]}
+    /tellraw @a {"rawtext":[{"text":"B03 照 B01 的朝向传送"}]}
+    cb(facing=north)
+    /execute positioned ~-32 ~-0.5 ~2 if entity @e[type=armor_stand,r=0.6,rym=-62,ry=-62] run tellraw @a {"rawtext":[{"text":"B03 偏航 -62"}]}
+    cb(facing=west)
+    /execute positioned ~-32 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-61,ry=-61] run tellraw @a {"rawtext":[{"text":"B03 偏航 -61"}]}
+    /execute positioned ~-31 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-60,ry=-60] run tellraw @a {"rawtext":[{"text":"B03 偏航 -60"}]}
+    /execute positioned ~-30 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-59,ry=-59] run tellraw @a {"rawtext":[{"text":"B03 偏航 -59"}]}
+    /execute positioned ~-29 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=44,ry=44] run tellraw @a {"rawtext":[{"text":"B03 偏航 44"}]}
+    /execute positioned ~-28 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=45,ry=45] run tellraw @a {"rawtext":[{"text":"B03 偏航 45"}]}
+    /execute positioned ~-27 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=46,ry=46] run tellraw @a {"rawtext":[{"text":"B03 偏航 46"}]}
+    /tellraw @a {"rawtext":[{"text":"B04 照 B02 的朝向传送"}]}
+    /execute positioned ~-22 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-62,ry=-62] run tellraw @a {"rawtext":[{"text":"B04 偏航 -62"}]}
+    /execute positioned ~-21 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-61,ry=-61] run tellraw @a {"rawtext":[{"text":"B04 偏航 -61"}]}
+    /execute positioned ~-20 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-60,ry=-60] run tellraw @a {"rawtext":[{"text":"B04 偏航 -60"}]}
+    /execute positioned ~-19 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-59,ry=-59] run tellraw @a {"rawtext":[{"text":"B04 偏航 -59"}]}
+    /execute positioned ~-18 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=44,ry=44] run tellraw @a {"rawtext":[{"text":"B04 偏航 44"}]}
+    /execute positioned ~-17 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=45,ry=45] run tellraw @a {"rawtext":[{"text":"B04 偏航 45"}]}
+    /execute positioned ~-16 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=46,ry=46] run tellraw @a {"rawtext":[{"text":"B04 偏航 46"}]}
+    /tellraw @a {"rawtext":[{"text":"B05 tp 写偏航 45"}]}
+    /execute positioned ~-11 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-62,ry=-62] run tellraw @a {"rawtext":[{"text":"B05 偏航 -62"}]}
+    /execute positioned ~-10 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-61,ry=-61] run tellraw @a {"rawtext":[{"text":"B05 偏航 -61"}]}
+    /execute positioned ~-9 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-60,ry=-60] run tellraw @a {"rawtext":[{"text":"B05 偏航 -60"}]}
+    /execute positioned ~-8 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=-59,ry=-59] run tellraw @a {"rawtext":[{"text":"B05 偏航 -59"}]}
+    /execute positioned ~-7 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=44,ry=44] run tellraw @a {"rawtext":[{"text":"B05 偏航 44"}]}
+    /execute positioned ~-6 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=45,ry=45] run tellraw @a {"rawtext":[{"text":"B05 偏航 45"}]}
+    /execute positioned ~-5 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rym=46,ry=46] run tellraw @a {"rawtext":[{"text":"B05 偏航 46"}]}
+    /execute as @e[type=armor_stand,name=vp9,tag=vp9c] at @s anchored eyes facing 18.5 1.0 14.5 run tp @s 16.5 1.0 14.5 ~ ~
+    /tellraw @a {"rawtext":[{"text":"B06 anchored eyes 加 facing 坐标（和脚一样高）"}]}
+    /execute positioned ~1 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rxm=-4,rx=4] run tellraw @a {"rawtext":[{"text":"B06 俯仰约 0"}]}
+    /execute positioned ~2 ~-0.5 ~3 if entity @e[type=armor_stand,r=0.6,rxm=38,rx=46] run tellraw @a {"rawtext":[{"text":"B06 俯仰约 42"}]}
+    /kill @e[type=armor_stand,r=60,tag=vp9u]
+    /kill @e[type=armor_stand,name=vp9]
+    /scoreboard players set same vp_n 0
+    /summon armor_stand vp9 ~28 ~-0.5 ~3
+    cb(delay=3)
+    /tp @e[type=armor_stand,name=vp9] ~29 ~-0.5 ~3
+    /setblock ~-7 ~ ~6 oak_fence
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-5 ~-0.5 ~6 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-2 ~ ~6 air run tellraw @a {"rawtext":[{"text":"B11 栅栏放不下"}]}
+    /execute unless block ~-1 ~ ~6 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B11 不同：栅栏，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~37 ~-0.5 ~3
+    cb(facing=north)
+    /setblock ~4 ~ ~6 cobblestone_wall
+    cb(facing=east)
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~3 ~-0.5 ~7 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~ ~ ~7 air run tellraw @a {"rawtext":[{"text":"B12 石墙放不下"}]}
+    /execute unless block ~-1 ~ ~7 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B12 不同：石墙，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~32 ~-0.5 ~4
+    /setblock ~ ~ ~7 glass_pane
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-2 ~-0.5 ~7 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-5 ~ ~7 air run tellraw @a {"rawtext":[{"text":"B13 玻璃板放不下"}]}
+    /execute unless block ~-6 ~ ~7 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B13 不同：玻璃板，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~24 ~-0.5 ~4
+    /setblock ~-5 ~ ~7 chest
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-7 ~-0.5 ~7 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-10 ~ ~7 air run tellraw @a {"rawtext":[{"text":"B14 箱子放不下"}]}
+    /execute unless block ~-11 ~ ~7 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B14 不同：箱子，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~16 ~-0.5 ~4
+    /setblock ~-10 ~ ~7 trapdoor
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-12 ~-0.5 ~7 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-15 ~ ~7 air run tellraw @a {"rawtext":[{"text":"B15 活板门放不下"}]}
+    /execute unless block ~-16 ~ ~7 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B15 不同：活板门，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~8 ~-0.5 ~4
+    /setblock ~-15 ~ ~7 ladder
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-17 ~-0.5 ~7 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-20 ~ ~7 air run tellraw @a {"rawtext":[{"text":"B16 梯子放不下"}]}
+    /execute unless block ~-21 ~ ~7 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B16 不同：梯子，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~ ~-0.5 ~4
+    cb(facing=north)
+    /setblock ~-20 ~ ~7 snow_layer
+    cb(facing=west)
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-19 ~-0.5 ~8 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-16 ~ ~8 air run tellraw @a {"rawtext":[{"text":"B17 雪片放不下"}]}
+    /execute unless block ~-15 ~ ~8 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B17 不同：雪片，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~5 ~-0.5 ~5
+    /setblock ~-10 ~ ~8 stone_button
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-8 ~-0.5 ~8 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~-5 ~ ~8 air run tellraw @a {"rawtext":[{"text":"B18 按钮放不下"}]}
+    /execute unless block ~-4 ~ ~8 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B18 不同：按钮，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~13 ~-0.5 ~5
+    /setblock ~1 ~ ~8 lever
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~3 ~-0.5 ~8 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~6 ~ ~8 air run tellraw @a {"rawtext":[{"text":"B19 拉杆放不下"}]}
+    /execute unless block ~7 ~ ~8 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B19 不同：拉杆，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~21 ~-0.5 ~5
+    /setblock ~12 ~ ~8 stone_pressure_plate
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~14 ~-0.5 ~8 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~17 ~ ~8 air run tellraw @a {"rawtext":[{"text":"B20 压力板放不下"}]}
+    /execute unless block ~18 ~ ~8 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B20 不同：压力板，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~29 ~-0.5 ~5
+    /setblock ~23 ~ ~8 rail
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~25 ~-0.5 ~8 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~28 ~ ~8 air run tellraw @a {"rawtext":[{"text":"B21 铁轨放不下"}]}
+    /execute unless block ~29 ~ ~8 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B21 不同：铁轨，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~37 ~-0.5 ~5
+    cb(facing=north)
+    /setblock ~34 ~ ~8 poppy
+    cb(facing=east)
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~33 ~-0.5 ~9 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~30 ~ ~9 air run tellraw @a {"rawtext":[{"text":"B22 虞美人放不下"}]}
+    /execute unless block ~29 ~ ~9 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B22 不同：虞美人，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~32 ~-0.5 ~6
+    /setblock ~30 ~ ~9 web
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~28 ~-0.5 ~9 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~25 ~ ~9 air run tellraw @a {"rawtext":[{"text":"B23 蜘蛛网放不下"}]}
+    /execute unless block ~24 ~ ~9 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B23 不同：蜘蛛网，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~24 ~-0.5 ~6
+    /setblock ~-14 ~ ~12 standing_sign
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-16 ~-0.5 ~12 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~-19 ~ ~12 air run tellraw @a {"rawtext":[{"text":"B24 告示牌放不下"}]}
+    /execute unless block ~-20 ~ ~12 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B24 不同：告示牌，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~16 ~-0.5 ~6
+    /setblock ~-19 ~ ~12 lantern
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-21 ~-0.5 ~12 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-24 ~ ~12 air run tellraw @a {"rawtext":[{"text":"B25 灯笼放不下"}]}
+    /execute unless block ~-25 ~ ~12 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B25 不同：灯笼，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~8 ~-0.5 ~6
+    /setblock ~-24 ~ ~12 anvil
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-26 ~-0.5 ~12 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-29 ~ ~12 air run tellraw @a {"rawtext":[{"text":"B26 铁砧放不下"}]}
+    /execute unless block ~-30 ~ ~12 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B26 不同：铁砧，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~ ~-0.5 ~6
+    cb(facing=north)
+    /setblock ~-29 ~ ~12 fence_gate
+    cb(facing=west)
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-28 ~-0.5 ~13 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-25 ~ ~13 air run tellraw @a {"rawtext":[{"text":"B27 栅栏门放不下"}]}
+    /execute unless block ~-24 ~ ~13 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B27 不同：栅栏门，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~5 ~-0.5 ~7
+    /setblock ~-19 ~ ~13 water
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-17 ~-0.5 ~13 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 1 run scoreboard players add same vp_n 1
+    /execute if block ~-14 ~ ~13 air run tellraw @a {"rawtext":[{"text":"B28 水放不下"}]}
+    /execute unless block ~-13 ~ ~13 air if score r vp_n matches 0 run tellraw @a {"rawtext":[{"text":"B28 不同：水，游戏里 tp 失败"}]}
+    /tp @e[type=armor_stand,name=vp9] ~13 ~-0.5 ~7
+    /setblock ~-8 ~ ~13 enchanting_table
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~-6 ~-0.5 ~13 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~-3 ~ ~13 air run tellraw @a {"rawtext":[{"text":"B29 附魔台放不下"}]}
+    /execute unless block ~-2 ~ ~13 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B29 不同：附魔台，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~21 ~-0.5 ~7
+    /setblock ~3 ~ ~13 hopper
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~5 ~-0.5 ~13 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~8 ~ ~13 air run tellraw @a {"rawtext":[{"text":"B30 漏斗放不下"}]}
+    /execute unless block ~9 ~ ~13 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B30 不同：漏斗，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~29 ~-0.5 ~7
+    /setblock ~14 ~ ~13 oak_stairs
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~16 ~-0.5 ~13 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~19 ~ ~13 air run tellraw @a {"rawtext":[{"text":"B31 楼梯放不下"}]}
+    /execute unless block ~20 ~ ~13 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B31 不同：楼梯，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~37 ~-0.5 ~7
+    cb(facing=north)
+    /setblock ~25 ~ ~13 candle
+    cb(facing=east)
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~24 ~-0.5 ~14 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~21 ~ ~14 air run tellraw @a {"rawtext":[{"text":"B32 蜡烛放不下"}]}
+    /execute unless block ~20 ~ ~14 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B32 不同：蜡烛，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~32 ~-0.5 ~8
+    /setblock ~21 ~ ~14 scaffolding
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~19 ~-0.5 ~14 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~16 ~ ~14 air run tellraw @a {"rawtext":[{"text":"B33 脚手架放不下"}]}
+    /execute unless block ~15 ~ ~14 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B33 不同：脚手架，游戏里 tp 成功"}]}
+    /tp @e[type=armor_stand,name=vp9] ~24 ~-0.5 ~8
+    /setblock ~16 ~ ~14 unpowered_repeater
+    /scoreboard players set r vp_n 0
+    /tp @e[type=armor_stand,name=vp9] ~14 ~-0.5 ~14 true
+    cb(conditional=true)
+    /scoreboard players set r vp_n 1
+    /execute if score r vp_n matches 0 run scoreboard players add same vp_n 1
+    /execute if block ~11 ~ ~14 air run tellraw @a {"rawtext":[{"text":"B34 中继器放不下"}]}
+    /execute unless block ~10 ~ ~14 air if score r vp_n matches 1 run tellraw @a {"rawtext":[{"text":"B34 不同：中继器，游戏里 tp 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B 碰撞箱 24 种，和模拟器一致 "},{"score":{"name":"same","objective":"vp_n"}},{"text":" 种"}]}
+    /kill @e[type=armor_stand,name=vp9]
+    /fill ~-24 ~ ~11 ~15 ~1 ~14 air
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：C 组：结构动画、方块、箱子 ----------
+block(type=stone_button, pos=(0, 2, 27), states=["facing_direction"=1])
+chain blocks(pos=(0, 1, 27), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=armor_stand,name=vp9]
+    /fill ~-6 ~ ~2 ~33 ~1 ~8 air
+    /fill ~-7 ~ ~2 ~-6 ~ ~3 stone
+    /structure save vp9_sq ~-8 ~ ~2 ~-7 ~ ~3
+    cb(delay=3)
+    /scoreboard players set C01西北 vp_n 5
+    /scoreboard players set C01西南 vp_n 5
+    /scoreboard players set C01东北 vp_n 5
+    /scoreboard players set C01东南 vp_n 5
+    /scoreboard players set C02西北 vp_n 5
+    /scoreboard players set C02西南 vp_n 5
+    /scoreboard players set C02东北 vp_n 5
+    /scoreboard players set C02东南 vp_n 5
+    /scoreboard players set C03西北 vp_n 5
+    /scoreboard players set C03西南 vp_n 5
+    /scoreboard players set C03东北 vp_n 5
+    /scoreboard players set C03东南 vp_n 5
+    /scoreboard players set C04西北 vp_n 5
+    /scoreboard players set C04西南 vp_n 5
+    /scoreboard players set C04东北 vp_n 5
+    /scoreboard players set C04东南 vp_n 5
+    /structure load vp9_sq ~-21 ~ ~2 0_degrees none block_by_block 2
+    /structure load vp9_sq ~-18 ~ ~2 90_degrees none block_by_block 2
+    /structure load vp9_sq ~-15 ~ ~2 180_degrees none block_by_block 2
+    /structure load vp9_sq ~-12 ~ ~2 0_degrees x block_by_block 2
+    cb(delay=5)
+    /execute if block ~-25 ~ ~2 stone run scoreboard players remove C01西北 vp_n 1
+    /execute if block ~-26 ~ ~3 stone run scoreboard players remove C01西南 vp_n 1
+    /execute if block ~-26 ~ ~2 stone run scoreboard players remove C01东北 vp_n 1
+    /execute if block ~-27 ~ ~3 stone run scoreboard players remove C01东南 vp_n 1
+    /execute if block ~-25 ~ ~2 stone run scoreboard players remove C02西北 vp_n 1
+    /execute if block ~-26 ~ ~3 stone run scoreboard players remove C02西南 vp_n 1
+    /execute if block ~-26 ~ ~2 stone run scoreboard players remove C02东北 vp_n 1
+    /execute if block ~-27 ~ ~3 stone run scoreboard players remove C02东南 vp_n 1
+    /execute if block ~-25 ~ ~2 stone run scoreboard players remove C03西北 vp_n 1
+    /execute if block ~-26 ~ ~3 stone run scoreboard players remove C03西南 vp_n 1
+    cb(facing=north)
+    /execute if block ~-26 ~ ~2 stone run scoreboard players remove C03东北 vp_n 1
+    cb(facing=west)
+    /execute if block ~-26 ~ ~4 stone run scoreboard players remove C03东南 vp_n 1
+    /execute if block ~-22 ~ ~3 stone run scoreboard players remove C04西北 vp_n 1
+    /execute if block ~-21 ~ ~4 stone run scoreboard players remove C04西南 vp_n 1
+    /execute if block ~-19 ~ ~3 stone run scoreboard players remove C04东北 vp_n 1
+    /execute if block ~-18 ~ ~4 stone run scoreboard players remove C04东南 vp_n 1
+    cb(delay=10)
+    /execute if block ~-30 ~ ~3 stone run scoreboard players remove C01西北 vp_n 1
+    /execute if block ~-29 ~ ~4 stone run scoreboard players remove C01西南 vp_n 1
+    /execute if block ~-27 ~ ~3 stone run scoreboard players remove C01东北 vp_n 1
+    /execute if block ~-26 ~ ~4 stone run scoreboard players remove C01东南 vp_n 1
+    /execute if block ~-22 ~ ~3 stone run scoreboard players remove C02西北 vp_n 1
+    /execute if block ~-21 ~ ~4 stone run scoreboard players remove C02西南 vp_n 1
+    /execute if block ~-19 ~ ~3 stone run scoreboard players remove C02东北 vp_n 1
+    /execute if block ~-18 ~ ~4 stone run scoreboard players remove C02东南 vp_n 1
+    /execute if block ~-14 ~ ~3 stone run scoreboard players remove C03西北 vp_n 1
+    /execute if block ~-13 ~ ~4 stone run scoreboard players remove C03西南 vp_n 1
+    /execute if block ~-11 ~ ~3 stone run scoreboard players remove C03东北 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C03东南 vp_n 1
+    /execute if block ~-6 ~ ~3 stone run scoreboard players remove C04西北 vp_n 1
+    /execute if block ~-5 ~ ~4 stone run scoreboard players remove C04西南 vp_n 1
+    /execute if block ~-3 ~ ~3 stone run scoreboard players remove C04东北 vp_n 1
+    /execute if block ~-2 ~ ~4 stone run scoreboard players remove C04东南 vp_n 1
+    cb(delay=10)
+    /execute if block ~-14 ~ ~3 stone run scoreboard players remove C01西北 vp_n 1
+    /execute if block ~-13 ~ ~4 stone run scoreboard players remove C01西南 vp_n 1
+    /execute if block ~-11 ~ ~3 stone run scoreboard players remove C01东北 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C01东南 vp_n 1
+    /execute if block ~-6 ~ ~3 stone run scoreboard players remove C02西北 vp_n 1
+    /execute if block ~-5 ~ ~4 stone run scoreboard players remove C02西南 vp_n 1
+    /execute if block ~-3 ~ ~3 stone run scoreboard players remove C02东北 vp_n 1
+    /execute if block ~-2 ~ ~4 stone run scoreboard players remove C02东南 vp_n 1
+    /execute if block ~2 ~ ~3 stone run scoreboard players remove C03西北 vp_n 1
+    /execute if block ~3 ~ ~4 stone run scoreboard players remove C03西南 vp_n 1
+    /execute if block ~5 ~ ~3 stone run scoreboard players remove C03东北 vp_n 1
+    /execute if block ~6 ~ ~4 stone run scoreboard players remove C03东南 vp_n 1
+    /execute if block ~10 ~ ~3 stone run scoreboard players remove C04西北 vp_n 1
+    /execute if block ~11 ~ ~4 stone run scoreboard players remove C04西南 vp_n 1
+    /execute if block ~13 ~ ~3 stone run scoreboard players remove C04东北 vp_n 1
+    /execute if block ~14 ~ ~4 stone run scoreboard players remove C04东南 vp_n 1
+    cb(delay=10)
+    /execute if block ~2 ~ ~3 stone run scoreboard players remove C01西北 vp_n 1
+    /execute if block ~3 ~ ~4 stone run scoreboard players remove C01西南 vp_n 1
+    cb(facing=north)
+    /execute if block ~5 ~ ~3 stone run scoreboard players remove C01东北 vp_n 1
+    cb(facing=east)
+    /execute if block ~5 ~ ~5 stone run scoreboard players remove C01东南 vp_n 1
+    /execute if block ~7 ~ ~4 stone run scoreboard players remove C02西北 vp_n 1
+    /execute if block ~6 ~ ~5 stone run scoreboard players remove C02西南 vp_n 1
+    /execute if block ~6 ~ ~4 stone run scoreboard players remove C02东北 vp_n 1
+    /execute if block ~5 ~ ~5 stone run scoreboard players remove C02东南 vp_n 1
+    /execute if block ~7 ~ ~4 stone run scoreboard players remove C03西北 vp_n 1
+    /execute if block ~6 ~ ~5 stone run scoreboard players remove C03西南 vp_n 1
+    /execute if block ~6 ~ ~4 stone run scoreboard players remove C03东北 vp_n 1
+    /execute if block ~5 ~ ~5 stone run scoreboard players remove C03东南 vp_n 1
+    /execute if block ~7 ~ ~4 stone run scoreboard players remove C04西北 vp_n 1
+    /execute if block ~6 ~ ~5 stone run scoreboard players remove C04西南 vp_n 1
+    /execute if block ~6 ~ ~4 stone run scoreboard players remove C04东北 vp_n 1
+    /execute if block ~5 ~ ~5 stone run scoreboard players remove C04东南 vp_n 1
+    cb(delay=10)
+    /execute if block ~-9 ~ ~4 stone run scoreboard players remove C01西北 vp_n 1
+    /execute if block ~-10 ~ ~5 stone run scoreboard players remove C01西南 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C01东北 vp_n 1
+    /execute if block ~-11 ~ ~5 stone run scoreboard players remove C01东南 vp_n 1
+    /execute if block ~-9 ~ ~4 stone run scoreboard players remove C02西北 vp_n 1
+    /execute if block ~-10 ~ ~5 stone run scoreboard players remove C02西南 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C02东北 vp_n 1
+    /execute if block ~-11 ~ ~5 stone run scoreboard players remove C02东南 vp_n 1
+    /execute if block ~-9 ~ ~4 stone run scoreboard players remove C03西北 vp_n 1
+    /execute if block ~-10 ~ ~5 stone run scoreboard players remove C03西南 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C03东北 vp_n 1
+    /execute if block ~-11 ~ ~5 stone run scoreboard players remove C03东南 vp_n 1
+    /execute if block ~-9 ~ ~4 stone run scoreboard players remove C04西北 vp_n 1
+    /execute if block ~-10 ~ ~5 stone run scoreboard players remove C04西南 vp_n 1
+    /execute if block ~-10 ~ ~4 stone run scoreboard players remove C04东北 vp_n 1
+    /execute if block ~-11 ~ ~5 stone run scoreboard players remove C04东南 vp_n 1
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"C01 不转，第几个出现："},{"text":"西北="},{"score":{"name":"C01西北","objective":"vp_n"}},{"text":" "},{"text":"西南="},{"score":{"name":"C01西南","objective":"vp_n"}},{"text":" "},{"text":"东北="},{"score":{"name":"C01东北","objective":"vp_n"}},{"text":" "},{"text":"东南="},{"score":{"name":"C01东南","objective":"vp_n"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"C02 转 90 度，第几个出现："},{"text":"西北="},{"score":{"name":"C02西北","objective":"vp_n"}},{"text":" "},{"text":"西南="},{"score":{"name":"C02西南","objective":"vp_n"}},{"text":" "},{"text":"东北="},{"score":{"name":"C02东北","objective":"vp_n"}},{"text":" "},{"text":"东南="},{"score":{"name":"C02东南","objective":"vp_n"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"C03 转 180 度，第几个出现："},{"text":"西北="},{"score":{"name":"C03西北","objective":"vp_n"}},{"text":" "},{"text":"西南="},{"score":{"name":"C03西南","objective":"vp_n"}},{"text":" "},{"text":"东北="},{"score":{"name":"C03东北","objective":"vp_n"}},{"text":" "},{"text":"东南="},{"score":{"name":"C03东南","objective":"vp_n"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"C04 镜像 x，第几个出现："},{"text":"西北="},{"score":{"name":"C04西北","objective":"vp_n"}},{"text":" "},{"text":"西南="},{"score":{"name":"C04西南","objective":"vp_n"}},{"text":" "},{"text":"东北="},{"score":{"name":"C04东北","objective":"vp_n"}},{"text":" "},{"text":"东南="},{"score":{"name":"C04东南","objective":"vp_n"}},{"text":" "}]}
+    /setblock ~-33 ~ ~7 command_block ["facing_direction"=5,"conditional_bit"=true]
+    /setblock ~-30 ~ ~7 chest
+    /replaceitem block ~-31 ~ ~7 slot.container 0 stone
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C05 clone 过滤只写朝向，来源是有条件的命令方块"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /clone ~-39 ~ ~8 ~-39 ~ ~8 ~-37 ~ ~8 filtered normal command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C06 fill 用 destroy 拿空气填空气"}]}
+    /fill ~-30 ~ ~8 ~-30 ~ ~8 air destroy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C07 相同的箱子，setblock keep"}]}
+    /setblock ~-29 ~ ~8 chest keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C08 接着往第 0 格 keep 放泥土（成功说明被清空了）"}]}
+    /replaceitem block ~-26 ~ ~8 slot.container 0 keep dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /gamerule commandblockoutput false
+    /setblock ~-16 ~ ~8 chest
+    cb(delay=2)
+    /setblock ~-16 ~ ~8 chest
+    cb(delay=2)
+    /replaceitem block ~-14 ~ ~8 slot.container 0 stone
+    /clone ~-14 ~ ~8 ~-14 ~ ~8 ~-14 ~ ~10
+    /clone ~-12 ~ ~8 ~-12 ~ ~8 ~-10 ~ ~10
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C09 先放东边的箱子：第 0 格在西边（成功表示不在西边）"}]}
+    /replaceitem block ~-10 ~ ~10 slot.container 0 keep dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C10 第 0 格在东边（成功表示不在东边）"}]}
+    /replaceitem block ~-4 ~ ~10 slot.container 0 keep dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C10 成功"}]}
+    /gamerule commandblockoutput false
+    /setblock ~6 ~ ~8 chest
+    /setblock ~8 ~ ~8 chest
+    /setblock ~10 ~ ~8 chest
+    cb(delay=2)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C11 三个箱子一排，西边的第 27 格"}]}
+    /replaceitem block ~11 ~ ~8 slot.container 27 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C12 三个箱子一排，中间的第 27 格"}]}
+    /replaceitem block ~15 ~ ~8 slot.container 27 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C13 三个箱子一排，东边的第 27 格"}]}
+    /replaceitem block ~19 ~ ~8 slot.container 27 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C13 成功"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /fill ~ ~ ~5 ~39 ~1 ~11 air
+    cb(facing=east)
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 4：D 组：同一刻的先后 ----------
+block(type=stone_button, pos=(0, 2, 55), states=["facing_direction"=1])
+chain order(pos=(0, 1, 55), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /fill ~12 ~ ~4 ~25 ~ ~6 air
+    cb(delay=10)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /clone ~7 ~ ~2 ~8 ~ ~2 ~7 ~ ~4
+    /clone ~8 ~ ~2 ~9 ~ ~2 ~8 ~ ~4
+    /clone ~9 ~ ~2 ~10 ~ ~2 ~9 ~ ~4
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D01 3 个，按 1 2 3 放，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "}]}
+    /fill ~3 ~ ~4 ~16 ~ ~4 air
+    cb(facing=north, delay=6)
+    /scoreboard players set rank vp_n 0
+    cb(facing=west)
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /clone ~6 ~ ~3 ~7 ~ ~3 ~6 ~ ~5
+    /clone ~9 ~ ~3 ~10 ~ ~3 ~9 ~ ~5
+    /clone ~12 ~ ~3 ~13 ~ ~3 ~12 ~ ~5
+    /clone ~15 ~ ~3 ~16 ~ ~3 ~15 ~ ~5
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D02 4 个，按 1 2 3 4 放，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "}]}
+    /fill ~11 ~ ~5 ~24 ~ ~5 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    cb(facing=north)
+    /scoreboard players set o5 vp_n 0
+    cb(facing=east)
+    /clone ~17 ~ ~4 ~18 ~ ~4 ~17 ~ ~6
+    /clone ~18 ~ ~4 ~19 ~ ~4 ~18 ~ ~6
+    /clone ~19 ~ ~4 ~20 ~ ~4 ~19 ~ ~6
+    /clone ~20 ~ ~4 ~21 ~ ~4 ~20 ~ ~6
+    /clone ~21 ~ ~4 ~22 ~ ~4 ~21 ~ ~6
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D03 5 个，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "}]}
+    /fill ~11 ~ ~6 ~24 ~ ~6 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set o5 vp_n 0
+    /scoreboard players set o6 vp_n 0
+    /clone ~3 ~ ~4 ~4 ~ ~4 ~3 ~ ~6
+    cb(facing=north)
+    /clone ~4 ~ ~4 ~5 ~ ~4 ~4 ~ ~6
+    cb(facing=west)
+    /clone ~6 ~ ~5 ~7 ~ ~5 ~6 ~ ~7
+    /clone ~9 ~ ~5 ~10 ~ ~5 ~9 ~ ~7
+    /clone ~12 ~ ~5 ~13 ~ ~5 ~12 ~ ~7
+    /clone ~15 ~ ~5 ~16 ~ ~5 ~15 ~ ~7
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D04 6 个，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "},{"text":"6号="},{"score":{"name":"o6","objective":"vp_n"}},{"text":" "}]}
+    /fill ~7 ~ ~7 ~20 ~ ~7 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set o5 vp_n 0
+    /scoreboard players set o6 vp_n 0
+    /scoreboard players set o7 vp_n 0
+    /clone ~16 ~ ~5 ~17 ~ ~5 ~16 ~ ~7
+    cb(facing=north)
+    /clone ~19 ~ ~5 ~20 ~ ~5 ~19 ~ ~7
+    cb(facing=east)
+    /clone ~21 ~ ~6 ~22 ~ ~6 ~21 ~ ~8
+    /clone ~22 ~ ~6 ~23 ~ ~6 ~22 ~ ~8
+    /clone ~23 ~ ~6 ~24 ~ ~6 ~23 ~ ~8
+    /clone ~24 ~ ~6 ~25 ~ ~6 ~24 ~ ~8
+    /clone ~25 ~ ~6 ~26 ~ ~6 ~25 ~ ~8
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D05 7 个，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "},{"text":"6号="},{"score":{"name":"o6","objective":"vp_n"}},{"text":" "},{"text":"7号="},{"score":{"name":"o7","objective":"vp_n"}},{"text":" "}]}
+    /fill ~11 ~ ~8 ~24 ~ ~8 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o7 vp_n 0
+    /scoreboard players set o6 vp_n 0
+    /scoreboard players set o5 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o1 vp_n 0
+    cb(facing=north)
+    /clone ~14 ~ ~6 ~15 ~ ~6 ~14 ~ ~8
+    cb(facing=west)
+    /clone ~12 ~ ~7 ~13 ~ ~7 ~12 ~ ~9
+    /clone ~11 ~ ~7 ~12 ~ ~7 ~11 ~ ~9
+    /clone ~10 ~ ~7 ~11 ~ ~7 ~10 ~ ~9
+    /clone ~9 ~ ~7 ~10 ~ ~7 ~9 ~ ~9
+    /clone ~8 ~ ~7 ~9 ~ ~7 ~8 ~ ~9
+    /clone ~7 ~ ~7 ~8 ~ ~7 ~7 ~ ~9
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D06 7 个，按 7 6 5 4 3 2 1 放，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "},{"text":"6号="},{"score":{"name":"o6","objective":"vp_n"}},{"text":" "},{"text":"7号="},{"score":{"name":"o7","objective":"vp_n"}},{"text":" "}]}
+    /fill ~9 ~ ~9 ~22 ~ ~9 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o6 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o7 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    cb(facing=north)
+    /scoreboard players set o5 vp_n 0
+    cb(facing=east)
+    /clone ~23 ~ ~8 ~24 ~ ~8 ~23 ~ ~10
+    /clone ~16 ~ ~8 ~17 ~ ~8 ~16 ~ ~10
+    /clone ~25 ~ ~8 ~26 ~ ~8 ~25 ~ ~10
+    /clone ~18 ~ ~8 ~19 ~ ~8 ~18 ~ ~10
+    /clone ~25 ~ ~8 ~26 ~ ~8 ~25 ~ ~10
+    /clone ~14 ~ ~8 ~15 ~ ~8 ~14 ~ ~10
+    /clone ~19 ~ ~8 ~20 ~ ~8 ~19 ~ ~10
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D07 7 个，按 4 1 6 3 7 2 5 放，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "},{"text":"6号="},{"score":{"name":"o6","objective":"vp_n"}},{"text":" "},{"text":"7号="},{"score":{"name":"o7","objective":"vp_n"}},{"text":" "}]}
+    /fill ~9 ~ ~10 ~22 ~ ~10 air
+    cb(delay=6)
+    /scoreboard players set rank vp_n 0
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set o5 vp_n 0
+    cb(facing=north)
+    /scoreboard players set o6 vp_n 0
+    cb(facing=west)
+    /scoreboard players set o7 vp_n 0
+    /clone ~3 ~ ~9 ~4 ~ ~9 ~3 ~ ~11
+    /clone ~6 ~ ~9 ~7 ~ ~9 ~6 ~ ~11
+    /clone ~9 ~ ~9 ~10 ~ ~9 ~9 ~ ~11
+    /clone ~12 ~ ~9 ~13 ~ ~9 ~12 ~ ~11
+    /clone ~15 ~ ~9 ~16 ~ ~9 ~15 ~ ~11
+    /clone ~18 ~ ~9 ~19 ~ ~9 ~18 ~ ~11
+    /clone ~21 ~ ~9 ~22 ~ ~9 ~21 ~ ~11
+    cb(delay=6)
+    /tellraw @a {"rawtext":[{"text":"D08 再来一次 D05，看是否每次相同，第几个执行："},{"text":"1号="},{"score":{"name":"o1","objective":"vp_n"}},{"text":" "},{"text":"2号="},{"score":{"name":"o2","objective":"vp_n"}},{"text":" "},{"text":"3号="},{"score":{"name":"o3","objective":"vp_n"}},{"text":" "},{"text":"4号="},{"score":{"name":"o4","objective":"vp_n"}},{"text":" "},{"text":"5号="},{"score":{"name":"o5","objective":"vp_n"}},{"text":" "},{"text":"6号="},{"score":{"name":"o6","objective":"vp_n"}},{"text":" "},{"text":"7号="},{"score":{"name":"o7","objective":"vp_n"}},{"text":" "}]}
+    /fill ~11 ~ ~11 ~24 ~ ~11 air
+    cb(delay=6)
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# 被测的方块
+chain o1(pos=(17, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o1 vp_n = rank vp_n
+chain o2(pos=(19, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o2 vp_n = rank vp_n
+chain o3(pos=(21, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o3 vp_n = rank vp_n
+chain o4(pos=(23, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o4 vp_n = rank vp_n
+chain o5(pos=(25, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o5 vp_n = rank vp_n
+chain o6(pos=(27, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o6 vp_n = rank vp_n
+chain o7(pos=(29, 1, 57), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add rank vp_n 1
+    cb(conditional=true)
+    /scoreboard players operation o7 vp_n = rank vp_n
+block(type=gold_block, pos=(17, 0, 59))
+block(type=gold_block, pos=(17, 0, 61))
+block(type=gold_block, pos=(19, 0, 59))
+block(type=gold_block, pos=(19, 0, 61))
+block(type=gold_block, pos=(21, 0, 59))
+block(type=gold_block, pos=(21, 0, 61))
+block(type=gold_block, pos=(23, 0, 59))
+block(type=gold_block, pos=(23, 0, 61))
+block(type=gold_block, pos=(25, 0, 59))
+block(type=gold_block, pos=(25, 0, 61))
+block(type=gold_block, pos=(27, 0, 59))
+block(type=gold_block, pos=(27, 0, 61))
+block(type=gold_block, pos=(29, 0, 59))
+block(type=gold_block, pos=(29, 0, 61))
+
+# ---------- 按钮 5：E 组：背包全满 ----------
+block(type=stone_button, pos=(0, 2, 63), states=["facing_direction"=1])
+chain full(pos=(0, 1, 63), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== E 组开始，等到「结束」再按下一个 ====
+    /tag @p add vp9
+    /tellraw @a {"rawtext":[{"text":"E 往背包里塞满屏障，结束后会清掉。不碰别的物品"}]}
+    /execute if entity @a[tag=vp9,m=survival] run tellraw @a {"rawtext":[{"text":"E 现在是生存模式"}]}
+    /execute if entity @a[tag=vp9,m=creative] run tellraw @a {"rawtext":[{"text":"E 现在是创造模式"}]}
+    /execute if entity @a[tag=vp9,m=adventure] run tellraw @a {"rawtext":[{"text":"E 现在是冒险模式"}]}
+    /give @a[tag=vp9] barrier 2304
+    cb(delay=3)
+    /kill @e[type=item,r=60]
+    cb(delay=2)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"E01 背包全满，再给 1 个屏障"}]}
+    /give @a[tag=vp9] barrier 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"E01 成功"}]}
+    cb(delay=3)
+    /execute at @a[tag=vp9] if entity @e[type=item,r=12] run tellraw @a {"rawtext":[{"text":"E01 有掉落物"}]}
+    /execute at @a[tag=vp9] unless entity @e[type=item,r=12] run tellraw @a {"rawtext":[{"text":"E01 没有掉落物"}]}
+    /gamerule commandblockoutput false
+    /kill @e[type=item,r=60]
+    /clear @a[tag=vp9] barrier
+    /kill @e[type=item,r=60]
+    /tag @a[tag=vp9] remove vp9
+    /gamerule commandblockoutput true
+    /say ==== E 组结束 ====
+
+# ---------- 按钮 6：F 组：重启前（可选） ----------
+block(type=stone_button, pos=(0, 2, 67), states=["facing_direction"=1])
+chain before(pos=(0, 1, 67), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== F 组开始，等到「结束」再按下一个 ====
+    /setblock ~-5 ~ ~2 stone
+    /gamerule commandblockoutput true
+    /structure save vp9_r1 ~-7 ~ ~2 ~-7 ~ ~2
+    /structure save vp9_r2 ~-8 ~ ~2 ~-8 ~ ~2 memory
+    /structure save vp9_r3 ~-9 ~ ~2 ~-9 ~ ~2 disk
+    /gamerule commandblockoutput true
+    /say ==== F 组结束 ====
+
+# ---------- 按钮 7：G 组：重启后（可选） ----------
+block(type=stone_button, pos=(0, 2, 71), states=["facing_direction"=1])
+chain after(pos=(0, 1, 71), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== G 组开始，等到「结束」再按下一个 ====
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"G01 不写模式保存的，重启后载入"}]}
+    /structure load vp9_r1 ~-5 ~ ~2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G02 memory"}]}
+    /structure load vp9_r2 ~-6 ~ ~2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"G03 disk"}]}
+    /structure load vp9_r3 ~-7 ~ ~2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"G03 成功"}]}
+    /gamerule commandblockoutput false
+    /fill ~-16 ~ ~2 ~-10 ~ ~2 air
+    /gamerule commandblockoutput true
+    /say ==== G 组结束 ====
+
+# ---------- 按钮 8：清理 ----------
+block(type=stone_button, pos=(0, 2, 75), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 75), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /fill ~-2 ~ ~-72 ~37 ~ ~-71 air
+    /fill ~-3 ~ ~-61 ~36 ~1 ~-54 air
+    /fill ~-4 ~ ~-46 ~35 ~1 ~-40 air
+    /fill ~-5 ~ ~-6 ~34 ~ ~-6 air
+    /fill ~-6 ~ ~-2 ~33 ~ ~-2 air
+    /fill ~10 ~ ~-16 ~23 ~ ~-14 air
+    /kill @e[type=armor_stand,name=vp9]
+    /kill @e[type=armor_stand,tag=vp9u]
+    /kill @e[type=item,r=100]
+    /tag @a remove vp9
+    /structure delete vp9_sq
+    /structure delete vp9_r1
+    /structure delete vp9_r2
+    /structure delete vp9_r3
+    /scoreboard objectives remove vp_c
+    /scoreboard objectives remove vp_a
+    /scoreboard objectives remove vp_b
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

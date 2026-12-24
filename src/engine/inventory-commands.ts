@@ -75,7 +75,9 @@ export function give({ src, tokens, ctx, env }: Cmd): number {
       const { leftover, changes } = giveTo(p, item);
       if (changes.length) report(env, label(p), changes);
       if (leftover > 0) {
-        trace(env, ctx, `${label(p)}: inventory full, ${leftover} item(s) would drop as an item entity (not simulated)`, 'unimplemented');
+        // Creative players lose the rest, for others it falls to the ground (probe packs 07 and 09).
+        if (p.gamemode === 'creative') trace(env, ctx, `${label(p)}: inventory full, ${leftover} item(s) are lost`);
+        else trace(env, ctx, `${label(p)}: inventory full, ${leftover} item(s) would drop as an item entity (not simulated)`, 'unimplemented');
       }
     }
     env.emit({ type: 'chat', kind: 'system', tick: env.tick, line: env.line, sender: null, to: name, text: `You were given ${count} ${shown}` });
@@ -143,9 +145,8 @@ export function replaceitem({ src, tokens, ctx, env }: Cmd): number {
   if (blockPos) {
     if (slot !== 'slot.container') throw failed('blocks only have slot.container slots');
     const large = largeChest(env, blockPos, ctxDim(ctx));
-    if (large === 'unclear') trace(env, ctx, 'replaceitem: three or more chests in a row, which of them are joined is not simulated; the chest counts as a single one', 'unimplemented');
     let inChest = index;
-    if (Array.isArray(large) && index >= 0 && index < 54) {
+    if (large && index >= 0 && index < 54) {
       blockPos = large[index < 27 ? 0 : 1];
       inChest = index % 27;
     }
@@ -200,24 +201,36 @@ export function replaceitem({ src, tokens, ctx, env }: Cmd): number {
 const FURNACES = new Set(['furnace', 'lit_furnace', 'blast_furnace', 'lit_blast_furnace', 'smoker', 'lit_smoker'].map((id) => `minecraft:${id}`));
 
 /**
- * A large chest is one container of 54 slots, whichever half the command names: 0 to 26 are in the western half, 27 to 53 in the
- * eastern one (probe pack 07); from north to south the northern half comes first (pack 08, chests facing east). That the chests must stand side by
- * side with the same front is assumed. Null for a single chest.
+ * A large chest is one container of 54 slots, whichever half the command names: 0 to 26 are in the chest that was placed first, 27 to 53
+ * in the other one. A new chest joins a single chest next to it, so of three in a row the first two placed belong together (probe packs
+ * 07 to 09). That they must stand side by side with the same front is assumed. Null for a single chest.
  */
-function largeChest(env: Env, pos: Vec3, dim: ReturnType<typeof ctxDim>): [Vec3, Vec3] | 'unclear' | null {
+function largeChest(env: Env, pos: Vec3, dim: ReturnType<typeof ctxDim>): [Vec3, Vec3] | null {
   const at = (p: Vec3) => (env.world.inRegion(p) ? env.world.getBlockData(p, dim) : null);
   const self = at(pos);
   if (!self || !/^minecraft:(trapped_)?chest$/.test(self.id)) return null;
   const front = (b: typeof self) => b.states['minecraft:cardinal_direction'] ?? 'south';
   const axis = front(self) === 'east' || front(self) === 'west' ? 2 : 0;
   const step = (n: number): Vec3 => pos.map((v, k) => (k === axis ? v + n : v)) as Vec3;
-  const same = (n: number) => {
+  const row: { n: number; age: number }[] = [];
+  const add = (n: number) => {
     const b = at(step(n));
-    return !!b && b.id === self.id && front(b) === front(self);
+    if (!b || b.id !== self.id || front(b) !== front(self)) return false;
+    row.push({ n, age: env.world.chestAge(step(n), dim) ?? 0 });
+    return true;
   };
-  const before = same(-1);
-  const after = same(1);
-  if (!before && !after) return null;
-  if ((before && after) || same(before ? -2 : 2)) return 'unclear';
-  return before ? [step(-1), pos] : [pos, step(1)];
+  for (let n = 0; add(n); n++);
+  for (let n = -1; add(n); n--);
+  // Replays the placing: each chest takes a neighbour that is still single.
+  const partner = new Map<number, number>();
+  const placed = new Set<number>();
+  for (const { n } of row.sort((a, b) => a.age - b.age)) {
+    const free = [n - 1, n + 1].find((m) => placed.has(m) && !partner.has(m));
+    placed.add(n);
+    if (free === undefined) continue;
+    partner.set(n, free).set(free, n);
+  }
+  const other = partner.get(0);
+  if (other === undefined) return null;
+  return row.findIndex((r) => r.n === 0) < row.findIndex((r) => r.n === other) ? [pos, step(other)] : [step(other), pos];
 }

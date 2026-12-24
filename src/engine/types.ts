@@ -124,6 +124,8 @@ export interface Env {
   leaf?: () => void;
   /** Called after clone or structure load wrote a command block to a cell: an always active one starts by itself (`old` is the block it replaced, `waiting` the ticks left of the runs a structure stored). */
   cloned?: (pos: Vec3, old: BlockData, dim: import('../language/dimension.ts').Dimension, waiting?: number[]) => void;
+  /** The last `if` or `unless` of an execute that did not hold. */
+  failedTest?: string;
   /** The ticks left of the runs that wait for a command block (structure save stores them). */
   waitingAt?: (pos: Vec3, dim: import('../language/dimension.ts').Dimension) => number[];
   emit: (e: SimEvent) => void;

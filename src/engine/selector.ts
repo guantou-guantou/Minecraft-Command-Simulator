@@ -174,6 +174,8 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
       case 'scores': {
         const conds = pairs(a.raw, 'scores');
         for (const [obj] of conds) if (!world.scores.has(obj)) throw new CommandError('failed', `Objective "${obj}" does not exist`);
+        // A number outside 32 bits matches nobody, not even with ! (probe pack 09, A08); that the game calls it a syntax error is assumed.
+        for (const [, range] of conds) for (const n of range.match(/-?\d+/g) ?? []) if (Number(n) > 2147483647 || Number(n) < -2147483648) throw syntax(`'${n}' is not a valid number`);
         filters.push((e) =>
           conds.every(([obj, range]) => {
             const s = world.scores.get(obj)!.get(`e:${e.id}`);

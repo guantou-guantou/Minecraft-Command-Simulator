@@ -25,7 +25,14 @@ export function executeCommand(src: string, ctx: Ctx, env: Env): number {
 }
 
 export function execute({ src, tokens, ctx, env }: { src: string; tokens: Token[]; ctx: Ctx; env: Env }): number {
-  return executeFrom(src, tokens, 1, { ...ctx, viaExecute: true }, env);
+  env.failedTest = undefined;
+  const n = executeFrom(src, tokens, 1, { ...ctx, viaExecute: true }, env);
+  // Typed in the chat, a condition that does not hold prints an error (probe packs 03 and 09). A command block only keeps it as its last output.
+  if (!n && env.failedTest && env.source !== 'block') {
+    env.emit({ type: 'chat', kind: 'error', tick: env.tick, line: env.line, sender: null, text: `Execute subcommand ${env.failedTest} test failed.` });
+  }
+  env.failedTest = undefined;
+  return n;
 }
 
 function branch(
@@ -195,7 +202,10 @@ function executeFrom(src: string, tokens: Token[], i: number, ctx: Ctx, env: Env
       }
       const pass = matched === (sub === 'if');
       trace(env, ctx, `${sub} ${desc} -> ${pass ? 'passed' : 'condition not met'}`, pass ? null : 'condition_false');
-      if (!pass) return 0;
+      if (!pass) {
+        env.failedTest = `${sub} ${kind}`;
+        return 0;
+      }
       return tokens[next] ? executeFrom(src, tokens, next, ctx, env) : 1;
     }
     default:

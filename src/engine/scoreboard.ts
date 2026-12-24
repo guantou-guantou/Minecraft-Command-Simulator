@@ -211,6 +211,8 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
       const next = lo + Math.floor(world.random() * (hi - lo + 1));
       scores.set(h, next);
       change(env, h, tokens[4].text, old, next);
+      // The receipt of set (probe pack 09, A04; seen with one target).
+      feedback(env, `Set [${tokens[4].text}] for ${shownHolder(world, h)} to ${next}`);
     }
     return hs.length;
   }
@@ -229,8 +231,8 @@ export function scoreboard(tokens: Token[], ctx: Ctx, env: Env): number {
         had = true;
         n++;
       });
-      // Only the form with an objective and one target was seen in game (probe pack 02, C05 and C06).
-      if (had && tokens[4]) feedback(env, `Reset score ${tokens[4].text} for player ${shownHolder(world, h)}`);
+      // One line per target, also without an objective (probe pack 09, A05 and A07).
+      if (had) feedback(env, tokens[4] ? `Reset score ${tokens[4].text} for player ${shownHolder(world, h)}` : `Reset scores for player ${shownHolder(world, h)}`);
     }
     if (hs.length && !n) throw new CommandError('failed', hs.length === 1 ? `Player ${shownHolder(world, hs[0])} has no scores recorded` : 'None of the targets has a score to reset');
     return n;

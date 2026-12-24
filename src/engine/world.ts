@@ -90,6 +90,9 @@ export class World {
   tickingAreas: TickingArea[] = [];
   /** Functions waiting for schedule on_area_loaded. */
   scheduled: { tick: number; fn: string; pos: Vec3; line: number }[] = [];
+  /** When each chest was placed: a new chest joins a single one next to it, and the older one holds the first half (probe pack 09). */
+  private chestOrder = new Map<string, number>();
+  private chestCount = 0;
   /** Parts of animated structures that are still to be placed. */
   builds: { tick: number; run: () => void }[] = [];
   /** Names that a failed `/structure load` left behind: deleting one succeeds once (verified in game, probe packs 06 and 06b). */
@@ -175,9 +178,20 @@ export class World {
     return this.dimensions.get(dim)?.writes.get(key(p)) ?? 0;
   }
 
+  /** Grows with every chest placed; undefined where no chest stands. */
+  chestAge(p: Vec3, dim: Dimension = 'overworld'): number | undefined {
+    return this.chestOrder.get(`${dim}|${key(p)}`);
+  }
+
   setBlockData(p: Vec3, data: BlockData, dim: Dimension = 'overworld'): void {
     this.check(p);
     const d = this.dimension(dim);
+    const chest = data.id === 'minecraft:chest' || data.id === 'minecraft:trapped_chest';
+    if (chest || this.chestOrder.size) {
+      const at = `${dim}|${key(p)}`;
+      if (!chest) this.chestOrder.delete(at);
+      else if (!this.chestOrder.has(at) || d.blocks.get(key(p))?.id !== data.id) this.chestOrder.set(at, ++this.chestCount);
+    }
     d.writes.set(key(p), this.generation(p, dim) + 1);
     d.version++;
     if (data.id === AIR) d.blocks.delete(key(p));

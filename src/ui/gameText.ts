@@ -37,6 +37,8 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Added (-?\d+) to \[(.+)\] for (.+?)(?: \(now (-?\d+)\))?$/, (_, n, objective, who, now) => `已为${entityZh(who)}添加${n}到[${objective}]${now === undefined ? '' : `(现在为${now})`}`],
   [/^Removed (-?\d+) from \[(.+)\] for (.+?)(?: \(now (-?\d+)\))?$/, (_, n, objective, who, now) => `已为${entityZh(who)}从[${objective}]中移除${n}${now === undefined ? '' : `(现在为${now})`}`],
   [/^Updated \[(.+)\] for (\d+) entities$/, (_, objective, n) => `已为${n}项目更新[${objective}]`],
+  [/^Reset scores for player (.+)$/, (_, who) => `已重置玩家${who}的分数`],
+  [/^Execute subcommand (if|unless) (\w+) test failed\.$/, (_, sub, kind) => `执行子命令${sub} ${kind}测试失败。`],
   [/^Reset score (.+) for player (.+)$/, (_, objective, who) => `已重置玩家${who}的${objective}分数`],
   [/^Player (.+) has no scores recorded$/, (_, who) => `玩家${who}没有分数记录`],
   [/^(\u00a7a)Showing (\d+) tracked objective\(s\) for (.+):$/, (_, color, n, who) => `${color}正在为${who}显示${n}个追踪记分项:`],

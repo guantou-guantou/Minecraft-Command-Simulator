@@ -5,7 +5,7 @@ import { HITBOX } from './entity-data.ts';
 import { AIR, type World } from './world.ts';
 
 /** Blocks an entity can stand in: no collision box at all. From general Bedrock knowledge; the torch is measured (probe pack 03, C07). */
-const PASSABLE = /torch$|(^|_)sign$|button$|pressure_plate$|rail$|^redstone_wire$|^tripwire|^trip_wire$|^lever$|banner$|water$|lava$|^fire$|^soul_fire$|portal$|vine|^web$|coral_fan|coral$|seagrass|kelp|roots$|sprouts$|^wheat$|^carrots$|^potatoes$|^beetroot$|_stem$|^nether_wart$|^glow_lichen$|^sculk_vein$|^double_plant$|^sunflower$|^lilac$|^peony$|^rose_bush$/;
+const PASSABLE = /torch$|(^|_)sign$|button$|pressure_plate$|rail$|^redstone_wire$|^tripwire|^trip_wire$|^lever$|banner$|water$|lava$|^fire$|^soul_fire$|portal$|vine|^web$|coral_fan|coral$|seagrass|kelp|roots$|sprouts$|^wheat$|^carrots$|^potatoes$|^beetroot$|_stem$|^nether_wart$|^glow_lichen$|^sculk_vein$|^scaffolding$|^double_plant$|^sunflower$|^lilac$|^peony$|^rose_bush$/;
 
 const FULL: Box = { lo: [0, 0, 0], hi: [1, 1, 1] };
 
@@ -19,6 +19,17 @@ function collisionBoxes(world: World, cell: Vec3, dim: Dimension): Box[] {
     const b = world.inRegion(c) ? world.getBlockData(c, dim) : null;
     return b && b.id !== AIR ? b : null;
   };
+  // Measured in the middle of the cell (probe pack 09, B16 and B17): a ladder and one layer of snow do not block. The thickness of the
+  // ladder and that every further layer of snow adds an eighth are general knowledge.
+  if (name === 'ladder') {
+    const t = 3 / 16;
+    const side: Record<string, Box> = { 3: { lo: [0, 0, 0], hi: [1, 1, t] }, 4: { lo: [1 - t, 0, 0], hi: [1, 1, 1] }, 5: { lo: [0, 0, 0], hi: [t, 1, 1] } };
+    return [side[String(block.states.facing_direction)] ?? { lo: [0, 0, 1 - t], hi: [1, 1, 1] }];
+  }
+  if (name === 'snow_layer') {
+    const layers = Number(block.states.height ?? 0);
+    return layers ? [{ lo: [0, 0, 0], hi: [1, layers / 8, 1] }] : [];
+  }
   const shape = shapeOf(block.id, block.states, near);
   if (shape.kind === 'none' || shape.kind === 'cross') return [];
   if (shape.kind === 'cube') return [FULL];
