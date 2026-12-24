@@ -21,6 +21,7 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Applied damage to (\d+) entities$/, (_, n) => `已将伤害施加于${n}个实体`],
   [/^Applied damage to (.+)$/, (_, who) => `已将伤害施加于${who}`],
   [/^Unable to apply damage to (.+)$/, (_, who) => `无法将伤害施加于${who}`],
+  [/^The game time is (\d+)$/, (_, n) => `游戏时间为${n}`],
   [/^Toggled downfall$/, () => '天气已切换'],
   [/^Function (.+) not found\.$/, (_, name) => `未找到${name}函数。`],
   [/^Target data:([\s\S]*)$/, (_, rest) => `目标数据:${rest}`],

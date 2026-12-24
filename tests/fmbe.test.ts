@@ -110,7 +110,7 @@ test('full flow: scene fox, prerequisite chain, set variables, derived values fo
   const s = new Simulation(p);
   s.advance(1);
   s.activate('move');
-  s.advance(1);
+  s.advance(2); // the prerequisite chain runs to its end before `move`, so it sees the new values one tick later
   const v = s.world.entityByHandle('fmbe1')!.molang;
   assert.equal(v.body_x_rot, 120);
   assert.equal(v.body_z_rot, 100);

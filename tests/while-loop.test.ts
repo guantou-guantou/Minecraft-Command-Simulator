@@ -85,7 +85,7 @@ test('the loop can be started by a block of another chain, and its first block t
 test('a delay on the block before the loop delays the whole loop', () => {
   const sim = make('chain a(pos=(0, 0, 0)):\n    cb(mode=imp, delay=3)\n    /say start\n    while n tmp <= 2:\n        /say loop\n');
   sim.activate('a');
-  sim.advance(3);
+  sim.advance(2); // a delay of 3 is two ticks after the signal (probe pack 04)
   assert.deepEqual(says(sim), []);
   sim.advance(1);
   assert.deepEqual(says(sim), ['start', 'loop', 'loop']);
@@ -223,4 +223,25 @@ test('reset clears the cells that ran in the last tick', () => {
   sim.reset();
   assert.equal(sim.ranLastTick().size, 0);
   assert.deepEqual(sim.ranOrderLastTick(), []);
+});
+
+test('a loop finishes all its rounds before another chain that is due in the same tick starts', () => {
+  const sim = make('chain a(pos=(0, 0, 0)):\n    while n tmp <= 3:\n        /say loop\n        /say body\nchain b(pos=(0, 0, 10)):\n    /say b1\n    /say b2\n');
+  sim.activate('a');
+  sim.activate('b');
+  sim.advance(1);
+  assert.deepEqual(says(sim), ['loop', 'body', 'loop', 'body', 'loop', 'body', 'b1', 'b2']);
+});
+
+test('a ring that is rewritten with clone runs again in the same tick, one that is not runs once', () => {
+  const ring = (y: number, last: string) => `/say round\n    cb(facing=south)\n    /scoreboard players add n tmp 1\n    cb(facing=west)\n    pass\n    cb(facing=north)\n    ${last}\n`;
+  const reload = '/execute if score n tmp matches ..3 run clone 1 5 0 2 5 1 1 0 0';
+  const script = (last: string) => `chain a(pos=(0, 0, 0), facing=east):\n    /scoreboard players set n tmp 0\n    ${ring(0, last)}chain copy(pos=(1, 5, 0), facing=east):\n    cb(mode=cha)\n    ${ring(5, last)}`;
+  for (const [last, rounds] of [[reload, 4], ['/say end', 1]] as const) {
+    const sim = make(script(last));
+    sim.activate('a');
+    sim.advance(1);
+    assert.equal(says(sim).filter((t) => t === 'round').length, rounds);
+    assert.deepEqual(errors(sim), []);
+  }
 });

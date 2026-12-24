@@ -50,10 +50,10 @@ chain slow:
   assert.equal(says(s).some(([, t]) => t === 's'), false);
   s.activate('slow');
   s.advance(5);
-  assert.deepEqual(says(s).filter(([, t]) => t === 's').map(([t]) => t), [5, 7]);
+  assert.deepEqual(says(s).filter(([, t]) => t === 's').map(([t]) => t), [4, 6]);
   s.deactivate('slow');
   s.advance(4);
-  assert.deepEqual(says(s).filter(([, t]) => t === 's').map(([t]) => t), [5, 7]);
+  assert.deepEqual(says(s).filter(([, t]) => t === 's').map(([t]) => t), [4, 6]);
 });
 
 test('delayed conditional reads the previous block last result', () => {

@@ -60,6 +60,11 @@ const key = (p: Vec3) => p.join(',');
 /** The key of a command block cell: the overworld ones stay `x,y,z`, the others get their dimension in front. */
 const ck = (p: Vec3, dim?: Dimension) => (dim && dim !== 'overworld' ? `${dim}|${key(p)}` : key(p));
 const add = (p: Vec3, d: Vec3) => p.map((v, i) => v + d[i]) as Vec3;
+/**
+ * Ticks from the moment a block gets its signal to its first run: a delay of 0 or 1 runs in that very tick, n runs n - 1 ticks later
+ * (verified in game, probe pack 04). Chain blocks and the later runs of a repeating block wait the full delay.
+ */
+const firstWait = (cb: { delay: number; firstTick?: boolean }, repeating: boolean) => (repeating && cb.firstTick ? 0 : Math.max(0, cb.delay - 1));
 const dirOf = (data: BlockData): Dir => DIRS.find((d) => DIR_ID[d] === data.states.facing_direction) ?? 'east';
 
 function cbOf(data: BlockData): CommandBlockData {
@@ -294,7 +299,8 @@ export class Simulation {
       this.note(entry.line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
       return;
     }
-    this.enqueueOnce({ tick: this.tick + (entry.cb.mode === 'rep' && entry.cb.firstTick ? 0 : entry.cb.delay), chain, idx: 0 });
+    if (entry.cb.power === 'needs_redstone') this.cancelVirtual(chain);
+    this.enqueueOnce({ tick: this.tick + firstWait(entry.cb, entry.cb.mode === 'rep'), chain, idx: 0 });
   }
 
   /** Powers the command block at a world position (and optionally more blocks) and triggers it. */
@@ -312,7 +318,8 @@ export class Simulation {
       if (!this.fedBy(pos, dim)) this.note(line || cbOf(data).line, 'condition_false', 'not run: a chain command block is not started by a signal, only by the block in front of it');
       return;
     }
-    this.enqueueOnce({ tick: this.tick + (mode === 'rep' && cbOf(data).firstTick ? 0 : cbOf(data).delay), pos, dim });
+    if (cbOf(data).power === 'needs_redstone') this.cancelAt(pos, dim);
+    this.enqueueOnce({ tick: this.tick + firstWait(cbOf(data), mode === 'rep'), pos, dim });
   }
 
   /** True when a command block next to `pos` points at it (that block triggers it when it runs). */
@@ -333,14 +340,31 @@ export class Simulation {
     if (!this.queue.some(same)) this.queue.push(job);
   }
 
+  /**
+   * Drops the waiting run of an impulse or repeating block: losing the signal cancels it, and a new signal starts the delay again
+   * (verified in game, probe pack 04). A waiting chain block was triggered by the block in front of it and does not depend on the signal.
+   */
+  private cancelAt(pos: Vec3, dim?: Dimension): void {
+    if (this.blockAt(pos, dim)?.id === CHAIN_BLOCK) return;
+    const cell = ck(pos, dim);
+    this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
+  }
+
+  private cancelVirtual(chain: Chain): void {
+    if (chain.nodes[0]?.cb.mode === 'cha') return;
+    this.queue = this.queue.filter((j) => 'pos' in j || j.chain !== chain || j.idx !== 0);
+  }
+
   deactivateAt(pos: Vec3, dim?: Dimension): void {
     this.rt(pos, dim).powered = false;
+    this.cancelAt(pos, dim);
   }
 
   deactivate(name: string): void {
     const chain = this.chain(name);
     this.states.get(name)!.powered = false;
-    for (const n of chain.nodes) if (n.pos) this.rt(n.pos, chain.dm).powered = false;
+    this.cancelVirtual(chain);
+    for (const n of chain.nodes) if (n.pos) this.deactivateAt(n.pos, chain.dm);
   }
 
   advance(ticks = 1): void {
@@ -504,6 +528,12 @@ export class Simulation {
     }
   }
 
+  /** Triggers the next chain block. Without a delay it runs right away, before any other block that is due: a chain runs to its end before the next one starts (verified in game, probe pack 04). */
+  private passSignal(job: Job): void {
+    if (job.tick <= this.tick) this.queue.unshift(job);
+    else this.queue.push(job);
+  }
+
   private runBlock(pos: Vec3, dim?: Dimension): void {
     const data = this.blockAt(pos, dim);
     const mode = data && COMMAND_BLOCK_MODE[data.id];
@@ -512,11 +542,6 @@ export class Simulation {
     const rt = this.rt(pos, dim);
     if (!this.enabled(cb.line)) return;
     if (mode === 'rep' && !rt.powered) return;
-    if (mode === 'cha' && cb.power === 'needs_redstone' && !rt.powered) {
-      this.note(cb.line, 'condition_false', 'not run: block needs redstone and the chain is not powered');
-      rt.last = false;
-      return;
-    }
     const cell = ck(pos, dim);
     const gen = this.world.generation(pos, dim);
     if (this.ran.get(cell) === gen) {
@@ -527,7 +552,10 @@ export class Simulation {
     this.ranOrder.push(cell);
     const facing = dirOf(data);
     const behind = add(pos, DIR_VEC[facing].map((v) => -v) as Vec3);
-    if (data.states.conditional_bit === true && !this.blockRt.get(ck(behind, dim))?.last) {
+    if (mode === 'cha' && cb.power === 'needs_redstone' && !rt.powered) {
+      this.note(cb.line, 'condition_false', 'not run: block needs redstone and is not powered; the chain goes on');
+      rt.last = false;
+    } else if (data.states.conditional_bit === true && !this.blockRt.get(ck(behind, dim))?.last) {
       this.note(cb.line, 'condition_false', 'skipped: conditional block, previous block did not succeed');
       rt.last = false;
     } else if (cb.command) {
@@ -538,7 +566,7 @@ export class Simulation {
     }
     const target = add(pos, DIR_VEC[facing]);
     const next = this.blockAt(target, dim);
-    if (next?.id === CHAIN_BLOCK) this.queue.push({ tick: this.tick + cbOf(next).delay, pos: target, dim });
+    if (next?.id === CHAIN_BLOCK) this.passSignal({ tick: this.tick + cbOf(next).delay, pos: target, dim });
     if (mode === 'rep' && rt.powered) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos, dim });
   }
 
@@ -548,12 +576,12 @@ export class Simulation {
     if (!this.enabled(node.line)) return;
     if (idx === 0 && node.cb.mode === 'rep' && !st.powered) return;
     if (node.cb.mode === 'cha' && node.cb.power === 'needs_redstone' && !st.powered) {
-      this.note(node.line, 'condition_false', 'not run: block needs redstone and the chain is not powered');
+      this.note(node.line, 'condition_false', 'not run: block needs redstone and is not powered; the chain goes on');
       st.last[idx] = false;
-      return;
+    } else {
+      this.execNode(chain, idx, st.last);
     }
-    this.execNode(chain, idx, st.last);
-    if (idx + 1 < chain.nodes.length) this.queue.push({ tick: this.tick + chain.nodes[idx + 1].cb.delay, chain, idx: idx + 1 });
+    if (idx + 1 < chain.nodes.length) this.passSignal({ tick: this.tick + chain.nodes[idx + 1].cb.delay, chain, idx: idx + 1 });
     if (idx === 0 && node.cb.mode === 'rep' && st.powered) this.queue.push({ tick: this.tick + Math.max(1, node.cb.delay), chain, idx: 0 });
   }
 }

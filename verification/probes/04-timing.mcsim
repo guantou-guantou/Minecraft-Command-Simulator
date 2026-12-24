@@ -1,0 +1,709 @@
+# 游戏内核对 · 探测包 04：命令方块时序
+#
+# 可以粘贴到任何地方（指令只用相对坐标）。填写方法见同名 .md 文件。
+# 从北往南 5 个按钮：A 组、B 组、C 组、D 组、清理。按一次后等聊天栏出现「结束」（约 3 秒）再按下一个。
+#
+# 这个包有循环方块，因为要测的就是它们。它们都需要红石，导入后不会运行；按按钮后主链在它们上方放红石块，
+# 测完就拿走。运行期间关闭 commandblockoutput，不会刷屏。
+# 时间用 clk 计量：一个每刻加 1 的循环方块。各方块执行时把 clk 抄下来，减去启动时的 clk 就是经过的刻数（可能差 1，取决于 clk 在同一刻里先加还是后加）。
+# D 组改用 time query gametime 的回执，没有这个误差。
+
+fill(type=stone, from=(-1, 0, -1), to=(40, 0, 48))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：延迟和周期 ----------
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain delay(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_t
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_t dummy
+    /scoreboard objectives add vp_n dummy
+    /scoreboard players set clk vp_t 0
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /setblock ~-6 ~1 ~2 redstone_block
+    cb(delay=10)
+    /scoreboard players operation start vp_t = clk vp_t
+    /gamerule commandblockoutput true
+    /time query gametime
+    /gamerule commandblockoutput false
+    /setblock ~-11 ~1 ~4 redstone_block
+    /setblock ~-12 ~1 ~6 redstone_block
+    /setblock ~-13 ~1 ~8 redstone_block
+    /setblock ~-4 ~1 ~2 redstone_block
+    /setblock ~-5 ~1 ~4 redstone_block
+    /setblock ~-6 ~1 ~6 redstone_block
+    /setblock ~-7 ~1 ~8 redstone_block
+    /setblock ~2 ~1 ~2 redstone_block
+    /setblock ~1 ~1 ~4 redstone_block
+    /setblock ~ ~1 ~6 redstone_block
+    /setblock ~-1 ~1 ~8 redstone_block
+    /setblock ~8 ~1 ~2 redstone_block
+    /setblock ~7 ~1 ~4 redstone_block
+    /setblock ~6 ~1 ~6 redstone_block
+    /setblock ~5 ~1 ~8 redstone_block
+    cb(delay=3)
+    /scoreboard players operation p3 vp_t = clk vp_t
+    /setblock ~3 ~1 ~8 air
+    cb(delay=2)
+    /scoreboard players operation p5 vp_t = clk vp_t
+    /setblock ~1 ~1 ~4 air
+    /setblock ~ ~1 ~6 air
+    cb(delay=1)
+    /scoreboard players operation p6 vp_t = clk vp_t
+    /setblock ~-2 ~1 ~8 redstone_block
+    cb(delay=34)
+    /scoreboard players operation p40 vp_t = clk vp_t
+    /gamerule commandblockoutput true
+    /time query gametime
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /execute if score p3 vp_t matches 1.. run scoreboard players operation p3 vp_t -= start vp_t
+    cb(facing=west)
+    /execute if score p5 vp_t matches 1.. run scoreboard players operation p5 vp_t -= start vp_t
+    /execute if score p6 vp_t matches 1.. run scoreboard players operation p6 vp_t -= start vp_t
+    /execute if score p40 vp_t matches 1.. run scoreboard players operation p40 vp_t -= start vp_t
+    /execute if score A01a vp_t matches 1.. run scoreboard players operation A01a vp_t -= start vp_t
+    /execute if score A01b vp_t matches 1.. run scoreboard players operation A01b vp_t -= start vp_t
+    /execute if score A01c vp_t matches 1.. run scoreboard players operation A01c vp_t -= start vp_t
+    /execute if score A01d vp_t matches 1.. run scoreboard players operation A01d vp_t -= start vp_t
+    /execute if score A01e vp_t matches 1.. run scoreboard players operation A01e vp_t -= start vp_t
+    /execute if score A01f vp_t matches 1.. run scoreboard players operation A01f vp_t -= start vp_t
+    /execute if score A02 vp_t matches 1.. run scoreboard players operation A02 vp_t -= start vp_t
+    /execute if score A03 vp_t matches 1.. run scoreboard players operation A03 vp_t -= start vp_t
+    /execute if score A04 vp_t matches 1.. run scoreboard players operation A04 vp_t -= start vp_t
+    /execute if score A05a vp_t matches 1.. run scoreboard players operation A05a vp_t -= start vp_t
+    /execute if score A05b vp_t matches 1.. run scoreboard players operation A05b vp_t -= start vp_t
+    /execute if score A05c vp_t matches 1.. run scoreboard players operation A05c vp_t -= start vp_t
+    /execute if score A06a vp_t matches 1.. run scoreboard players operation A06a vp_t -= start vp_t
+    /execute if score A06b vp_t matches 1.. run scoreboard players operation A06b vp_t -= start vp_t
+    /execute if score A06c vp_t matches 1.. run scoreboard players operation A06c vp_t -= start vp_t
+    /execute if score A07a vp_t matches 1.. run scoreboard players operation A07a vp_t -= start vp_t
+    /execute if score A07b vp_t matches 1.. run scoreboard players operation A07b vp_t -= start vp_t
+    /execute if score A07c vp_t matches 1.. run scoreboard players operation A07c vp_t -= start vp_t
+    /execute if score A08a vp_t matches 1.. run scoreboard players operation A08a vp_t -= start vp_t
+    /execute if score A08b vp_t matches 1.. run scoreboard players operation A08b vp_t -= start vp_t
+    /execute if score A08c vp_t matches 1.. run scoreboard players operation A08c vp_t -= start vp_t
+    /execute if score A09a vp_t matches 1.. run scoreboard players operation A09a vp_t -= start vp_t
+    /execute if score A09b vp_t matches 1.. run scoreboard players operation A09b vp_t -= start vp_t
+    /execute if score A09c vp_t matches 1.. run scoreboard players operation A09c vp_t -= start vp_t
+    /execute if score A10a vp_t matches 1.. run scoreboard players operation A10a vp_t -= start vp_t
+    /execute if score A10b vp_t matches 1.. run scoreboard players operation A10b vp_t -= start vp_t
+    /execute if score A10c vp_t matches 1.. run scoreboard players operation A10c vp_t -= start vp_t
+    /execute if score A11a vp_t matches 1.. run scoreboard players operation A11a vp_t -= start vp_t
+    /execute if score A11b vp_t matches 1.. run scoreboard players operation A11b vp_t -= start vp_t
+    /execute if score A11c vp_t matches 1.. run scoreboard players operation A11c vp_t -= start vp_t
+    /execute if score A12a vp_t matches 1.. run scoreboard players operation A12a vp_t -= start vp_t
+    /execute if score A12b vp_t matches 1.. run scoreboard players operation A12b vp_t -= start vp_t
+    /execute if score A12c vp_t matches 1.. run scoreboard players operation A12c vp_t -= start vp_t
+    /execute if score A13a vp_t matches 1.. run scoreboard players operation A13a vp_t -= start vp_t
+    /execute if score A14a vp_t matches 1.. run scoreboard players operation A14a vp_t -= start vp_t
+    /execute if score A15a vp_t matches 1.. run scoreboard players operation A15a vp_t -= start vp_t
+    cb(facing=north)
+    /execute if score A15b vp_t matches 1.. run scoreboard players operation A15b vp_t -= start vp_t
+    cb(facing=east)
+    /tellraw @a {"rawtext":[{"text":"时间点 "},{"score":{"name":"p3","objective":"vp_t"}},{"text":" "},{"score":{"name":"p5","objective":"vp_t"}},{"text":" "},{"score":{"name":"p6","objective":"vp_t"}},{"text":" "},{"score":{"name":"p40","objective":"vp_t"}}]}
+    /tellraw @a {"rawtext":[{"text":"A01 "},{"score":{"name":"A01a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A01b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A01c","objective":"vp_t"}},{"text":" "},{"score":{"name":"A01d","objective":"vp_t"}},{"text":" "},{"score":{"name":"A01e","objective":"vp_t"}},{"text":" "},{"score":{"name":"A01f","objective":"vp_t"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"A02 "},{"score":{"name":"A02","objective":"vp_t"}},{"text":"  A03 "},{"score":{"name":"A03","objective":"vp_t"}},{"text":"  A04 "},{"score":{"name":"A04","objective":"vp_t"}}]}
+    /tellraw @a {"rawtext":[{"text":"A05 "},{"score":{"name":"A05a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A05b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A05c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A05","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A06 "},{"score":{"name":"A06a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A06b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A06c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A06","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A07 "},{"score":{"name":"A07a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A07b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A07c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A07","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A08 "},{"score":{"name":"A08a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A08b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A08c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A08","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A09 "},{"score":{"name":"A09a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A09b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A09c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A09","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A10 "},{"score":{"name":"A10a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A10b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A10c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A10","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A11 "},{"score":{"name":"A11a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A11b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A11c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A11","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A12 "},{"score":{"name":"A12a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A12b","objective":"vp_t"}},{"text":" "},{"score":{"name":"A12c","objective":"vp_t"}},{"text":" "},{"text":"共"},{"score":{"name":"A12","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A13 "},{"score":{"name":"A13a","objective":"vp_t"}},{"text":" 共"},{"score":{"name":"A13","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A14 "},{"score":{"name":"A14a","objective":"vp_t"}},{"text":" 共"},{"score":{"name":"A14","objective":"vp_n"}}]}
+    /tellraw @a {"rawtext":[{"text":"A15 "},{"score":{"name":"A15a","objective":"vp_t"}},{"text":" "},{"score":{"name":"A15b","objective":"vp_t"}},{"text":" 共"},{"score":{"name":"A15","objective":"vp_n"}}]}
+    /setblock ~-12 ~1 ~6 air
+    /setblock ~-13 ~1 ~8 air
+    /setblock ~-14 ~1 ~10 air
+    /setblock ~-5 ~1 ~4 air
+    /setblock ~-6 ~1 ~6 air
+    /setblock ~-7 ~1 ~8 air
+    /setblock ~-8 ~1 ~10 air
+    /setblock ~1 ~1 ~4 air
+    /setblock ~ ~1 ~6 air
+    /setblock ~-1 ~1 ~8 air
+    /setblock ~-2 ~1 ~10 air
+    /setblock ~7 ~1 ~4 air
+    /setblock ~6 ~1 ~6 air
+    /setblock ~5 ~1 ~8 air
+    /setblock ~4 ~1 ~10 air
+    /setblock ~-27 ~1 ~4 air
+    cb(delay=15)
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# 被测的方块组。平时没有红石信号，由主链在它们上方放红石块启动
+chain A00(pos=(2, 1, 4), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=true)
+    /scoreboard players add clk vp_t 1
+chain A01(pos=(2, 1, 6), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=0)
+    /scoreboard players operation A01a vp_t = clk vp_t
+    cb(delay=0)
+    /scoreboard players operation A01b vp_t = clk vp_t
+    cb(delay=1)
+    /scoreboard players operation A01c vp_t = clk vp_t
+    cb(delay=2)
+    /scoreboard players operation A01d vp_t = clk vp_t
+    cb(delay=5)
+    /scoreboard players operation A01e vp_t = clk vp_t
+    cb(delay=10)
+    /scoreboard players operation A01f vp_t = clk vp_t
+chain A02(pos=(2, 1, 8), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=1)
+    /scoreboard players operation A02 vp_t = clk vp_t
+chain A03(pos=(2, 1, 10), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=2)
+    /scoreboard players operation A03 vp_t = clk vp_t
+chain A04(pos=(12, 1, 4), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=10)
+    /scoreboard players operation A04 vp_t = clk vp_t
+chain A05(pos=(12, 1, 6), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=false)
+    /scoreboard players add A05 vp_n 1
+    /execute if score A05 vp_n matches 1 run scoreboard players operation A05a vp_t = clk vp_t
+    /execute if score A05 vp_n matches 2 run scoreboard players operation A05b vp_t = clk vp_t
+    /execute if score A05 vp_n matches 3 run scoreboard players operation A05c vp_t = clk vp_t
+chain A06(pos=(12, 1, 8), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=1, first_tick=false)
+    /scoreboard players add A06 vp_n 1
+    /execute if score A06 vp_n matches 1 run scoreboard players operation A06a vp_t = clk vp_t
+    /execute if score A06 vp_n matches 2 run scoreboard players operation A06b vp_t = clk vp_t
+    /execute if score A06 vp_n matches 3 run scoreboard players operation A06c vp_t = clk vp_t
+chain A07(pos=(12, 1, 10), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=2, first_tick=false)
+    /scoreboard players add A07 vp_n 1
+    /execute if score A07 vp_n matches 1 run scoreboard players operation A07a vp_t = clk vp_t
+    /execute if score A07 vp_n matches 2 run scoreboard players operation A07b vp_t = clk vp_t
+    /execute if score A07 vp_n matches 3 run scoreboard players operation A07c vp_t = clk vp_t
+chain A08(pos=(22, 1, 4), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=5, first_tick=false)
+    /scoreboard players add A08 vp_n 1
+    /execute if score A08 vp_n matches 1 run scoreboard players operation A08a vp_t = clk vp_t
+    /execute if score A08 vp_n matches 2 run scoreboard players operation A08b vp_t = clk vp_t
+    /execute if score A08 vp_n matches 3 run scoreboard players operation A08c vp_t = clk vp_t
+chain A09(pos=(22, 1, 6), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=10, first_tick=false)
+    /scoreboard players add A09 vp_n 1
+    /execute if score A09 vp_n matches 1 run scoreboard players operation A09a vp_t = clk vp_t
+    /execute if score A09 vp_n matches 2 run scoreboard players operation A09b vp_t = clk vp_t
+    /execute if score A09 vp_n matches 3 run scoreboard players operation A09c vp_t = clk vp_t
+chain A10(pos=(22, 1, 8), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=10, first_tick=true)
+    /scoreboard players add A10 vp_n 1
+    /execute if score A10 vp_n matches 1 run scoreboard players operation A10a vp_t = clk vp_t
+    /execute if score A10 vp_n matches 2 run scoreboard players operation A10b vp_t = clk vp_t
+    /execute if score A10 vp_n matches 3 run scoreboard players operation A10c vp_t = clk vp_t
+chain A11(pos=(22, 1, 10), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=2, first_tick=true)
+    /scoreboard players add A11 vp_n 1
+    /execute if score A11 vp_n matches 1 run scoreboard players operation A11a vp_t = clk vp_t
+    /execute if score A11 vp_n matches 2 run scoreboard players operation A11b vp_t = clk vp_t
+    /execute if score A11 vp_n matches 3 run scoreboard players operation A11c vp_t = clk vp_t
+chain A12(pos=(32, 1, 4), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=false)
+    /scoreboard players add A12r vp_n 1
+    cb(delay=5)
+    /scoreboard players add A12 vp_n 1
+    /execute if score A12 vp_n matches 1 run scoreboard players operation A12a vp_t = clk vp_t
+    /execute if score A12 vp_n matches 2 run scoreboard players operation A12b vp_t = clk vp_t
+    /execute if score A12 vp_n matches 3 run scoreboard players operation A12c vp_t = clk vp_t
+chain A13(pos=(32, 1, 6), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=10)
+    /scoreboard players add A13 vp_n 1
+    /scoreboard players operation A13a vp_t = clk vp_t
+chain A14(pos=(32, 1, 8), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=10, first_tick=true)
+    /scoreboard players add A14 vp_n 1
+    /scoreboard players operation A14a vp_t = clk vp_t
+chain A15(pos=(32, 1, 10), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=10)
+    /scoreboard players add A15 vp_n 1
+    /execute if score A15 vp_n matches 1 run scoreboard players operation A15a vp_t = clk vp_t
+    /execute if score A15 vp_n matches 2 run scoreboard players operation A15b vp_t = clk vp_t
+
+# ---------- 按钮 2：B 组：条件、断电的连锁方块 ----------
+block(type=stone_button, pos=(0, 2, 14), states=["facing_direction"=1])
+chain condition(pos=(0, 1, 14), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_t
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_t dummy
+    /scoreboard objectives add vp_n dummy
+    /scoreboard players set clk vp_t 0
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /setblock ~-6 ~1 ~2 redstone_block
+    cb(delay=10)
+    /scoreboard players operation start vp_t = clk vp_t
+    /scoreboard players set B01 vp_n 0
+    /scoreboard players set B02 vp_n 0
+    /scoreboard players set B03a vp_n 0
+    /scoreboard players set B03b vp_n 0
+    /scoreboard players set B04a vp_n 0
+    /scoreboard players set B04b vp_n 0
+    /scoreboard players set B05 vp_n 0
+    /scoreboard players set B06 vp_n 0
+    /scoreboard players set B07 vp_n 0
+    /scoreboard players set B08 vp_n 0
+    /scoreboard players set B09 vp_n 0
+    /scoreboard players set B10 vp_n 0
+    /scoreboard players set B11a vp_n 0
+    /scoreboard players set B11b vp_n 0
+    /scoreboard players set B12a vp_n 0
+    /scoreboard players set B12b vp_n 0
+    /scoreboard players set B13a vp_n 0
+    /scoreboard players set B13b vp_n 0
+    /scoreboard players set B13c vp_n 0
+    /scoreboard players set B14 vp_n 0
+    /scoreboard players set B15 vp_n 0
+    /scoreboard players set flag vp_n 1
+    /setblock ~2 ~1 ~4 redstone_block
+    /setblock ~-31 ~1 ~4 redstone_block
+    /setblock ~-32 ~1 ~6 redstone_block
+    /setblock ~-33 ~1 ~8 redstone_block
+    /setblock ~-24 ~1 ~2 redstone_block
+    /setblock ~-25 ~1 ~4 redstone_block
+    /setblock ~-26 ~1 ~6 redstone_block
+    cb(facing=north)
+    /setblock ~-27 ~1 ~8 redstone_block
+    cb(facing=west)
+    /setblock ~-17 ~1 ~3 redstone_block
+    /setblock ~-16 ~1 ~5 redstone_block
+    /setblock ~-15 ~1 ~9 redstone_block
+    /setblock ~-4 ~1 ~3 redstone_block
+    /setblock ~-3 ~1 ~5 redstone_block
+    /setblock ~-2 ~1 ~7 redstone_block
+    /setblock ~-1 ~1 ~9 redstone_block
+    cb(delay=2)
+    /setblock ~ ~1 ~9 air
+    cb(delay=3)
+    /scoreboard players set flag vp_n 0
+    /setblock ~2 ~1 ~9 redstone_block
+    /setblock ~-6 ~1 ~3 redstone_block
+    /setblock ~-5 ~1 ~5 redstone_block
+    /setblock ~-4 ~1 ~7 redstone_block
+    cb(delay=25)
+    /setblock ~-24 ~1 ~5 air
+    /setblock ~-23 ~1 ~7 air
+    /setblock ~-22 ~1 ~9 air
+    /setblock ~-11 ~1 ~3 air
+    /setblock ~-10 ~1 ~5 air
+    /setblock ~-9 ~1 ~7 air
+    /setblock ~-8 ~1 ~9 air
+    /setblock ~3 ~1 ~3 air
+    /setblock ~5 ~1 ~3 air
+    /setblock ~5 ~1 ~5 air
+    /setblock ~7 ~1 ~5 air
+    /setblock ~7 ~1 ~7 air
+    /setblock ~9 ~1 ~7 air
+    /setblock ~9 ~1 ~9 air
+    /setblock ~20 ~1 ~3 air
+    /setblock ~21 ~1 ~5 air
+    /setblock ~22 ~1 ~7 air
+    /setblock ~23 ~1 ~9 air
+    /setblock ~26 ~1 ~5 air
+    /setblock ~-5 ~1 ~3 air
+    /execute if score B14 vp_t matches 1.. run scoreboard players operation B14 vp_t -= start vp_t
+    /tellraw @a {"rawtext":[{"text":"B01="},{"score":{"name":"B01","objective":"vp_n"}},{"text":"  "},{"text":"B02="},{"score":{"name":"B02","objective":"vp_n"}},{"text":"  "},{"text":"B03a="},{"score":{"name":"B03a","objective":"vp_n"}},{"text":"  "},{"text":"B03b="},{"score":{"name":"B03b","objective":"vp_n"}},{"text":"  "}]}
+    /tellraw @a {"rawtext":[{"text":"B04a="},{"score":{"name":"B04a","objective":"vp_n"}},{"text":"  "},{"text":"B04b="},{"score":{"name":"B04b","objective":"vp_n"}},{"text":"  "},{"text":"B05="},{"score":{"name":"B05","objective":"vp_n"}},{"text":"  "}]}
+    /tellraw @a {"rawtext":[{"text":"B06="},{"score":{"name":"B06","objective":"vp_n"}},{"text":"  "},{"text":"B07="},{"score":{"name":"B07","objective":"vp_n"}},{"text":"  "}]}
+    /tellraw @a {"rawtext":[{"text":"B08="},{"score":{"name":"B08","objective":"vp_n"}},{"text":"  "},{"text":"B09="},{"score":{"name":"B09","objective":"vp_n"}},{"text":"  "},{"text":"B10="},{"score":{"name":"B10","objective":"vp_n"}},{"text":"  "}]}
+    /tellraw @a {"rawtext":[{"text":"B11a="},{"score":{"name":"B11a","objective":"vp_n"}},{"text":"  "},{"text":"B11b="},{"score":{"name":"B11b","objective":"vp_n"}},{"text":"  "}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"B12a="},{"score":{"name":"B12a","objective":"vp_n"}},{"text":"  "},{"text":"B12b="},{"score":{"name":"B12b","objective":"vp_n"}},{"text":"  "}]}
+    cb(facing=east)
+    /tellraw @a {"rawtext":[{"text":"B13a="},{"score":{"name":"B13a","objective":"vp_n"}},{"text":"  "},{"text":"B13b="},{"score":{"name":"B13b","objective":"vp_n"}},{"text":"  "},{"text":"B13c="},{"score":{"name":"B13c","objective":"vp_n"}},{"text":"  "}]}
+    /tellraw @a {"rawtext":[{"text":"B14="},{"score":{"name":"B14","objective":"vp_n"}},{"text":" 时刻 "},{"score":{"name":"B14","objective":"vp_t"}},{"text":"  B15="},{"score":{"name":"B15","objective":"vp_n"}}]}
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# 被测的方块组。平时没有红石信号，由主链在它们上方放红石块启动
+chain B00(pos=(2, 1, 16), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=true)
+    /scoreboard players add clk vp_t 1
+chain B01(pos=(2, 1, 18), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    cb(conditional=true)
+    /scoreboard players set B01 vp_n 1
+chain B02(pos=(2, 1, 20), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t -5 -5
+    cb(conditional=true)
+    /scoreboard players set B02 vp_n 1
+chain B03(pos=(2, 1, 22), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t -5 -5
+    cb(conditional=true)
+    /scoreboard players set B03a vp_n 1
+    cb(conditional=true)
+    /scoreboard players set B03b vp_n 1
+chain B04(pos=(12, 1, 16), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t -5 -5
+    cb(conditional=true)
+    /scoreboard players set B04a vp_n 1
+    /scoreboard players set B04b vp_n 1
+chain B05(pos=(12, 1, 18), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    cb(conditional=true)
+    /scoreboard players test clk vp_t -5 -5
+    cb(conditional=true)
+    /scoreboard players set B05 vp_n 1
+chain B06(pos=(12, 1, 20), facing=east):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /scoreboard players set B06 vp_n 1
+chain B07(pos=(12, 1, 22), facing=east):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /scoreboard players set B07 vp_n 1
+chain B08p(pos=(22, 1, 16), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+chain B08(pos=(23, 1, 16), facing=east):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /scoreboard players set B08 vp_n 1
+chain B09p(pos=(22, 1, 18), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t -5 -5
+chain B09(pos=(23, 1, 18), facing=east):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /scoreboard players set B09 vp_n 1
+chain B10p(pos=(22, 1, 20), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+chain B10(pos=(23, 1, 20), facing=east):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /scoreboard players set B10 vp_n 1
+chain B11(pos=(22, 1, 22), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    cb(power=needs_redstone)
+    /scoreboard players set B11a vp_n 1
+    /scoreboard players set B11b vp_n 1
+chain B12(pos=(32, 1, 16), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    cb(power=needs_redstone)
+    /scoreboard players set B12a vp_n 1
+    cb(conditional=true)
+    /scoreboard players set B12b vp_n 1
+chain B13(pos=(32, 1, 18), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    /scoreboard players set B13a vp_n 1
+    cb(power=needs_redstone)
+    /scoreboard players set B13b vp_n 1
+    /scoreboard players set B13c vp_n 1
+chain B14(pos=(32, 1, 20), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    cb(conditional=true, delay=5)
+    /scoreboard players set B14 vp_n 1
+    /scoreboard players operation B14 vp_t = clk vp_t
+chain B15(pos=(32, 1, 22), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test flag vp_n 1 1
+    cb(conditional=true, delay=10)
+    /scoreboard players add B15 vp_n 1
+block(type=stone, pos=(11, 1, 22))
+
+# ---------- 按钮 3：C 组：执行顺序、每刻一次 ----------
+block(type=stone_button, pos=(0, 2, 25), states=["facing_direction"=1])
+chain order(pos=(0, 1, 25), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_t
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_t dummy
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /scoreboard players set U vp_n 0
+    /scoreboard players set V vp_n 0
+    /scoreboard players set W1 vp_n 0
+    /scoreboard players set W2 vp_n 0
+    /scoreboard players set W3 vp_n 0
+    /scoreboard players set W4 vp_n 0
+    /scoreboard players set J vp_n 0
+    /scoreboard players set K vp_n 0
+    /scoreboard players set M vp_n 0
+    /scoreboard players set Mn vp_n 0
+    /tellraw @a {"rawtext":[{"text":"C01 主链 1"}]}
+    /setblock ~-16 ~1 ~4 redstone_block
+    /setblock ~-17 ~1 ~2 redstone_block
+    /setblock ~-18 ~1 ~6 redstone_block
+    /tellraw @a {"rawtext":[{"text":"C01 主链 2"}]}
+    /tellraw @a {"rawtext":[{"text":"C01 主链 3"}]}
+    cb(delay=10)
+    /tellraw @a {"rawtext":[{"text":"C02 开始"}]}
+    /setblock ~-12 ~1 ~2 redstone_block
+    /setblock ~-23 ~1 ~8 redstone_block
+    cb(delay=10)
+    /tellraw @a {"rawtext":[{"text":"C03 开始"}]}
+    /setblock ~-15 ~1 ~6 redstone_block
+    /setblock ~-16 ~1 ~4 redstone_block
+    cb(delay=10)
+    /setblock ~-7 ~1 ~2 redstone_block
+    /setblock ~-8 ~1 ~8 redstone_block
+    /setblock ~-8 ~1 ~7 redstone_block
+    cb(delay=10)
+    /setblock ~-30 ~1 ~2 air
+    /setblock ~-31 ~1 ~4 air
+    /setblock ~-32 ~1 ~6 air
+    /setblock ~-33 ~1 ~8 air
+    /setblock ~-24 ~1 ~2 air
+    /setblock ~-25 ~1 ~4 air
+    /setblock ~-26 ~1 ~6 air
+    cb(facing=north)
+    /setblock ~-17 ~1 ~2 air
+    cb(facing=west)
+    /setblock ~-17 ~1 ~9 air
+    /setblock ~-15 ~1 ~8 air
+    /tellraw @a {"rawtext":[{"text":"C04 "},{"score":{"name":"W1","objective":"vp_n"}},{"text":" "},{"score":{"name":"W2","objective":"vp_n"}},{"text":" "},{"score":{"name":"W3","objective":"vp_n"}},{"text":" "},{"score":{"name":"W4","objective":"vp_n"}},{"text":" "}]}
+    /tellraw @a {"rawtext":[{"text":"C05 "},{"score":{"name":"J","objective":"vp_n"}},{"text":" "},{"score":{"name":"K","objective":"vp_n"}},{"text":" "},{"score":{"name":"M","objective":"vp_n"}},{"text":" "},{"score":{"name":"Mn","objective":"vp_n"}}]}
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# 被测的方块组。平时没有红石信号，由主链在它们上方放红石块启动
+chain P(pos=(2, 1, 27), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"P1"}]}
+    /tellraw @a {"rawtext":[{"text":"P2"}]}
+    /tellraw @a {"rawtext":[{"text":"P3"}]}
+chain Q(pos=(2, 1, 29), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"Q1"}]}
+    /tellraw @a {"rawtext":[{"text":"Q2"}]}
+    /tellraw @a {"rawtext":[{"text":"Q3"}]}
+chain R(pos=(2, 1, 31), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"R1"}]}
+    /tellraw @a {"rawtext":[{"text":"R2"}]}
+    /tellraw @a {"rawtext":[{"text":"R3"}]}
+chain X(pos=(2, 1, 33), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=1)
+    /tellraw @a {"rawtext":[{"text":"X1"}]}
+    /tellraw @a {"rawtext":[{"text":"X2"}]}
+    /tellraw @a {"rawtext":[{"text":"X3"}]}
+chain Y(pos=(12, 1, 27), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=1)
+    /tellraw @a {"rawtext":[{"text":"Y1"}]}
+    /tellraw @a {"rawtext":[{"text":"Y2"}]}
+    /tellraw @a {"rawtext":[{"text":"Y3"}]}
+chain U(pos=(12, 1, 29), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=true)
+    /scoreboard players add U vp_n 1
+    /execute if score U vp_n matches 1..2 run tellraw @a {"rawtext":[{"text":"U1"}]}
+    /execute if score U vp_n matches 1..2 run tellraw @a {"rawtext":[{"text":"U2"}]}
+chain V(pos=(12, 1, 31), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=true)
+    /scoreboard players add V vp_n 1
+    /execute if score V vp_n matches 1..2 run tellraw @a {"rawtext":[{"text":"V1"}]}
+    /execute if score V vp_n matches 1..2 run tellraw @a {"rawtext":[{"text":"V2"}]}
+chain W(pos=(22, 1, 27), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add Wi vp_n 1
+    /scoreboard players add W1 vp_n 1
+    cb(facing=south)
+    /scoreboard players add W2 vp_n 1
+    cb(facing=west)
+    /scoreboard players add W3 vp_n 1
+    cb(facing=north)
+    /scoreboard players add W4 vp_n 1
+chain J(pos=(22, 1, 33), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add J vp_n 1
+    /scoreboard players add M vp_n 1
+    /scoreboard players add Mn vp_n 1
+chain K(pos=(23, 1, 32), facing=south):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add K vp_n 1
+
+# ---------- 按钮 4：D 组：用游戏时间复查延迟 ----------
+block(type=stone_button, pos=(0, 2, 36), states=["facing_direction"=1])
+chain clock(pos=(0, 1, 36), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_t
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_t dummy
+    /scoreboard objectives add vp_n dummy
+    /scoreboard players set clk vp_t 0
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /scoreboard players set imp0 vp_n 0
+    /scoreboard players set imp1 vp_n 0
+    /scoreboard players set imp2 vp_n 0
+    /scoreboard players set imp5 vp_n 0
+    /scoreboard players set cha0 vp_n 0
+    /scoreboard players set cha1 vp_n 0
+    /scoreboard players set cha3 vp_n 0
+    /scoreboard players set rep0 vp_n 0
+    /scoreboard players set rep1 vp_n 0
+    /scoreboard players set rep2 vp_n 0
+    /scoreboard players set rep5 vp_n 0
+    /scoreboard players set rep5f vp_n 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"启动"}]}
+    /time query gametime
+    /setblock ~-21 ~1 ~2 redstone_block
+    /setblock ~-22 ~1 ~4 redstone_block
+    /setblock ~-23 ~1 ~6 redstone_block
+    /setblock ~-24 ~1 ~8 redstone_block
+    /setblock ~-15 ~1 ~2 redstone_block
+    /setblock ~-16 ~1 ~4 redstone_block
+    /setblock ~-17 ~1 ~6 redstone_block
+    /setblock ~-18 ~1 ~8 redstone_block
+    /setblock ~-9 ~1 ~2 redstone_block
+    /setblock ~-10 ~1 ~4 redstone_block
+    /tellraw @a {"rawtext":[{"text":"主链同一刻"}]}
+    /time query gametime
+    cb(delay=20)
+    /gamerule commandblockoutput false
+    /setblock ~-34 ~1 ~2 air
+    /setblock ~-35 ~1 ~4 air
+    /setblock ~-36 ~1 ~6 air
+    cb(facing=north)
+    /setblock ~-37 ~1 ~8 air
+    cb(facing=west)
+    /setblock ~-27 ~1 ~3 air
+    /setblock ~-26 ~1 ~5 air
+    /setblock ~-25 ~1 ~7 air
+    /setblock ~-24 ~1 ~9 air
+    /setblock ~-13 ~1 ~3 air
+    /setblock ~-12 ~1 ~5 air
+    cb(delay=10)
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# 被测的方块组。平时没有红石信号，由主链在它们上方放红石块启动
+chain imp0(pos=(2, 1, 38), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=0)
+    /scoreboard players add imp0 vp_n 1
+    /time query gametime
+chain imp1(pos=(2, 1, 40), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=1)
+    /scoreboard players add imp1 vp_n 1
+    /time query gametime
+chain imp2(pos=(2, 1, 42), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=2)
+    /scoreboard players add imp2 vp_n 1
+    /time query gametime
+chain imp5(pos=(2, 1, 44), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=5)
+    /scoreboard players add imp5 vp_n 1
+    /time query gametime
+chain cha(pos=(12, 1, 38), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players test clk vp_t * *
+    /scoreboard players add cha0 vp_n 1
+    /time query gametime
+    cb(delay=1)
+    /scoreboard players add cha1 vp_n 1
+    /time query gametime
+    cb(delay=3)
+    /scoreboard players add cha3 vp_n 1
+    /time query gametime
+chain rep0(pos=(12, 1, 40), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0, first_tick=false)
+    /execute if score rep0 vp_n matches ..2 run scoreboard players add rep0 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain rep1(pos=(12, 1, 42), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=1, first_tick=false)
+    /execute if score rep1 vp_n matches ..2 run scoreboard players add rep1 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain rep2(pos=(12, 1, 44), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=2, first_tick=false)
+    /execute if score rep2 vp_n matches ..2 run scoreboard players add rep2 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain rep5(pos=(22, 1, 38), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=5, first_tick=false)
+    /execute if score rep5 vp_n matches ..2 run scoreboard players add rep5 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain rep5f(pos=(22, 1, 40), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=5, first_tick=true)
+    /execute if score rep5f vp_n matches ..2 run scoreboard players add rep5f vp_n 1
+    cb(conditional=true)
+    /time query gametime
+
+# ---------- 按钮 5：清理 ----------
+block(type=stone_button, pos=(0, 2, 46), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 46), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /setblock ~ ~1 ~-42 air
+    /setblock ~-1 ~1 ~-40 air
+    /setblock ~-2 ~1 ~-38 air
+    /setblock ~-3 ~1 ~-36 air
+    /setblock ~6 ~1 ~-42 air
+    /setblock ~5 ~1 ~-40 air
+    /setblock ~4 ~1 ~-38 air
+    /setblock ~3 ~1 ~-36 air
+    /setblock ~12 ~1 ~-42 air
+    /setblock ~11 ~1 ~-40 air
+    /setblock ~10 ~1 ~-38 air
+    /setblock ~9 ~1 ~-36 air
+    /setblock ~18 ~1 ~-42 air
+    /setblock ~17 ~1 ~-40 air
+    /setblock ~16 ~1 ~-38 air
+    /setblock ~15 ~1 ~-36 air
+    /setblock ~-16 ~1 ~-30 air
+    /setblock ~-17 ~1 ~-28 air
+    /setblock ~-18 ~1 ~-26 air
+    /setblock ~-19 ~1 ~-24 air
+    /setblock ~-10 ~1 ~-30 air
+    /setblock ~-11 ~1 ~-28 air
+    /setblock ~-12 ~1 ~-26 air
+    /setblock ~-13 ~1 ~-24 air
+    /setblock ~-4 ~1 ~-30 air
+    /setblock ~-4 ~1 ~-30 air
+    /setblock ~-6 ~1 ~-28 air
+    /setblock ~-6 ~1 ~-28 air
+    /setblock ~-8 ~1 ~-26 air
+    /setblock ~-8 ~1 ~-26 air
+    /setblock ~-10 ~1 ~-24 air
+    /setblock ~-1 ~1 ~-30 air
+    /setblock ~-2 ~1 ~-28 air
+    /setblock ~-3 ~1 ~-26 air
+    /setblock ~-4 ~1 ~-24 air
+    /setblock ~-35 ~1 ~-19 air
+    /setblock ~-36 ~1 ~-17 air
+    cb(facing=south)
+    /setblock ~-37 ~1 ~-15 air
+    cb(facing=west)
+    /setblock ~-37 ~1 ~-14 air
+    /setblock ~-26 ~1 ~-20 air
+    /setblock ~-25 ~1 ~-18 air
+    /setblock ~-24 ~1 ~-16 air
+    /setblock ~-13 ~1 ~-20 air
+    /setblock ~-12 ~1 ~-14 air
+    /setblock ~-10 ~1 ~-15 air
+    /setblock ~-30 ~1 ~-9 air
+    /setblock ~-29 ~1 ~-7 air
+    /setblock ~-28 ~1 ~-5 air
+    /setblock ~-27 ~1 ~-3 air
+    /setblock ~-16 ~1 ~-9 air
+    /setblock ~-15 ~1 ~-7 air
+    /setblock ~-14 ~1 ~-5 air
+    /setblock ~-13 ~1 ~-3 air
+    /setblock ~-2 ~1 ~-9 air
+    /setblock ~-1 ~1 ~-7 air
+    /setblock ~12 ~1 ~-29 air
+    /scoreboard objectives remove vp_t
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

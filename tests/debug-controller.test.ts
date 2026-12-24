@@ -63,7 +63,7 @@ test('step and tick budgets, pause and delayed entry do not skip a candidate',()
   const d=new DebugController(s,Infinity,{ticks:2,steps:1});
   assert.equal(drive(d,'continue',[3]),'ticks');
   assert.equal(drive(d,'continue',[3]),'breakpoint');
-  assert.equal(d.candidate?.tick,3);
+  assert.equal(d.candidate?.tick,2);
   assert.equal(drive(d,'continue'),'steps');
   assert.equal(drive(d,'continue',[4]),'breakpoint');
   d.resume('continue');
