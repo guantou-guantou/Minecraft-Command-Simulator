@@ -20,20 +20,19 @@ function run(chain: string): { tick: number; text: string }[] {
   const sim = new Simulation(PROGRAM);
   const world = sim.world;
   const signals: { tick: number; pos: Vec3; on: boolean }[] = [];
-  const set = world.setBlock.bind(world);
+  const set = world.setBlockData.bind(world);
   const powers = (id: string) => id.endsWith('redstone_block');
-  world.setBlock = ((pos: Vec3, id: string, ...rest: unknown[]) => {
+  world.setBlockData = ((pos: Vec3, data, dim) => {
     const was = powers(world.getBlock(pos));
-    const result = (set as (...a: unknown[]) => unknown)(pos, id, ...rest);
-    const on = powers(id);
+    set(pos, data, dim);
+    const on = powers(data.id);
     if (on !== was) {
       for (const d of SIDES) {
         const next = pos.map((v, i) => v + d[i]) as Vec3;
         if (world.getBlock(next).endsWith('command_block')) signals.push({ tick: sim.tick + 2, pos: next, on });
       }
     }
-    return result;
-  }) as typeof world.setBlock;
+  }) as typeof world.setBlockData;
   sim.activate(chain);
   for (let i = 0; i < 120; i++) {
     for (const s of signals.filter((x) => x.tick === sim.tick)) (s.on ? sim.activateAt(s.pos) : sim.deactivateAt(s.pos));

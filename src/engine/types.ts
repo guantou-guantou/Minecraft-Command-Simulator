@@ -122,6 +122,8 @@ export interface Env {
   fnBudget?: { left: number };
   /** Called every time an execute ... run reaches its command (the profile counts these branches). */
   leaf?: () => void;
+  /** Called after a clone wrote a command block to a cell: an always active one starts by itself (`old` is the block it replaced). */
+  cloned?: (pos: Vec3, old: BlockData, dim: import('../language/dimension.ts').Dimension) => void;
   emit: (e: SimEvent) => void;
   line: number;
   tick: number;
@@ -141,6 +143,13 @@ export const shownName = (e: Entity): string => e.name ?? e.type.replace(/^minec
 /** The output of a command, as the chat shows it. The simulation adds the `[!: ...]` form for command blocks. */
 export function feedback(env: Env, text: string): void {
   if (env.world.gamerules.sendcommandfeedback !== false) env.emit({ type: 'chat', kind: 'system', tick: env.tick, line: env.line, sender: null, text });
+}
+
+/** Reports a command that did nothing and returns 0. Unlike a thrown error this does not stop the other branches of an execute. */
+export function refuse(env: Env, text: string): 0 {
+  env.emit({ type: 'trace', tick: env.tick, line: env.line, branch: null, status: 'failed', message: text });
+  env.emit({ type: 'chat', kind: 'error', tick: env.tick, line: env.line, sender: null, text, ...(env.source === 'block' ? { block: true as const } : {}) });
+  return 0;
 }
 
 export function label(e: Entity | null): string {

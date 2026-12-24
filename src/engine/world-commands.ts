@@ -2,14 +2,14 @@ import { normalizeId, unquote, type Token } from '../language/parser.ts';
 import { ENTITY_TYPES, EXTRA_ENTITY_TYPES } from '../language/ids.ts';
 import type { Vec3 } from '../language/types.ts';
 import {
-  box, checkVolume, floorVec, fmt, isCoordToken, lookRot, matchBlock, readAngle, readBlock, readCoords, sameBlock, syntax, trace,
+  box, checkVolume, cloneTooLarge, floorVec, fmt, isCoordToken, lookRot, matchBlock, MAX_CLONE_VOLUME, outsideWorld, placedBlock, emptied, readAngle, readBlock, readCoords, switched, syntax, tooMany, trace, unchanged,
 } from './args.ts';
 import type { Cmd } from './registry.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
 import { parseJson, renderRawtext } from './rawtext.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, feedback, label, shownName, type BlockData, type Ctx, type Env } from './types.ts';
-import { AIR, fmtBlock } from './world.ts';
+import { CommandError, ctxDim, feedback, label, refuse, shownName, type BlockData, type Ctx, type Env } from './types.ts';
+import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 
@@ -113,13 +113,15 @@ export function kill({ tokens, ctx, env }: Cmd): number {
 export function fill({ tokens, ctx, env }: Cmd): number {
   const a = readCoords(tokens, 1, ctx);
   const b = readCoords(tokens, a.next, ctx);
-  const { block, next } = readBlock(tokens, b.next);
+  const { block: written, next } = readBlock(tokens, b.next);
+  const block = placedBlock(written);
   const mode = tokens[next]?.text ?? 'replace';
   if (!['replace', 'destroy', 'keep', 'hollow', 'outline'].includes(mode)) throw syntax(`fill: unknown mode "${mode}"`);
   let filter: BlockData | null = null;
   if (mode === 'replace' && tokens[next + 1]) filter = readBlock(tokens, next + 1).block;
   const { min, max, volume } = box(floorVec(a.pos), floorVec(b.pos));
   checkVolume(volume);
+  if (outsideWorld(min, max)) throw failed('Cannot place blocks outside of the world');
   checkBox(env, min, max);
   const dim = ctxDim(ctx);
   let changed = 0;
@@ -131,19 +133,22 @@ export function fill({ tokens, ctx, env }: Cmd): number {
     else if (mode === 'hollow') next = edge ? block : { id: AIR, states: {} };
     else if (mode === 'keep') next = old.id === AIR ? block : null;
     else next = !filter || matchBlock(old, filter).ok ? block : null;
-    if (next && !sameBlock(old, next)) {
-      env.world.setBlock(p, next.id, next.states, dim);
+    if (next && (!unchanged(old, next) || (mode === 'destroy' && old.id !== AIR))) {
+      env.world.setBlockData(p, mode === 'destroy' ? next : switched(old, next), dim);
       changed++;
+    } else if (next && mode !== 'keep') {
+      const empty = emptied(old);
+      if (!empty) continue;
+      env.world.setBlockData(p, empty, dim);
+      env.emit({ type: 'change', tick: env.tick, line: env.line, target: `block ${fmt(p)}`, what: 'the same container was placed: its items are gone' });
     }
   }
-  if (!changed) {
-    trace(env, ctx, 'fill: no blocks were changed', 'failed');
-    return 0;
-  }
+  if (!changed) return refuse(env, '0 blocks filled');
   env.emit({
     type: 'change', tick: env.tick, line: env.line, target: `fill ${fmt(min)}..${fmt(max)}`,
     what: `${changed} block(s) changed (${mode}, ${fmtBlock(block)})`,
   });
+  feedback(env, `${changed} blocks filled`);
   return changed;
 }
 
@@ -168,33 +173,35 @@ export function clone({ tokens, ctx, env }: Cmd): number {
   if (!['normal', 'force', 'move'].includes(mode)) throw syntax(`clone: unknown clone mode "${mode}"`);
   if (tokens[i]) throw syntax(`clone: unexpected argument "${tokens[i].text}"`);
   const src = box(floorVec(a.pos), floorVec(b.pos));
-  checkVolume(src.volume);
+  if (cloneTooLarge(src.size)) throw tooMany(src.volume, MAX_CLONE_VOLUME);
   const dstMin = floorVec(d.pos);
   const dstMax = dstMin.map((v, k) => v + src.size[k] - 1) as Vec3;
+  if (outsideWorld(src.min, src.max, dstMin, dstMax)) throw failed('Cannot access blocks outside of the world');
   checkBox(env, src.min, src.max);
   checkBox(env, dstMin, dstMax);
   const overlap = src.min.every((v, k) => v <= dstMax[k] && dstMin[k] <= src.max[k]);
-  if (overlap && mode !== 'force') throw failed('The source and destination regions overlap; use force mode to allow it');
+  if (overlap && mode !== 'force') throw failed('Source and destination can not overlap');
   const dim = ctxDim(ctx);
   const picked = cells(src.min, src.max)
     .map((p) => ({ p, data: env.world.getBlockData(p, dim) }))
     .filter(({ data }) => (mask === 'masked' ? data.id !== AIR : mask === 'filtered' ? matchBlock(data, filter!).ok : true));
   for (const { p, data } of picked) {
-    env.world.setBlockData(p.map((v, k) => v - src.min[k] + dstMin[k]) as Vec3, data, dim);
+    const to = p.map((v, k) => v - src.min[k] + dstMin[k]) as Vec3;
+    const old = env.world.getBlockData(to, dim);
+    env.world.setBlockData(to, data, dim);
+    if (COMMAND_BLOCK_MODE[data.id]) env.cloned?.(to, old, dim);
   }
   if (mode === 'move') {
     for (const { p } of picked) {
       if (!p.every((v, k) => v >= dstMin[k] && v <= dstMax[k])) env.world.setBlock(p, AIR, {}, dim);
     }
   }
-  if (!picked.length) {
-    trace(env, ctx, 'clone: no blocks were cloned', 'failed');
-    return 0;
-  }
+  if (!picked.length) return refuse(env, 'No blocks cloned');
   env.emit({
     type: 'change', tick: env.tick, line: env.line, target: `clone ${fmt(src.min)}..${fmt(src.max)}`,
     what: `${picked.length} block(s) copied to ${fmt(dstMin)} (${mask}, ${mode})`,
   });
+  feedback(env, `${picked.length} blocks cloned`);
   return picked.length;
 }
 

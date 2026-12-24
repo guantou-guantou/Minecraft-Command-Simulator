@@ -69,7 +69,7 @@ const dirOf = (data: BlockData): Dir => DIRS.find((d) => DIR_ID[d] === data.stat
 
 function cbOf(data: BlockData): CommandBlockData {
   const mode = COMMAND_BLOCK_MODE[data.id];
-  return data.cb ?? { command: '', delay: 0, power: mode === 'cha' ? 'always_on' : 'needs_redstone', line: 0, rotation: [0, 0] };
+  return data.cb ?? { command: '', delay: 0, power: mode === 'cha' ? 'always_on' : 'needs_redstone', line: 0, rotation: [0, 0], ...(mode === 'rep' ? { firstTick: true } : {}) };
 }
 
 export class Simulation {
@@ -231,7 +231,7 @@ export class Simulation {
       }
       this.emit(e);
     };
-    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++ };
+    const env = { world: this.world, library: this.library, commands: this.commands, functions: this.functions, source, tick: this.tick, line, emit, leaf: () => void this.leafCount++, cloned: this.cloned };
     try {
       const ok = executeCommand(src, { executor, pos, rot, anchor: 'feet' as const, ...(dim ? { dim } : {}) }, env) > 0;
       if (dropped) {
@@ -349,6 +349,21 @@ export class Simulation {
     const cell = ck(pos, dim);
     this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
   }
+
+  /**
+   * A command block written by clone is a new block. An always active impulse or repeating block gets its signal in the next tick and
+   * then waits as usual, also when the same block stood there and had run (verified in game, probe pack 05). A block switched with
+   * setblock does not start, although it keeps its always active setting. In which order several of them start is open: the game does not follow the order they were placed in.
+   */
+  private cloned = (pos: Vec3, old: BlockData, dim: Dimension): void => {
+    const data = this.blockAt(pos, dim)!;
+    const active = (b: BlockData) => !!b.cb && b.cb.power === 'always_on' && COMMAND_BLOCK_MODE[b.id] !== undefined && b.id !== CHAIN_BLOCK;
+    if (!active(old) && !active(data)) return;
+    const cell = ck(pos, dim);
+    this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
+    this.rt(pos, dim).powered = active(data);
+    if (active(data)) this.queue.push({ tick: this.tick + 1 + firstWait(cbOf(data), COMMAND_BLOCK_MODE[data.id] === 'rep'), pos, dim });
+  };
 
   private cancelVirtual(chain: Chain): void {
     if (chain.nodes[0]?.cb.mode === 'cha') return;
@@ -567,7 +582,9 @@ export class Simulation {
     const target = add(pos, DIR_VEC[facing]);
     const next = this.blockAt(target, dim);
     if (next?.id === CHAIN_BLOCK) this.passSignal({ tick: this.tick + cbOf(next).delay, pos: target, dim });
-    if (mode === 'rep' && rt.powered) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos, dim });
+    // A block that cloned itself is already waiting for its first run as a new block.
+    const waiting = this.queue.some((j) => 'pos' in j && ck(j.pos, j.dim) === cell);
+    if (mode === 'rep' && rt.powered && !waiting) this.queue.push({ tick: this.tick + Math.max(1, cb.delay), pos, dim });
   }
 
   private runVirtual(chain: Chain, idx: number): void {

@@ -1,0 +1,843 @@
+# 游戏内核对 · 探测包 05：setblock、fill、clone
+#
+# 必须粘贴到 -1 0 -1：D 到 G 组要和区块边界对齐，每组的主链和被测方块都在同一个区块里。填写方法见同名 .md 文件。
+# 从北往南 8 个按钮：A setblock、B fill、C clone、D 切换类型、E 放下一直激活的方块、F 自闭环、G 红石、清理。
+# 按一次后等聊天栏出现「结束」再按下一个。
+#
+# E 组和 D 组的模板里有保持开启的循环方块，导入后就会运行，但它们的条件不成立，不做任何事，也不刷屏：
+# E 组的模板站在石头上，指令要求脚下是金块；只有复制到金块上的那一份才会执行。
+
+region(from=(-16, 0, -16), to=(63, 70, 108))
+fill(type=stone, from=(-1, 0, -1), to=(40, 0, 92))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：setblock ----------
+block(type=stone_button, pos=(0, 2, 1), states=["facing_direction"=1])
+chain setblock(pos=(0, 1, 1), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=item,r=60]
+    /fill ~-6 ~ ~2 ~33 ~1 ~2 air
+    /setblock ~-6 ~ ~2 stone
+    /setblock ~8 ~ ~2 stone
+    /setblock ~10 ~ ~2 stone
+    /setblock ~12 ~ ~2 stone
+    /setblock ~17 ~ ~2 stone
+    /setblock ~-5 ~ ~2 oak_log ["pillar_axis"="x"]
+    /setblock ~-3 ~ ~2 oak_log ["pillar_axis"="x"]
+    /setblock ~-1 ~ ~2 oak_log ["pillar_axis"="x"]
+    /setblock ~19 ~ ~2 chest
+    /replaceitem block ~18 ~ ~2 slot.container 0 diamond 5
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A01 石头 → 石头"}]}
+    /setblock ~-18 ~ ~2 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 空气 → 石头"}]}
+    /setblock ~-18 ~ ~2 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 横放原木 x → 横放原木 x"}]}
+    /setblock ~-18 ~ ~2 oak_log ["pillar_axis"="x"]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 横放原木 x → 横放原木 z"}]}
+    /setblock ~-18 ~ ~2 oak_log ["pillar_axis"="z"]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 横放原木 x → 不写状态的原木"}]}
+    /setblock ~-18 ~ ~2 oak_log
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /execute if block ~-20 ~ ~2 oak_log ["pillar_axis"="y"] run tellraw @a {"rawtext":[{"text":"A05 变成竖放 y"}]}
+    /execute if block ~-21 ~ ~2 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"A05 还是横放 x"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 石头 → 石头 destroy"}]}
+    /setblock ~-20 ~ ~2 stone destroy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 石头 → 金块 destroy"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /setblock ~-20 ~ ~3 gold_block destroy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A08 石头 → 金块 keep"}]}
+    /setblock ~-14 ~ ~3 gold_block keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A09 空气 → 金块 keep"}]}
+    /setblock ~-8 ~ ~3 gold_block keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A10 石头 → 石头 keep"}]}
+    /setblock ~-2 ~ ~3 stone keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A11 空气 → 空气"}]}
+    /setblock ~4 ~ ~3 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"A12 装着 5 个钻石的箱子 → 箱子"}]}
+    /setblock ~10 ~ ~3 chest
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 成功"}]}
+    cb(delay=5)
+    /execute positioned ~-6 ~ ~3 if entity @e[type=item,r=2] run tellraw @a {"rawtext":[{"text":"A06 有掉落物"}]}
+    /execute positioned ~-2 ~ ~3 if entity @e[type=item,r=2] run tellraw @a {"rawtext":[{"text":"A07 有掉落物"}]}
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：fill ----------
+block(type=stone_button, pos=(0, 2, 7), states=["facing_direction"=1])
+chain fill(pos=(0, 1, 7), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=item,r=60]
+    /fill ~-6 ~ ~2 ~33 ~2 ~8 air
+    /fill ~-3 ~ ~2 ~-1 ~2 ~4 stone
+    /fill ~4 ~ ~2 ~6 ~2 ~4 stone
+    /fill ~7 ~ ~2 ~9 ~2 ~4 stone
+    /fill ~10 ~ ~2 ~12 ~2 ~4 stone
+    /fill ~13 ~ ~2 ~15 ~2 ~4 stone
+    /fill ~20 ~ ~2 ~22 ~2 ~4 stone
+    /fill ~23 ~ ~2 ~25 ~2 ~4 stone
+    /fill ~-14 ~ ~6 ~-12 ~2 ~8 stone
+    /fill ~-11 ~ ~6 ~-9 ~2 ~8 stone
+    /fill ~ ~ ~6 ~2 ~2 ~8 stone
+    /setblock ~-8 ~1 ~3 stone
+    /setblock ~11 ~1 ~3 stone
+    /setblock ~-11 ~ ~6 oak_log ["pillar_axis"="x"]
+    /setblock ~-11 ~ ~6 oak_log ["pillar_axis"="y"]
+    /setblock ~-11 ~ ~6 oak_log ["pillar_axis"="z"]
+    /setblock ~-10 ~ ~6 oak_log ["pillar_axis"="x"]
+    /setblock ~-10 ~ ~6 oak_log ["pillar_axis"="y"]
+    /setblock ~-10 ~ ~6 oak_log ["pillar_axis"="z"]
+    /setblock ~-24 ~1 ~7 dirt
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B01 空气 → 石头，27 格"}]}
+    /fill ~-28 ~ ~2 ~-26 ~2 ~4 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B02 全是石头 → 石头"}]}
+    /fill ~-27 ~ ~2 ~-25 ~2 ~4 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B03 26 格空气、1 格石头 → 石头"}]}
+    /fill ~-26 ~ ~2 ~-24 ~2 ~4 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B04 实心石头 → 石头 hollow"}]}
+    /fill ~-25 ~ ~2 ~-23 ~2 ~4 stone hollow
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    cb(facing=north)
+    /execute if block ~-26 ~1 ~3 air run tellraw @a {"rawtext":[{"text":"B04 中心是空气"}]}
+    cb(facing=west)
+    /tellraw @a {"rawtext":[{"text":"B05 实心石头 → 石头 outline"}]}
+    /fill ~-22 ~ ~3 ~-20 ~2 ~5 stone outline
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B06 实心石头 → 金块 hollow"}]}
+    /fill ~-15 ~ ~3 ~-13 ~2 ~5 gold_block hollow
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /execute if block ~-12 ~1 ~4 air run tellraw @a {"rawtext":[{"text":"B06 中心是空气"}]}
+    /tellraw @a {"rawtext":[{"text":"B07 实心石头 → 金块 outline"}]}
+    /fill ~-7 ~ ~3 ~-5 ~2 ~5 gold_block outline
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /execute if block ~-4 ~1 ~4 stone run tellraw @a {"rawtext":[{"text":"B07 中心还是石头"}]}
+    /tellraw @a {"rawtext":[{"text":"B08 26 格空气、1 格石头 → 金块 keep"}]}
+    /fill ~1 ~ ~3 ~3 ~2 ~5 gold_block keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /execute if block ~4 ~1 ~4 stone run tellraw @a {"rawtext":[{"text":"B08 中心还是石头"}]}
+    /tellraw @a {"rawtext":[{"text":"B09 全是石头 → 金块 keep"}]}
+    /fill ~9 ~ ~3 ~11 ~2 ~5 gold_block keep
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B10 全是石头 → 石头 destroy"}]}
+    /fill ~16 ~ ~3 ~18 ~2 ~5 stone destroy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B11 26 格石头、1 格泥土 → 金块 replace 泥土"}]}
+    /fill ~-17 ~ ~7 ~-15 ~2 ~9 gold_block replace dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B12 全是石头 → 金块 replace 泥土"}]}
+    /fill ~-10 ~ ~7 ~-8 ~2 ~9 gold_block replace dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B13 三个方向的原木 → 金块 replace 原木（不写状态）"}]}
+    /fill ~-3 ~ ~7 ~-1 ~ ~7 gold_block replace oak_log
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B14 三个方向的原木 → 金块 replace 横放原木 x"}]}
+    /fill ~4 ~ ~7 ~6 ~ ~7 gold_block replace oak_log ["pillar_axis"="x"]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B15 全是石头 → 石头 replace 石头"}]}
+    /fill ~11 ~ ~7 ~13 ~2 ~9 stone replace stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B16 全是空气 → 空气"}]}
+    /fill ~18 ~ ~7 ~20 ~2 ~9 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B16 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"B17 空气 → 石头，起点终点反着写"}]}
+    cb(facing=east)
+    /fill ~26 ~2 ~10 ~24 ~ ~8 stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"B18 空气 → 石头 hollow，只有 1 格高"}]}
+    /fill ~25 ~ ~8 ~27 ~ ~10 stone hollow
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B18 成功"}]}
+    cb(delay=5)
+    /execute positioned ~32 ~1 ~5 if entity @e[type=item,r=2] run tellraw @a {"rawtext":[{"text":"B10 有掉落物"}]}
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：C 组：clone ----------
+block(type=stone_button, pos=(0, 2, 19), states=["facing_direction"=1])
+chain clone(pos=(0, 1, 19), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /fill ~-5 ~ ~2 ~34 ~1 ~8 air
+    /setblock ~-6 ~ ~2 stone
+    /setblock ~-5 ~ ~2 gold_block
+    /setblock ~-4 ~ ~2 stone
+    /setblock ~-3 ~ ~2 gold_block
+    /setblock ~-2 ~ ~2 stone
+    /setblock ~-1 ~ ~2 gold_block
+    /setblock ~ ~ ~2 stone
+    /setblock ~1 ~ ~2 gold_block
+    /setblock ~2 ~ ~2 stone
+    /setblock ~3 ~ ~2 gold_block
+    /setblock ~4 ~ ~2 stone
+    /setblock ~5 ~ ~2 gold_block
+    /setblock ~6 ~ ~2 stone
+    /setblock ~7 ~ ~2 gold_block
+    /setblock ~8 ~ ~2 stone
+    /setblock ~9 ~ ~2 gold_block
+    /setblock ~10 ~ ~2 stone
+    /setblock ~11 ~ ~2 gold_block
+    /setblock ~12 ~ ~2 stone
+    /setblock ~13 ~ ~2 gold_block
+    /setblock ~-26 ~ ~6 stone
+    /setblock ~-25 ~ ~6 gold_block
+    /setblock ~-24 ~ ~6 stone
+    /setblock ~-23 ~ ~6 gold_block
+    /setblock ~-22 ~ ~6 stone
+    /setblock ~-21 ~ ~6 gold_block
+    /setblock ~-12 ~ ~6 stone
+    /setblock ~-11 ~ ~6 gold_block
+    /clone ~-30 ~ ~2 ~-28 ~ ~2 ~-30 ~ ~4
+    /fill ~-27 ~ ~4 ~-25 ~ ~4 dirt
+    /fill ~-24 ~ ~4 ~-22 ~ ~4 dirt
+    /fill ~-21 ~ ~4 ~-19 ~ ~4 dirt
+    /fill ~-14 ~ ~4 ~-12 ~ ~4 dirt
+    cb(facing=north)
+    /setblock ~-23 ~ ~2 oak_log ["pillar_axis"="x"]
+    cb(facing=west)
+    /setblock ~-22 ~ ~3 oak_log ["pillar_axis"="y"]
+    /setblock ~-20 ~ ~3 oak_log ["pillar_axis"="z"]
+    /setblock ~-17 ~ ~9 stone
+    /setblock ~-15 ~ ~9 glass
+    /setblock ~-19 ~ ~7 chest
+    /replaceitem block ~-18 ~ ~7 slot.container 0 diamond 5
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C01 石头、空气、金块 → 三格空气"}]}
+    /clone ~-31 ~ ~3 ~-29 ~ ~3 ~-31 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C02 目标和来源已经完全相同"}]}
+    /clone ~-24 ~ ~3 ~-22 ~ ~3 ~-24 ~ ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C03 masked，目标是泥土"}]}
+    /clone ~-17 ~ ~3 ~-15 ~ ~3 ~-17 ~ ~5 masked
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /execute if block ~-14 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"C03 中间还是泥土"}]}
+    /tellraw @a {"rawtext":[{"text":"C04 filtered 石头，目标是泥土"}]}
+    /clone ~-9 ~ ~3 ~-7 ~ ~3 ~-9 ~ ~5 filtered normal stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    /execute if block ~-5 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"C04 第三格还是泥土"}]}
+    /tellraw @a {"rawtext":[{"text":"C05 filtered 原木（不写状态），来源是三个方向的原木"}]}
+    /clone ~-1 ~ ~3 ~1 ~ ~3 ~-1 ~ ~5 filtered normal oak_log
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C06 replace move"}]}
+    /clone ~6 ~ ~3 ~8 ~ ~3 ~6 ~ ~5 replace move
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /execute if block ~8 ~ ~3 air run tellraw @a {"rawtext":[{"text":"C06 来源变成空气"}]}
+    /tellraw @a {"rawtext":[{"text":"C07 masked move，目标是泥土"}]}
+    /clone ~14 ~ ~3 ~16 ~ ~3 ~14 ~ ~5 masked move
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /execute if block ~16 ~ ~3 air run tellraw @a {"rawtext":[{"text":"C07 来源变成空气"}]}
+    /execute if block ~18 ~ ~5 dirt run tellraw @a {"rawtext":[{"text":"C07 中间还是泥土"}]}
+    /tellraw @a {"rawtext":[{"text":"C08 重叠，往东 1 格，不写模式"}]}
+    /clone ~23 ~ ~3 ~25 ~ ~3 ~24 ~ ~3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /execute if block ~26 ~ ~3 stone run tellraw @a {"rawtext":[{"text":"C08 第二格是石头"}]}
+    /execute if block ~28 ~ ~3 air run tellraw @a {"rawtext":[{"text":"C08 第三格是空气"}]}
+    /execute if block ~30 ~ ~3 gold_block run tellraw @a {"rawtext":[{"text":"C08 第四格是金块"}]}
+    cb(facing=north)
+    /execute if block ~28 ~ ~3 air run tellraw @a {"rawtext":[{"text":"C08 第一格是空气"}]}
+    cb(facing=east)
+    /tellraw @a {"rawtext":[{"text":"C09 重叠，往东 1 格，replace force"}]}
+    /clone ~31 ~ ~4 ~33 ~ ~4 ~32 ~ ~4 replace force
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /execute if block ~30 ~ ~4 stone run tellraw @a {"rawtext":[{"text":"C09 第二格是石头"}]}
+    /execute if block ~30 ~ ~4 air run tellraw @a {"rawtext":[{"text":"C09 第三格是空气"}]}
+    /execute if block ~30 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"C09 第四格是金块"}]}
+    /execute if block ~26 ~ ~4 air run tellraw @a {"rawtext":[{"text":"C09 第一格是空气"}]}
+    /tellraw @a {"rawtext":[{"text":"C10 重叠，往东 1 格，replace move"}]}
+    /clone ~28 ~ ~4 ~30 ~ ~4 ~29 ~ ~4 replace move
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C10 成功"}]}
+    /execute if block ~27 ~ ~4 stone run tellraw @a {"rawtext":[{"text":"C10 第二格是石头"}]}
+    /execute if block ~27 ~ ~4 air run tellraw @a {"rawtext":[{"text":"C10 第三格是空气"}]}
+    /execute if block ~27 ~ ~4 gold_block run tellraw @a {"rawtext":[{"text":"C10 第四格是金块"}]}
+    /execute if block ~23 ~ ~4 air run tellraw @a {"rawtext":[{"text":"C10 第一格是空气"}]}
+    /tellraw @a {"rawtext":[{"text":"C11 复制到自己原来的位置，replace force"}]}
+    /clone ~-15 ~ ~8 ~-13 ~ ~8 ~-15 ~ ~8 replace force
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C12 filtered 泥土，来源里没有泥土"}]}
+    /clone ~-14 ~ ~8 ~-12 ~ ~8 ~-14 ~ ~10 filtered normal dirt
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C13 起点终点反着写"}]}
+    /clone ~-11 ~ ~8 ~-13 ~ ~8 ~-13 ~ ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C13 成功"}]}
+    /execute if block ~-15 ~ ~10 stone run tellraw @a {"rawtext":[{"text":"C13 第一格是石头"}]}
+    /tellraw @a {"rawtext":[{"text":"C14 来源全是空气，目标也是空气，masked"}]}
+    /clone ~-13 ~ ~8 ~-11 ~ ~8 ~-13 ~ ~10 masked
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C15 装着 5 个钻石的箱子"}]}
+    /clone ~-12 ~ ~8 ~-10 ~ ~8 ~-12 ~ ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C16 目标只有第一格已经相同"}]}
+    /clone ~-11 ~ ~8 ~-9 ~ ~8 ~-11 ~ ~10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C16 成功"}]}
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 4：D 组：切换命令方块类型 ----------
+block(type=stone_button, pos=(0, 2, 35), states=["facing_direction"=1])
+chain switch(pos=(0, 1, 35), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /kill @e[type=item,r=60]
+    /fill ~-5 ~ ~4 ~8 ~ ~4 air
+    /fill ~-6 ~ ~8 ~7 ~ ~8 air
+    /clone ~-7 ~ ~2 ~-7 ~ ~2 ~-7 ~ ~4
+    /clone ~-6 ~ ~2 ~-6 ~ ~2 ~-6 ~ ~4
+    /clone ~-5 ~ ~2 ~-5 ~ ~2 ~-5 ~ ~4
+    /clone ~-4 ~ ~2 ~-4 ~ ~2 ~-4 ~ ~4
+    /clone ~-3 ~ ~2 ~-3 ~ ~2 ~-3 ~ ~4
+    /clone ~-2 ~ ~2 ~-2 ~ ~2 ~-2 ~ ~4
+    /clone ~-1 ~ ~2 ~-1 ~ ~2 ~-1 ~ ~4
+    cb(facing=north)
+    /clone ~-14 ~ ~6 ~-14 ~ ~6 ~-14 ~ ~8
+    cb(facing=west)
+    /clone ~-12 ~ ~7 ~-12 ~ ~7 ~-12 ~ ~9
+    /clone ~-9 ~ ~7 ~-9 ~ ~7 ~-9 ~ ~9
+    cb(delay=10)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D01 脉冲、需要红石、延迟 7 → 连锁"}]}
+    /setblock ~-10 ~ ~5 chain_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D02 脉冲、保持开启、延迟 7 → 循环"}]}
+    /setblock ~-5 ~ ~5 repeating_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D03 循环、保持开启、延迟 7、首刻执行关 → 脉冲"}]}
+    /setblock ~ ~ ~5 command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D04 循环、需要红石、延迟 7、有条件 → 连锁（没写条件）"}]}
+    /setblock ~5 ~ ~5 chain_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D05 连锁、保持开启、延迟 7、有条件 → 脉冲（写了有条件）"}]}
+    cb(facing=east)
+    /setblock ~9 ~ ~6 command_block ["facing_direction"=5,"conditional_bit"=true]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 连锁、需要红石、延迟 7 → 完全相同的连锁"}]}
+    /setblock ~8 ~ ~6 chain_command_block ["facing_direction"=5,"conditional_bit"=false]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 脉冲、保持开启、延迟 7 → 脉冲，朝南"}]}
+    /setblock ~7 ~ ~6 command_block ["facing_direction"=3]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D08 脉冲、保持开启、延迟 7 → 连锁 destroy"}]}
+    /setblock ~-8 ~ ~10 chain_command_block ["facing_direction"=5] destroy
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D09 脉冲、保持开启、延迟 7 → 连锁，用 fill"}]}
+    /fill ~-9 ~ ~10 ~-9 ~ ~10 chain_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D10 脉冲、保持开启、延迟 7 → 连锁，不写状态"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /setblock ~-10 ~ ~11 chain_command_block
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D11 空气 → 脉冲"}]}
+    /setblock ~-5 ~ ~11 command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D12 空气 → 连锁"}]}
+    /setblock ~ ~ ~11 chain_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D13 空气 → 循环"}]}
+    /setblock ~5 ~ ~11 repeating_command_block ["facing_direction"=5]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D13 成功"}]}
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# 被测的方块
+chain D01(pos=(1, 1, 37), facing=east):
+    cb(mode=imp, power=needs_redstone, delay=7)
+    /execute if block ~ ~ ~ air run say D01
+chain D02(pos=(3, 1, 37), facing=east):
+    cb(mode=imp, power=always_on, delay=7)
+    /execute if block ~ ~ ~ air run say D02
+chain D03(pos=(5, 1, 37), facing=east):
+    cb(mode=rep, power=always_on, delay=7, first_tick=false)
+    /execute if block ~ ~ ~ air run say D03
+chain D04(pos=(7, 1, 37), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=7, first_tick=false, conditional=true)
+    /execute if block ~ ~ ~ air run say D04
+chain D05(pos=(9, 1, 37), facing=east):
+    cb(mode=cha, power=always_on, delay=7, conditional=true)
+    /execute if block ~ ~ ~ air run say D05
+chain D06(pos=(11, 1, 37), facing=east):
+    cb(mode=cha, power=needs_redstone, delay=7)
+    /execute if block ~ ~ ~ air run say D06
+chain D07(pos=(13, 1, 37), facing=east):
+    cb(mode=imp, power=always_on, delay=7)
+    /execute if block ~ ~ ~ air run say D07
+chain D08(pos=(1, 1, 41), facing=east):
+    cb(mode=imp, power=always_on, delay=7)
+    /execute if block ~ ~ ~ air run say D08
+chain D09(pos=(3, 1, 41), facing=east):
+    cb(mode=imp, power=always_on, delay=7)
+    /execute if block ~ ~ ~ air run say D09
+chain D10(pos=(5, 1, 41), facing=east):
+    cb(mode=imp, power=always_on, delay=7)
+    /execute if block ~ ~ ~ air run say D10
+
+# ---------- 按钮 5：E 组：放下一直激活的命令方块 ----------
+block(type=stone_button, pos=(0, 2, 50), states=["facing_direction"=1])
+chain place(pos=(0, 1, 50), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== E 组开始，等到「结束」再按下一个 ====
+    /fill ~-1 ~ ~2 ~ ~ ~8 air
+    /fill ~6 ~ ~2 ~7 ~ ~8 air
+    /scoreboard players set E01 vp_n 0
+    /scoreboard players set E02 vp_n 0
+    /scoreboard players set E03 vp_n 0
+    /scoreboard players set E04 vp_n 0
+    /scoreboard players set E05 vp_n 0
+    /scoreboard players set E06 vp_n 0
+    /scoreboard players set E07 vp_n 0
+    /scoreboard players set E08 vp_n 0
+    cb(facing=north, delay=5)
+    /clone ~-15 ~ ~8 ~-14 ~ ~8 ~-11 ~ ~8
+    cb(facing=west)
+    /clone ~-7 ~ ~9 ~-6 ~ ~9 ~-3 ~ ~9
+    cb(delay=10)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"E 第一轮：同时放下 E01 到 E06"}]}
+    /time query gametime
+    /clone ~-11 ~ ~3 ~-10 ~ ~3 ~-7 ~ ~3
+    /clone ~-2 ~ ~3 ~-1 ~ ~3 ~2 ~ ~3
+    /clone ~-9 ~ ~5 ~-8 ~ ~5 ~-5 ~ ~5
+    /clone ~ ~ ~5 ~1 ~ ~5 ~4 ~ ~5
+    /clone ~-7 ~ ~7 ~-6 ~ ~7 ~-3 ~ ~7
+    /clone ~2 ~ ~7 ~3 ~ ~7 ~6 ~ ~7
+    cb(delay=25)
+    /tellraw @a {"rawtext":[{"text":"E 第二轮：连锁换成循环（E07）、脉冲（E08）"}]}
+    /time query gametime
+    /setblock ~1 ~ ~9 repeating_command_block ["facing_direction"=5]
+    /setblock ~10 ~ ~9 command_block ["facing_direction"=5]
+    cb(delay=25)
+    /tellraw @a {"rawtext":[{"text":"E 第三轮：在执行过的 E05、E06 上再复制一次"}]}
+    cb(facing=north)
+    /time query gametime
+    cb(facing=east)
+    /clone ~ ~ ~8 ~1 ~ ~8 ~4 ~ ~8
+    /clone ~7 ~ ~8 ~8 ~ ~8 ~11 ~ ~8
+    cb(delay=15)
+    /tellraw @a {"rawtext":[{"text":"E 第四轮：执行过的 E05 换成连锁，5 刻后换回脉冲"}]}
+    /setblock ~1 ~ ~8 chain_command_block ["facing_direction"=5]
+    cb(delay=5)
+    /time query gametime
+    /setblock ~-1 ~ ~8 command_block ["facing_direction"=5]
+    cb(delay=15)
+    /gamerule commandblockoutput false
+    /fill ~-3 ~ ~4 ~-2 ~ ~10 air
+    /fill ~4 ~ ~4 ~5 ~ ~10 air
+    /gamerule commandblockoutput true
+    /say ==== E 组结束 ====
+
+# 被测的方块
+chain E01(pos=(0, 1, 52), facing=east):
+    cb(mode=rep, power=always_on, delay=0, first_tick=true)
+    /execute if block ~ ~-1 ~ gold_block if score E01 vp_n matches ..2 run scoreboard players add E01 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E02(pos=(8, 1, 52), facing=east):
+    cb(mode=rep, power=always_on, delay=0, first_tick=false)
+    /execute if block ~ ~-1 ~ gold_block if score E02 vp_n matches ..2 run scoreboard players add E02 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E03(pos=(0, 1, 54), facing=east):
+    cb(mode=rep, power=always_on, delay=5, first_tick=true)
+    /execute if block ~ ~-1 ~ gold_block if score E03 vp_n matches ..2 run scoreboard players add E03 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E04(pos=(8, 1, 54), facing=east):
+    cb(mode=rep, power=always_on, delay=5, first_tick=false)
+    /execute if block ~ ~-1 ~ gold_block if score E04 vp_n matches ..2 run scoreboard players add E04 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E05(pos=(0, 1, 56), facing=east):
+    cb(mode=imp, power=always_on, delay=0)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add E05 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E06(pos=(8, 1, 56), facing=east):
+    cb(mode=imp, power=always_on, delay=5)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add E06 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E07(pos=(0, 1, 58), facing=east):
+    cb(mode=cha, power=always_on, delay=5)
+    /execute if block ~ ~-1 ~ gold_block if score E07 vp_n matches ..2 run scoreboard players add E07 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+chain E08(pos=(8, 1, 58), facing=east):
+    cb(mode=cha, power=always_on, delay=5)
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add E08 vp_n 1
+    cb(conditional=true)
+    /time query gametime
+block(type=gold_block, pos=(4, 0, 52))
+block(type=gold_block, pos=(12, 0, 52))
+block(type=gold_block, pos=(4, 0, 54))
+block(type=gold_block, pos=(12, 0, 54))
+block(type=gold_block, pos=(4, 0, 56))
+block(type=gold_block, pos=(12, 0, 56))
+block(type=gold_block, pos=(4, 0, 58))
+block(type=gold_block, pos=(12, 0, 58))
+
+# ---------- 按钮 6：F 组：用 clone 重写自闭环 ----------
+block(type=stone_button, pos=(0, 2, 66), states=["facing_direction"=1])
+chain ring(pos=(0, 1, 66), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== F 组开始，等到「结束」再按下一个 ====
+    /clone ~-4 ~ ~5 ~-3 ~ ~6 ~-4 ~ ~2
+    /clone ~-1 ~ ~5 ~1 ~ ~6 ~-1 ~ ~2
+    /clone ~3 ~ ~5 ~5 ~ ~6 ~3 ~ ~2
+    /scoreboard players set F01 vp_n 0
+    /scoreboard players set F01p vp_n 0
+    /scoreboard players set F02 vp_n 0
+    /scoreboard players set F02p vp_n 0
+    /scoreboard players set F03 vp_n 0
+    /scoreboard players set F03p vp_n 0
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"F01 开始"}]}
+    cb(facing=west)
+    /setblock ~-15 ~1 ~3 redstone_block
+    cb(delay=10)
+    /gamerule commandblockoutput false
+    /setblock ~-13 ~1 ~3 air
+    /tellraw @a {"rawtext":[{"text":"F01 共 "},{"score":{"name":"F01","objective":"vp_n"}},{"text":" 轮，填充方块 "},{"score":{"name":"F01p","objective":"vp_n"}},{"text":" 次"}]}
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F02 开始"}]}
+    /setblock ~-5 ~1 ~3 redstone_block
+    cb(delay=10)
+    /gamerule commandblockoutput false
+    /setblock ~-3 ~1 ~3 air
+    /tellraw @a {"rawtext":[{"text":"F02 共 "},{"score":{"name":"F02","objective":"vp_n"}},{"text":" 轮，填充方块 "},{"score":{"name":"F02p","objective":"vp_n"}},{"text":" 次"}]}
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F03 开始"}]}
+    /setblock ~6 ~1 ~3 redstone_block
+    cb(delay=10)
+    /gamerule commandblockoutput false
+    /setblock ~8 ~1 ~3 air
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"F03 共 "},{"score":{"name":"F03","objective":"vp_n"}},{"text":" 轮，填充方块 "},{"score":{"name":"F03p","objective":"vp_n"}},{"text":" 次"}]}
+    cb(facing=east, delay=5)
+    /gamerule commandblockoutput true
+    /say ==== F 组结束 ====
+
+# 被测的方块
+chain F01(pos=(0, 1, 68), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add F01s vp_n 1
+    /scoreboard players add F01 vp_n 1
+    cb(facing=south)
+    /time query gametime
+    cb(facing=west)
+    /scoreboard players add F01p vp_n 1
+    cb(facing=north)
+    /execute if score F01 vp_n matches ..4 run clone ~ ~ ~2 ~1 ~ ~3 ~ ~ ~-1
+chain F01t(pos=(1, 1, 71), facing=east):
+    cb(mode=cha)
+    /scoreboard players add F01 vp_n 1
+    cb(mode=cha, facing=south)
+    /time query gametime
+    cb(mode=cha, facing=west)
+    /scoreboard players add F01p vp_n 1
+    cb(mode=cha, facing=north)
+    /execute if score F01 vp_n matches ..4 run clone ~ ~ ~2 ~1 ~ ~3 ~ ~ ~-1
+chain F02(pos=(4, 1, 68), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add F02s vp_n 1
+    /scoreboard players add F02 vp_n 1
+    /time query gametime
+    cb(facing=south)
+    /scoreboard players add F02p vp_n 1
+    cb(facing=west)
+    /scoreboard players add F02p vp_n 1
+    /execute if score F02 vp_n matches ..4 run clone ~-1 ~ ~2 ~1 ~ ~2 ~-1 ~ ~-1
+    cb(facing=north)
+    /scoreboard players add F02p vp_n 1
+chain F02t(pos=(5, 1, 71), facing=east):
+    cb(mode=cha)
+    /scoreboard players add F02 vp_n 1
+    cb(mode=cha)
+    /time query gametime
+    cb(mode=cha, facing=south)
+    /scoreboard players add F02p vp_n 1
+    cb(mode=cha, facing=west)
+    /scoreboard players add F02p vp_n 1
+    cb(mode=cha)
+    /execute if score F02 vp_n matches ..4 run clone ~-1 ~ ~2 ~1 ~ ~2 ~-1 ~ ~-1
+    cb(mode=cha, facing=north)
+    /scoreboard players add F02p vp_n 1
+chain F03(pos=(9, 1, 68), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add F03s vp_n 1
+    /scoreboard players add F03 vp_n 1
+    /time query gametime
+    cb(facing=south)
+    /fill ~-2 ~ ~ ~-1 ~ ~ air
+    cb(facing=west)
+    /scoreboard players add F03p vp_n 1
+    /scoreboard players add F03p vp_n 1
+    cb(facing=north)
+    /execute if score F03 vp_n matches ..4 run clone ~ ~ ~2 ~2 ~ ~3 ~ ~ ~-1
+chain F03t(pos=(10, 1, 71), facing=east):
+    cb(mode=cha)
+    /scoreboard players add F03 vp_n 1
+    cb(mode=cha)
+    /time query gametime
+    cb(mode=cha, facing=south)
+    /fill ~-2 ~ ~ ~-1 ~ ~ air
+    cb(mode=cha, facing=west)
+    /scoreboard players add F03p vp_n 1
+    cb(mode=cha)
+    /scoreboard players add F03p vp_n 1
+    cb(mode=cha, facing=north)
+    /execute if score F03 vp_n matches ..4 run clone ~ ~ ~2 ~2 ~ ~3 ~ ~ ~-1
+
+# ---------- 按钮 7：G 组：红石块的刻数、同一刻的先后 ----------
+block(type=stone_button, pos=(0, 2, 84), states=["facing_direction"=1])
+chain power(pos=(0, 1, 84), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== G 组开始，等到「结束」再按下一个 ====
+    /setblock ~-4 ~1 ~2 air
+    /setblock ~-1 ~1 ~2 air
+    /setblock ~2 ~1 ~2 air
+    /setblock ~5 ~1 ~2 air
+    /setblock ~-8 ~1 ~5 air
+    /setblock ~-5 ~1 ~5 air
+    /setblock ~-2 ~1 ~5 air
+    /setblock ~1 ~1 ~5 air
+    /scoreboard players set G01 vp_n 0
+    /scoreboard players set G02 vp_n 0
+    cb(facing=north)
+    /scoreboard players set G03 vp_n 0
+    cb(facing=west)
+    /scoreboard players set G04 vp_n 0
+    cb(delay=10)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"G01 放红石块"}]}
+    /time query gametime
+    /setblock ~-10 ~1 ~3 redstone_block
+    cb(delay=1)
+    /tellraw @a {"rawtext":[{"text":"G02 放红石块"}]}
+    /time query gametime
+    /setblock ~-3 ~1 ~3 redstone_block
+    cb(delay=1)
+    /tellraw @a {"rawtext":[{"text":"G03 放红石块"}]}
+    /time query gametime
+    /setblock ~4 ~1 ~3 redstone_block
+    cb(delay=1)
+    /tellraw @a {"rawtext":[{"text":"G04 放红石块"}]}
+    /time query gametime
+    /setblock ~11 ~1 ~3 redstone_block
+    cb(delay=15)
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /setblock ~1 ~1 ~3 air
+    cb(facing=east)
+    /setblock ~5 ~1 ~4 air
+    /setblock ~8 ~1 ~4 air
+    /setblock ~11 ~1 ~4 air
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"G05 按 甲乙丙丁 的顺序放红石块"}]}
+    /setblock ~-3 ~1 ~7 redstone_block
+    /setblock ~ ~1 ~7 redstone_block
+    /setblock ~3 ~1 ~7 redstone_block
+    /setblock ~6 ~1 ~7 redstone_block
+    cb(delay=10)
+    /setblock ~-7 ~1 ~7 air
+    /setblock ~-4 ~1 ~7 air
+    /setblock ~-1 ~1 ~7 air
+    /setblock ~2 ~1 ~7 air
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"G06 按 丁丙乙甲 的顺序放红石块"}]}
+    /setblock ~ ~1 ~7 redstone_block
+    /setblock ~-5 ~1 ~7 redstone_block
+    cb(facing=north)
+    /setblock ~-10 ~1 ~7 redstone_block
+    cb(facing=west)
+    /setblock ~-14 ~1 ~8 redstone_block
+    cb(delay=10)
+    /setblock ~-1 ~1 ~8 air
+    /setblock ~-4 ~1 ~8 air
+    /setblock ~-7 ~1 ~8 air
+    /setblock ~-10 ~1 ~8 air
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"G07 按 丙甲丁乙 的顺序放红石块"}]}
+    /setblock ~ ~1 ~8 redstone_block
+    /setblock ~-7 ~1 ~8 redstone_block
+    /setblock ~6 ~1 ~8 redstone_block
+    /setblock ~-1 ~1 ~8 redstone_block
+    cb(delay=10)
+    /setblock ~4 ~1 ~8 air
+    /setblock ~-3 ~1 ~8 air
+    /setblock ~10 ~1 ~8 air
+    /setblock ~3 ~1 ~8 air
+    /gamerule commandblockoutput true
+    cb(facing=north)
+    /say ==== G 组结束 ====
+
+# 被测的方块
+chain G01(pos=(1, 1, 86), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add G01 vp_n 1
+    /time query gametime
+chain G02(pos=(5, 1, 86), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add G02 vp_n 1
+    /time query gametime
+chain G03(pos=(9, 1, 86), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add G03 vp_n 1
+    /time query gametime
+chain G04(pos=(13, 1, 86), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /scoreboard players add G04 vp_n 1
+    /time query gametime
+chain G05a(pos=(1, 1, 89), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"G 执行 甲"}]}
+chain G05b(pos=(5, 1, 89), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"G 执行 乙"}]}
+chain G05c(pos=(9, 1, 89), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"G 执行 丙"}]}
+chain G05d(pos=(13, 1, 89), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /tellraw @a {"rawtext":[{"text":"G 执行 丁"}]}
+
+# ---------- 按钮 8：清理 ----------
+block(type=stone_button, pos=(0, 2, 91), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 91), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /fill ~-2 ~ ~-88 ~37 ~1 ~-88 air
+    /fill ~-3 ~ ~-82 ~36 ~2 ~-76 air
+    /fill ~-4 ~ ~-70 ~35 ~1 ~-64 air
+    /fill ~-4 ~ ~-52 ~9 ~ ~-52 air
+    /fill ~-5 ~ ~-48 ~8 ~ ~-48 air
+    /fill ~-3 ~ ~-39 ~-2 ~ ~-33 air
+    /fill ~4 ~ ~-39 ~5 ~ ~-33 air
+    /setblock ~-9 ~1 ~-23 air
+    /setblock ~-6 ~1 ~-23 air
+    /setblock ~-2 ~1 ~-23 air
+    /setblock ~-11 ~1 ~-5 air
+    /setblock ~-8 ~1 ~-5 air
+    /setblock ~-5 ~1 ~-5 air
+    /setblock ~-2 ~1 ~-5 air
+    /setblock ~-15 ~1 ~-2 air
+    /setblock ~-12 ~1 ~-2 air
+    /setblock ~-9 ~1 ~-2 air
+    /setblock ~-6 ~1 ~-2 air
+    /kill @e[type=item,r=100]
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

@@ -2,7 +2,7 @@ import { splitTop, unquote, type Token } from '../language/parser.ts';
 import type { Vec3 } from '../language/types.ts';
 import {
   anchoredOrigin, box, checkVolume, eyeHeight, floorVec, fmt, isCoordToken, lookRot, matchBlock, readAngle, readBlock,
-  readCoords, sameBlock, syntax, trace,
+  emptied, outsideWorld, placedBlock, switched, readCoords, sameBlock, syntax, trace, unchanged,
 } from './args.ts';
 import { isBlocked } from './collision.ts';
 import { clampPitch, clampTpPitch, wrapYaw } from './geometry.ts';
@@ -10,7 +10,7 @@ import { KNOWN_COMMANDS } from './known-commands.ts';
 import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { coordinateScale, DIMENSION_LIST_TEXT, parseDimension } from '../language/dimension.ts';
-import { CommandError, ctxDim, feedback, label, shownName, type Ctx, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, feedback, label, refuse, shownName, type Ctx, type Entity, type Env } from './types.ts';
 
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
@@ -355,17 +355,26 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
 export function setblock({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }): number {
   const read = readCoords(tokens, 1, ctx);
   const p = floorVec(read.pos);
-  const { block, next } = readBlock(tokens, read.next);
+  const { block: written, next } = readBlock(tokens, read.next);
+  const block = placedBlock(written);
   const mode = tokens[next]?.text ?? 'replace';
   if (!['replace', 'destroy', 'keep'].includes(mode)) throw syntax(`setblock: unknown mode "${mode}"`);
   const dim = ctxDim(ctx);
+  const refused = "The block couldn't be placed";
+  if (outsideWorld(p)) return refuse(env, refused);
   const old = env.world.getBlockData(p, dim);
-  if (sameBlock(old, block) || (mode === 'keep' && old.id !== AIR)) {
-    trace(env, ctx, `setblock ${fmt(p)}: block unchanged (${fmtBlock(old)})`, 'failed');
-    return 0;
+  // destroy breaks the block first, so the same block counts as placed, even air on air (the drops are not simulated).
+  if ((unchanged(old, block) && mode !== 'destroy') || (mode === 'keep' && old.id !== AIR)) {
+    const empty = mode === 'replace' ? emptied(old) : null;
+    if (empty) {
+      env.world.setBlockData(p, empty, dim);
+      env.emit({ type: 'change', tick: env.tick, line: env.line, target: `block ${fmt(p)}`, what: 'the same container was placed: its items are gone' });
+    }
+    return refuse(env, refused);
   }
-  if (old.cb && mode === 'replace' && COMMAND_BLOCK_MODE[block.id]) env.world.setBlockData(p, { id: block.id, states: block.states, cb: old.cb }, dim);
-  else env.world.setBlock(p, block.id, block.states, dim);
+  env.world.setBlockData(p, mode === 'destroy' ? block : switched(old, block), dim);
   env.emit({ type: 'change', tick: env.tick, line: env.line, target: `block ${fmt(p)}`, what: `${fmtBlock(old)} -> ${fmtBlock(block)}` });
+  // The game shows this only for a command typed in the chat, not for a command block (probe pack 05).
+  if (env.source !== 'block') feedback(env, 'Block placed');
   return 1;
 }
