@@ -11,7 +11,7 @@ test('game output follows the interface language, English stays as it is', () =>
   assert.equal(zh('Function x not found.'), '未找到x函数。');
   assert.equal(zh('Game rule dodaylightcycle has been updated to false'), '游戏规则dodaylightcycle已更新为false');
   assert.equal(zh('Gave 1 Air to A'), '已将1个空气给予A');
-  assert.equal(zh('You were given 1 Air'), '你被给予1个空气');
+  assert.equal(zh('You were given 1 Air'), '你已被给予1个空气');
   assert.equal(zh('Gave 3 Some Odd Item to A'), '已将3个Some Odd Item给予A');
   assert.match(zh('Target data:[\n    {\n        "dimension" : 0\n    }\n]'), /^目标数据:\[\n/);
   assert.equal(zh('Set the time to 1000'), 'Set the time to 1000');

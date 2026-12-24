@@ -65,6 +65,41 @@ export const EXCLUSIVE_GROUPS: string[][] = [
   ['riptide', 'channeling'],
 ];
 
+const ALL_ARMOR = ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'thorns', 'binding'];
+const DAMAGE = ['sharpness', 'smite', 'bane_of_arthropods'];
+const DIGGING = ['efficiency', 'silk_touch', 'fortune'];
+const DURABLE = ['unbreaking', 'mending', 'vanishing'];
+/**
+ * What each kind of item takes. From general Bedrock knowledge; checked in game are only the pairs of probe pack 07 (group F): sword,
+ * axe, book, enchanted book, diamond, carrot on a stick, shears, shield, elytra and carved pumpkin.
+ */
+const APPLIES: [RegExp, string[]][] = [
+  [/_helmet$/, [...ALL_ARMOR, 'respiration', 'aqua_affinity', ...DURABLE]],
+  [/_chestplate$/, [...ALL_ARMOR, ...DURABLE]],
+  [/_leggings$/, [...ALL_ARMOR, 'swift_sneak', ...DURABLE]],
+  [/_boots$/, [...ALL_ARMOR, 'feather_falling', 'depth_strider', 'frost_walker', 'soul_speed', ...DURABLE]],
+  [/_sword$/, [...DAMAGE, 'knockback', 'fire_aspect', 'looting', ...DURABLE]],
+  [/_spear$/, [...DAMAGE, 'knockback', 'fire_aspect', 'looting', 'lunge', ...DURABLE]],
+  [/_axe$/, [...DAMAGE, ...DIGGING, ...DURABLE]],
+  [/_(pickaxe|shovel|hoe)$/, [...DIGGING, ...DURABLE]],
+  [/^mace$/, ['density', 'breach', 'wind_burst', 'smite', 'bane_of_arthropods', 'fire_aspect', ...DURABLE]],
+  [/^trident$/, ['impaling', 'loyalty', 'riptide', 'channeling', ...DURABLE]],
+  [/^bow$/, ['power', 'punch', 'flame', 'infinity', ...DURABLE]],
+  [/^crossbow$/, ['multishot', 'piercing', 'quick_charge', ...DURABLE]],
+  [/^fishing_rod$/, ['luck_of_the_sea', 'lure', ...DURABLE]],
+  [/^shears$/, ['efficiency', 'silk_touch', ...DURABLE]],
+  [/^elytra$/, ['binding', ...DURABLE]],
+  [/^(shield|flint_and_steel|carrot_on_a_stick|warped_fungus_on_a_stick|brush)$/, DURABLE],
+  [/^carved_pumpkin$|_(head|skull)$/, ['binding', 'vanishing']],
+];
+
+/** Whether an item takes an enchantment at all; books take every one. */
+export function canEnchant(item: string, name: string): boolean {
+  const id = item.replace(/^minecraft:/, '');
+  if (id === 'book' || id === 'enchanted_book') return true;
+  return APPLIES.some(([re, names]) => re.test(id) && names.includes(name));
+}
+
 export const ENCHANT_NAMES = Object.keys(ENCHANT_DATA);
 
 export function enchantById(id: number): string | undefined {

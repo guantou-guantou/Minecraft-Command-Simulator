@@ -6,7 +6,11 @@ const ITEMS_ZH: Record<string, string> = {
   oak_planks: '橡木木板', apple: '苹果', golden_apple: '金苹果', bread: '面包', stick: '木棍', diamond_sword: '钻石剑', diamond_pickaxe: '钻石镐',
   iron_sword: '铁剑', bow: '弓', arrow: '箭', ender_pearl: '末影珍珠', command_block: '命令方块', redstone: '红石粉', torch: '火把', coal: '煤炭',
   chest: '箱子', crafting_table: '工作台', snowball: '雪球', egg: '鸡蛋', water_bucket: '水桶', lava_bucket: '熔岩桶', tnt: 'TNT', glass: '玻璃',
-  sand: '沙子', gravel: '沙砾', obsidian: '黑曜石', netherite_ingot: '下界合金锭', elytra: '鞘翅', shield: '盾牌', totem_of_undying: '不死图腾',
+  iron_boots: '铁靴子', iron_ore: '铁矿石', sand: '沙子', gravel: '沙砾', obsidian: '黑曜石', netherite_ingot: '下界合金锭', elytra: '鞘翅', shield: '盾牌', totem_of_undying: '不死图腾',
+};
+/** Only 锋利 is seen in the game's output; the others are the game's names for the enchantments. */
+const ENCHANTS_ZH: Record<string, string> = {
+  protection: '保护', fire_protection: '火焰保护', feather_falling: '摔落缓冲', blast_protection: '爆炸保护', projectile_protection: '弹射物保护', thorns: '荆棘', respiration: '水下呼吸', depth_strider: '深海探索者', aqua_affinity: '水下速掘', sharpness: '锋利', smite: '亡灵杀手', bane_of_arthropods: '节肢杀手', knockback: '击退', fire_aspect: '火焰附加', looting: '抢夺', efficiency: '效率', silk_touch: '精准采集', unbreaking: '耐久', fortune: '时运', power: '力量', punch: '冲击', flame: '火矢', infinity: '无限', luck_of_the_sea: '海之眷顾', lure: '饵钓', frost_walker: '冰霜行者', mending: '经验修补', binding: '绑定诅咒', vanishing: '消失诅咒', impaling: '穿刺', riptide: '激流', loyalty: '忠诚', channeling: '引雷', multishot: '多重射击', piercing: '穿透', quick_charge: '快速装填', soul_speed: '灵魂疾行', swift_sneak: '迅捷潜行', wind_burst: '风爆', density: '致密', breach: '破甲', lunge: '突进',
 };
 const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车' };
 const entityZh = (shown: string) => (/^\d+ entities$/.test(shown) ? shown.replace(' entities', '个实体') : ENTITIES_ZH[shown] ?? shown);
@@ -61,13 +65,26 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Integrity must be between 0 and 100$/, () => '完整性必须在0到100之间取值'],
   [/^The size of a structure cannot be larger than \((.+)\), this structure is \((.+)\)$/, (_, max, size) => `结构的大小不能大于（${max.replace(/, /g, '，')}），此结构为（${size.replace(/, /g, '，')}）`],
   [/^Cannot place blocks outside of the world\. Try a Y (greater|less) than (-?\d+) in <to: x y z>\.$/, (_, way, y) => `无法在世界外放置方块。请尝试为<to: x y z>中的Y输入${way === 'less' ? '小于' : '大于'}${y}的数值。`],
+  [/^Cleared the inventory of (.+), removing (\d+) items$/, (_, who, n) => `已移除玩家${who}的${n}个物品`],
+  [/^(.+) has (\d+) items that match the criteria$/, (_, who, n) => `已在玩家${who}身上找到${n}个匹配的物品`],
+  [/^Could not clear the inventory of (.+), no items to remove$/, (_, who) => `未能从玩家${who}找到任何物品`],
+  [/^Replaced (slot\.\S+) slot (\d+) of (.+) with (\d+) \* (.+)$/, (_, slot, i, who, n, item) => `已用${itemZh(item)}个${n}替换了${entityZh(who)}的${slot}的第${i}个槽位`],
+  [/^Replaced (slot\.\S+) slot (\d+) with (\d+) \* (.+)$/, (_, slot, i, n, item) => `已用${itemZh(item)}个${n}替换了${slot}的第${i}个槽位`],
+  [/^Could not replace slot (-?\d+), must be a value between (\d+) and (\d+)\.$/, (_, i, lo, hi) => `无法替换第${i}个槽位，必须是介于${lo}和${hi}之间的值。`],
+  [/^Could not replace (slot\.\S+) slot (\d+) with (\d+) \* (.+)$/, (_, slot, i, n, item) => `无法用${itemZh(item)}个${n}替换${slot}的第${i}个槽位`],
+  [/^(.+) is not holding an item$/, (_, who) => `${entityZh(who)}未手持任何物品`],
+  [/^There is no (\S+) with that data value$/, (_, item) => `命令语法无效：不存在具有该数值的${item}`],
+  [/^Enchanting succeeded for (.+)$/, (_, who) => `已将魔咒应用于${entityZh(who)}的物品上`],
+  [/^The selected enchantment can't be added to the target item: (.+)$/, (_, who) => `无法向${entityZh(who)}指定的目标物品添加选定魔咒`],
+  [/^(.+) does not support level (-?\d+)$/, (_, name, n) => `${ENCHANTS_ZH[name.toLowerCase().replace(/ /g, '_')] ?? name}不支持等级${n}`],
+  [/^The number you have entered \((-?\d+)\) is too big, it must be at most (-?\d+)$/, (_, n, max) => `你输入的数字(${n})太大了，至多为${max}`],
   [/^No targets matched selector$/, () => '没有与选择器匹配的目标'],
   [/^Too many targets matched selector$/, () => '与选择器匹配的目标过多'],
   [/^Score (-?\d+) is in range (-?\d+) to (-?\d+)$/, (_, v, lo, hi) => `分数${v}在${lo}到${hi}范围内`],
   [/^Killed (.+)$/, (_, who) => `移除了 ${who.split(', ').map(entityZh).join(', ')}`],
   [/^Command permission level error: (\w+)\..*$/, (_, name) => `命令权限级别错误:${name}。`],
   [/^Gave (\d+) (.+) to (.+)$/, (_, n, item, who) => `已将${n}个${itemZh(item)}给予${who}`],
-  [/^You were given (\d+) (.+)$/, (_, n, item) => `你被给予${n}个${itemZh(item)}`],
+  [/^You were given (\d+) (.+)$/, (_, n, item) => `你已被给予${n}个${itemZh(item)}`],
   [/^Unknown command: \/?(.+)$/, (_, name) => `未知的命令:${name}。请检查命令是否存在,以及您是否有权限使用它。`],
 ];
 

@@ -42,6 +42,8 @@ const KNOWN_UNSUPPORTED = ['slot.saddle', 'slot.armor', 'slot.chest', 'slot.equi
 export interface SlotProblem {
   status: 'syntax_error' | 'unimplemented' | 'failed';
   message: string;
+  /** The highest index of the slot type, when the index is out of range. */
+  last?: number;
 }
 
 export function slotProblem(slot: string, index: number, isPlayer: boolean): SlotProblem | null {
@@ -53,7 +55,7 @@ export function slotProblem(slot: string, index: number, isPlayer: boolean): Slo
   }
   if (s.playerOnly && !isPlayer) return { status: 'failed', message: `Only players have ${slot} slots` };
   if (!Number.isInteger(index) || index < 0 || index >= s.size) {
-    return { status: 'failed', message: `${slot} slot index must be between 0 and ${s.size - 1}, got ${index}` };
+    return { status: 'failed', message: `${slot} slot index must be between 0 and ${s.size - 1}, got ${index}`, last: s.size - 1 };
   }
   return null;
 }

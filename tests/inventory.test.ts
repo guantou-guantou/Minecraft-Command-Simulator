@@ -168,7 +168,7 @@ item(target=stand, slot=slot.weapon.mainhand, type=diamond, count=1)
   assert.deepEqual(who('@a[hasitem={item=diamond,location=slot.weapon.mainhand}]'), ['alice', 'bob']);
   assert.deepEqual(who('@e[hasitem={item=diamond,location=slot.weapon.mainhand}]'), ['alice', 'bob', 'stand']);
   assert.deepEqual(who('@a[hasitem=[{item=diamond},{item=apple}]]'), ['alice']);
-  assert.deepEqual(who('@a[hasitem=!{item=apple}]'), ['bob']);
+  assert.equal(run(s, '/tag @a[hasitem=!{item=apple}] add x'), false);
   assert.deepEqual(who('@a[hasitem={item=diamond,quantity=!5..}]'), ['bob']);
   assert.equal(run(s, '/tag @a[hasitem={location=slot.hotbar}] add x'), false);
   assert.equal(run(s, '/tag @a[hasitem={item=diamond,slot=1}] add x'), false);
@@ -204,7 +204,7 @@ test('give air succeeds with the game messages and changes nothing', () => {
   assert.equal(s.runCommand('/give alice air 5', null, [0, 0, 0]), true);
   assert.equal(JSON.stringify(s.world.entities[0].items), before);
   const chats = () => s.events.flatMap((e) => (e.type === 'chat' ? [{ text: e.text, to: e.to }] : []));
-  assert.deepEqual(chats(), [{ text: 'Gave 5 Air to alice', to: undefined }, { text: 'You were given 5 Air', to: 'alice' }]);
+  assert.deepEqual(chats(), [{ text: 'You were given 5 Air', to: 'alice' }, { text: 'Gave 5 Air to alice', to: undefined }]);
   s.events.length = 0;
   s.runCommand('/gamerule sendcommandfeedback false', null, [0, 0, 0]);
   s.events.length = 0;
@@ -217,11 +217,11 @@ item(target=alice, slot=slot.hotbar, index=0, type=apple, count=10)
 item(target=alice, slot=slot.inventory, index=0, type=apple, count=10)
 item(target=bob, slot=slot.hotbar, index=0, type=apple, count=3)
 `);
-  const msgs = () => s.events.flatMap((e) => (e.type === 'trace' ? [e.message] : []));
+  const msgs = () => s.events.flatMap((e) => (e.type === 'chat' ? [e.text] : []));
   assert.equal(run(s, '/clear alice apple -1 12'), true);
-  assert.equal(msgs().at(-1), 'Removed 12 item(s) from player alice');
+  assert.equal(msgs().at(-1), 'Cleared the inventory of alice, removing 12 items');
   assert.equal(run(s, '/clear alice apple -1 0'), true);
-  assert.equal(msgs().at(-1), 'alice has 8 matching item(s)');
+  assert.equal(msgs().at(-1), 'alice has 8 items that match the criteria');
   assert.equal(run(s, '/clear @a apple'), true);
-  assert.deepEqual(msgs().slice(-2), ['Removed 8 item(s) from player alice', 'Removed 3 item(s) from player bob']);
+  assert.deepEqual(msgs().slice(-2), ['Cleared the inventory of alice, removing 8 items', 'Cleared the inventory of bob, removing 3 items']);
 });

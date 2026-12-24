@@ -357,18 +357,18 @@ test('enchant checks the level limit and refuses incompatible enchantments', () 
   assert.equal(run('/enchant @a sharpness 6'), false);
   assert.equal(run('/enchant @a smite 1'), false);
   assert.equal(run('/enchant @a 10 1'), false);
-  assert.equal(run('/enchant @a sharpness 2'), true);
-  assert.deepEqual(ench(), { sharpness: 2 });
+  assert.equal(run('/enchant @a sharpness 2'), false);
+  assert.deepEqual(ench(), { sharpness: 5 });
   assert.equal(run('/enchant @a unbreaking 3'), true);
   assert.equal(run('/enchant @a unbreaking 4'), false);
   assert.equal(run('/enchant @a mending'), true);
   assert.equal(run('/enchant @a infinity'), false);
-  assert.equal(run('/enchant @a 17 3'), true);
+  assert.equal(run('/enchant @a 17 3'), false);
   assert.equal(run('/enchant @a 99'), false);
   assert.equal(run('/enchant @a looting 0'), false);
-  assert.deepEqual(ench(), { sharpness: 2, unbreaking: 3, mending: 1 });
+  assert.deepEqual(ench(), { sharpness: 5, unbreaking: 3, mending: 1 });
   const msgs = s.events.flatMap((e) => (e.type === 'trace' ? [e.message] : []));
-  assert.ok(msgs.some((m) => /level 6 is too high for sharpness \(maximum 5\)/.test(m)));
+  assert.ok(msgs.some((m) => /Sharpness does not support level 6/.test(m)));
   assert.ok(msgs.some((m) => /smite cannot be combined with sharpness/.test(m)));
 });
 

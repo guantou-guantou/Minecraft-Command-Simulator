@@ -91,7 +91,7 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
   for (const a of args) {
     if (UNIQUE.has(a.k) && seen.has(a.k)) throw syntax(`Selector argument "${a.k}" can only be given once`);
     seen.add(a.k);
-    if (a.neg && !['name', 'type', 'tag', 'family', 'hasitem', 'm'].includes(a.k)) throw syntax(`Selector argument "${a.k}" cannot be negated`);
+    if (a.neg && !['name', 'type', 'tag', 'family', 'm'].includes(a.k)) throw syntax(`Selector argument "${a.k}" cannot be negated`);
   }
   const get = (k: string) => args.find((a) => a.k === k);
 
@@ -133,7 +133,7 @@ export function resolveTargets(text: string, ctx: Ctx, world: World): Entity[] {
         break;
       case 'hasitem': {
         const has = hasItemFilter(a.raw);
-        filters.push((e) => has(e) !== a.neg);
+        filters.push(has);
         break;
       }
       case 'c': {

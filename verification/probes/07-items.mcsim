@@ -1,0 +1,1004 @@
+# 游戏内核对 · 探测包 07：物品指令
+#
+# !!! 测试会清空你的背包、盔甲、副手和末影箱第 1 格。请先把东西放进箱子。!!!
+# 不按第一个按钮「准备」，其他按钮不会碰你的背包。
+#
+# 粘贴到 -1 0 -1。填写方法见同名 .md 文件。
+# 从北往南 8 个按钮：准备、A give、B clear、C replaceitem entity、D replaceitem block、E hasitem、F enchant、清理。
+# 按一次后等聊天栏出现「结束」再按下一个。
+
+region(from=(-16, 0, -16), to=(66, 70, 67))
+fill(type=stone, from=(-1, 0, -1), to=(40, 0, 51))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：准备 ----------
+block(type=stone_button, pos=(0, 2, 3), states=["facing_direction"=1])
+chain ready(pos=(0, 1, 3), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /tag @p add vp7
+    /execute if entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"准备好了。从现在起，测试会清空你的背包"}]}
+
+# ---------- 按钮 2：A 组：give ----------
+block(type=stone_button, pos=(0, 2, 10), states=["facing_direction"=1])
+chain give(pos=(0, 1, 10), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A01 空背包，给 5 个钻石"}]}
+    /give @a[tag=vp7] diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A01 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A01 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 3 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A02 快捷栏 3 已有 5 个，再给 5 个"}]}
+    /give @a[tag=vp7] diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A02 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A02 快捷栏 0：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=3}] run tellraw @a {"rawtext":[{"text":"A02 快捷栏 3：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=10,location=slot.hotbar,slot=3}] run tellraw @a {"rawtext":[{"text":"A02 快捷栏 3：10 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.inventory 10 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A03 背包 10 已有 5 个，快捷栏全空，再给 3 个"}]}
+    /give @a[tag=vp7] diamond 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A03 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A03 快捷栏 0：3 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.inventory,slot=10}] run tellraw @a {"rawtext":[{"text":"A03 背包 10：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=8,location=slot.inventory,slot=10}] run tellraw @a {"rawtext":[{"text":"A03 背包 10：8 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 2 diamond 62 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 5 diamond 60 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A04 快捷栏 2 有 62 个，快捷栏 5 有 60 个，给 3 个"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /give @a[tag=vp7] diamond 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A04 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 0：3 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=62,location=slot.hotbar,slot=2}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 2：62 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=64,location=slot.hotbar,slot=2}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 2：64 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=60,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 5：60 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=61,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 5：61 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=63,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"A04 快捷栏 5：63 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 2 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 3 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 4 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 5 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 6 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 7 cobblestone 64 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 8 cobblestone 64 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A05 快捷栏全满，给 3 个"}]}
+    /give @a[tag=vp7] diamond 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A05 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.inventory,slot=0}] run tellraw @a {"rawtext":[{"text":"A05 背包 0：3 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.inventory,slot=8}] run tellraw @a {"rawtext":[{"text":"A05 背包 8：3 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.inventory,slot=18}] run tellraw @a {"rawtext":[{"text":"A05 背包 18：3 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.inventory,slot=26}] run tellraw @a {"rawtext":[{"text":"A05 背包 26：3 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 arrow 10 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A06 副手有 10 支箭，给 5 支箭"}]}
+    /give @a[tag=vp7] arrow 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A06 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A06 快捷栏 0：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=10,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"A06 副手：10 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=15,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"A06 副手：15 个"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /clear @a[tag=vp7]
+    cb(facing=east)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A07 给 100 个石头"}]}
+    /give @a[tag=vp7] stone 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A07 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=stone,quantity=64,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A07 快捷栏 0：64 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=stone,quantity=36,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"A07 快捷栏 1：36 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A08 给 20 个末影珍珠"}]}
+    /give @a[tag=vp7] ender_pearl 20
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A08 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=ender_pearl,quantity=16,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A08 快捷栏 0：16 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=ender_pearl,quantity=4,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"A08 快捷栏 1：4 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A09 给 3 把钻石剑"}]}
+    /give @a[tag=vp7] diamond_sword 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A09 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A09 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=1,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"A09 快捷栏 1：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=1,location=slot.hotbar,slot=2}] run tellraw @a {"rawtext":[{"text":"A09 快捷栏 2：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=3,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A09 快捷栏 0：3 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /give @a[tag=vp7] cobblestone 2304
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A10 背包全满，给 1 个钻石"}]}
+    /give @a[tag=vp7] diamond 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A10 成功"}]}
+    cb(delay=2)
+    /execute at @a[tag=vp7] if entity @e[type=item,r=5] run tellraw @a {"rawtext":[{"text":"A10 有掉落物"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"A10 钻石在背包里"}]}
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A11 给 0 个钻石"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /give @a[tag=vp7] diamond 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A11 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"A11 有钻石"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A12 给数据值 100 的钻石剑"}]}
+    /give @a[tag=vp7] diamond_sword 1 100
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A12 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=100}] run tellraw @a {"rawtext":[{"text":"A12 数据值是 100"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=0}] run tellraw @a {"rawtext":[{"text":"A12 数据值是 0"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 arrow 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A13 已有普通箭，给数据值 5 的箭"}]}
+    /give @a[tag=vp7] arrow 5 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A13 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A13 快捷栏 0：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=10,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A13 快捷栏 0：10 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=5,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"A13 快捷栏 1：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A14 已有普通钻石，给死亡不掉落的钻石"}]}
+    /give @a[tag=vp7] diamond 5 0 {"minecraft:keep_on_death":{}}
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A14 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A14 快捷栏 0：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=10,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"A14 快捷栏 0：10 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"A14 快捷栏 1：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A15 没有符合的玩家"}]}
+    /give @a[tag=vp7_none] diamond 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A15 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    cb(facing=north)
+    /kill @e[type=item,r=60]
+    cb(facing=east)
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 3：B 组：clear ----------
+block(type=stone_button, pos=(0, 2, 17), states=["facing_direction"=1])
+chain clear(pos=(0, 1, 17), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B01 空背包，清空全部"}]}
+    /clear @a[tag=vp7]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 stone 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B02 没有钻石，清钻石"}]}
+    /clear @a[tag=vp7] diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /replaceitem entity @a[tag=vp7] slot.inventory 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B03 快捷栏和背包各 5 个钻石，清钻石"}]}
+    /clear @a[tag=vp7] diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"B03 还有钻石"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /replaceitem entity @a[tag=vp7] slot.inventory 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B04 数量写 0"}]}
+    /clear @a[tag=vp7] diamond 0 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=10}] run tellraw @a {"rawtext":[{"text":"B04 还是 10 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    cb(facing=north)
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 arrow 2 0
+    cb(facing=west)
+    /replaceitem entity @a[tag=vp7] slot.inventory 0 arrow 2 0
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 arrow 2 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B05 快捷栏、背包、副手各 2 支箭，清 1 支"}]}
+    /clear @a[tag=vp7] arrow 0 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 快捷栏 0：2 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.inventory,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 背包 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.inventory,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 背包 0：2 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 副手：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"B05 副手：2 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 arrow 2 0
+    /replaceitem entity @a[tag=vp7] slot.inventory 0 arrow 2 0
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 arrow 2 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B06 快捷栏、背包、副手各 2 支箭，清 3 支"}]}
+    /clear @a[tag=vp7] arrow 0 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 快捷栏 0：2 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.inventory,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 背包 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.inventory,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 背包 0：2 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=1,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 副手：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow,quantity=2,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"B06 副手：2 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 diamond 2 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 5 diamond 2 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B07 快捷栏 1 和 5 各 2 个钻石，清 3 个"}]}
+    /clear @a[tag=vp7] diamond 0 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"B07 快捷栏 1：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=2,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"B07 快捷栏 1：2 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"B07 快捷栏 5：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=2,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"B07 快捷栏 5：2 个"}]}
+    cb(facing=north)
+    /gamerule commandblockoutput false
+    cb(facing=east)
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 2 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B08 只有 2 个钻石，清 5 个"}]}
+    /clear @a[tag=vp7] diamond 0 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"B08 还有钻石"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond_sword 1 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 diamond_sword 1 100
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B09 数据值 0 和 100 的剑各一把，不写数据值"}]}
+    /clear @a[tag=vp7] diamond_sword
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=0}] run tellraw @a {"rawtext":[{"text":"B09 数据值 0 的还在"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=100}] run tellraw @a {"rawtext":[{"text":"B09 数据值 100 的还在"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond_sword 1 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 diamond_sword 1 100
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B10 同上，数据值写 0"}]}
+    /clear @a[tag=vp7] diamond_sword 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B10 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=0}] run tellraw @a {"rawtext":[{"text":"B10 数据值 0 的还在"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=100}] run tellraw @a {"rawtext":[{"text":"B10 数据值 100 的还在"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond_sword 1 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 diamond_sword 1 100
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B11 同上，数据值写 -1"}]}
+    /clear @a[tag=vp7] diamond_sword -1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B11 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=0}] run tellraw @a {"rawtext":[{"text":"B11 数据值 0 的还在"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=100}] run tellraw @a {"rawtext":[{"text":"B11 数据值 100 的还在"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    cb(facing=north)
+    /replaceitem entity @a[tag=vp7] slot.armor.head 0 iron_helmet 1 0
+    cb(facing=west)
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 shield 1 0
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 emerald 3 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B12 头上、副手、末影箱都有东西，清空全部"}]}
+    /clear @a[tag=vp7]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B12 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=iron_helmet,location=slot.armor.head,slot=0}] run tellraw @a {"rawtext":[{"text":"B12 头盔还在"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=shield,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"B12 盾牌还在"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=emerald,location=slot.enderchest,slot=0}] run tellraw @a {"rawtext":[{"text":"B12 末影箱里还在"}]}
+    /gamerule commandblockoutput false
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 air 1 0
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 4：C 组：replaceitem entity ----------
+block(type=stone_button, pos=(0, 2, 25), states=["facing_direction"=1])
+chain entity(pos=(0, 1, 25), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /kill @e[type=armor_stand,name=vp7]
+    /summon armor_stand vp7 ~3 ~-0.5 ~2
+    /summon armor_stand vp7 ~6 ~-0.5 ~2
+    cb(delay=2)
+    /execute positioned ~1 ~-0.5 ~2 run tag @e[type=armor_stand,r=1] add vp7s
+    /replaceitem entity @e[type=armor_stand,name=vp7,tag=!vp7s] slot.weapon.mainhand 0 stone
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C01 空格子放 5 个钻石"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C01 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C02 再放完全相同的"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C02 快捷栏 0：5 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=10,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C02 快捷栏 0：10 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C03 有东西，keep"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 keep stone 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C03 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C04 空格子，keep"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 keep diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C04 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C05 有东西，destroy"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 destroy stone 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=stone,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C05 快捷栏 0：1 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C06 有东西，放空气"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C06 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C07 空格子，放空气"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C08 快捷栏 9（超出）"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 9 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"C08 有钻石"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C09 背包 26（最后一格）"}]}
+    /replaceitem entity @a[tag=vp7] slot.inventory 26 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.inventory,slot=26}] run tellraw @a {"rawtext":[{"text":"C09 背包 26：1 个"}]}
+    cb(facing=north)
+    /gamerule commandblockoutput false
+    cb(facing=east)
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C10 背包 27（超出）"}]}
+    /replaceitem entity @a[tag=vp7] slot.inventory 27 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C10 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"C10 有钻石"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C11 65 个钻石"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 65
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C11 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C11 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=64,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C11 快捷栏 0：64 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=65,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C11 快捷栏 0：65 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C12 2 把剑放一格"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond_sword 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C12 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C12 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,quantity=2,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C12 快捷栏 0：2 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 5 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C13 0 个钻石"}]}
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C13 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C13 快捷栏 0：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"C13 快捷栏 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C14 主手"}]}
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C14 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.weapon.mainhand,slot=0}] run tellraw @a {"rawtext":[{"text":"C14 主手：5 个"}]}
+    cb(facing=north)
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.hotbar}] run tellraw @a {"rawtext":[{"text":"C14 在快捷栏里"}]}
+    cb(facing=west)
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C15 副手放钻石"}]}
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C15 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.weapon.offhand,slot=0}] run tellraw @a {"rawtext":[{"text":"C15 副手：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C16 头上放钻石"}]}
+    /replaceitem entity @a[tag=vp7] slot.armor.head 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C16 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=1,location=slot.armor.head,slot=0}] run tellraw @a {"rawtext":[{"text":"C16 头：1 个"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.armor.head,slot=0}] run tellraw @a {"rawtext":[{"text":"C16 头：5 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C17 头上放靴子"}]}
+    /replaceitem entity @a[tag=vp7] slot.armor.head 0 iron_boots
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C17 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=iron_boots,quantity=1,location=slot.armor.head,slot=0}] run tellraw @a {"rawtext":[{"text":"C17 头：1 个"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C18 末影箱"}]}
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C18 成功"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5,location=slot.enderchest,slot=0}] run tellraw @a {"rawtext":[{"text":"C18 末影箱 0：5 个"}]}
+    /gamerule commandblockoutput false
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 air 1 0
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C19 盔甲架的主手"}]}
+    /replaceitem entity @e[type=armor_stand,name=vp7,tag=vp7s] slot.weapon.mainhand 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C19 成功"}]}
+    /execute if entity @e[type=armor_stand,name=vp7,hasitem={item=diamond,location=slot.weapon.mainhand}] run tellraw @a {"rawtext":[{"text":"C19 主手有钻石"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /clear @a[tag=vp7]
+    cb(facing=east)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C20 盔甲架的快捷栏"}]}
+    /replaceitem entity @e[type=armor_stand,name=vp7,tag=vp7s] slot.hotbar 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C20 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @e[type=armor_stand,name=vp7,tag=vp7s] slot.weapon.mainhand 0 air
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C21 两个盔甲架，一个空手一个有石头，keep"}]}
+    /replaceitem entity @e[type=armor_stand,name=vp7] slot.weapon.mainhand 0 keep emerald
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C21 成功"}]}
+    /execute if entity @e[type=armor_stand,name=vp7,hasitem={item=emerald}] run tellraw @a {"rawtext":[{"text":"C21 空手的拿到了"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C22 没有符合的实体"}]}
+    /replaceitem entity @e[tag=vp7_none] slot.weapon.mainhand 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C22 成功"}]}
+    /gamerule commandblockoutput false
+    /kill @e[type=armor_stand,name=vp7]
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 5：D 组：replaceitem block ----------
+block(type=stone_button, pos=(0, 2, 31), states=["facing_direction"=1])
+chain block(pos=(0, 1, 31), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /fill ~-6 ~ ~2 ~16 ~ ~2 air
+    /setblock ~-7 ~ ~2 chest
+    /setblock ~-5 ~ ~2 stone
+    /setblock ~-4 ~ ~2 hopper
+    /setblock ~-3 ~ ~2 furnace
+    /setblock ~-2 ~ ~2 barrel
+    /setblock ~-1 ~ ~2 chest
+    /setblock ~1 ~ ~2 chest
+    /setblock ~2 ~ ~2 chest
+    /setblock ~5 ~ ~2 chest
+    /setblock ~5 ~ ~2 chest
+    cb(delay=5)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D01 箱子空格子放 5 个钻石"}]}
+    /replaceitem block ~-19 ~ ~2 slot.container 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D02 再放完全相同的"}]}
+    /replaceitem block ~-22 ~ ~2 slot.container 0 diamond 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D03 有东西，keep"}]}
+    /replaceitem block ~-25 ~ ~2 slot.container 0 keep stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D04 空格子，keep"}]}
+    /replaceitem block ~-28 ~ ~2 slot.container 1 keep stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D05 有东西，放空气"}]}
+    /replaceitem block ~-31 ~ ~2 slot.container 1 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 空格子，放空气"}]}
+    /replaceitem block ~-34 ~ ~2 slot.container 2 air
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 箱子 26（最后一格）"}]}
+    /replaceitem block ~-37 ~ ~2 slot.container 26 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D08 箱子 27（超出）"}]}
+    cb(facing=west)
+    /replaceitem block ~-39 ~ ~3 slot.container 27 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D09 石头"}]}
+    /replaceitem block ~-33 ~ ~3 slot.container 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D10 空气"}]}
+    /replaceitem block ~-29 ~ ~3 slot.container 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D11 漏斗 4（最后一格）"}]}
+    /replaceitem block ~-25 ~ ~3 slot.container 4 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D12 漏斗 5（超出）"}]}
+    /replaceitem block ~-22 ~ ~3 slot.container 5 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D13 熔炉 0"}]}
+    /replaceitem block ~-17 ~ ~3 slot.container 0 iron_ore
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D14 熔炉 2（产物格）"}]}
+    /replaceitem block ~-14 ~ ~3 slot.container 2 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D15 木桶 26"}]}
+    /replaceitem block ~-9 ~ ~3 slot.container 26 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D16 65 个钻石"}]}
+    /replaceitem block ~-4 ~ ~3 slot.container 0 diamond 65
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D17 箱子用 slot.hotbar"}]}
+    /replaceitem block ~2 ~ ~3 slot.hotbar 0 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D18 两个相邻的箱子，从西边的放 27"}]}
+    /replaceitem block ~11 ~ ~3 slot.container 27 diamond
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D18 成功"}]}
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# ---------- 按钮 6：E 组：选择器 hasitem ----------
+block(type=stone_button, pos=(0, 2, 37), states=["facing_direction"=1])
+chain hasitem(pos=(0, 1, 37), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== E 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.hotbar 0 diamond 3 0
+    /replaceitem entity @a[tag=vp7] slot.inventory 4 diamond 2 0
+    /replaceitem entity @a[tag=vp7] slot.weapon.offhand 0 arrow 4 0
+    /replaceitem entity @a[tag=vp7] slot.armor.head 0 iron_helmet 1 0
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 emerald 3 0
+    /replaceitem entity @a[tag=vp7] slot.hotbar 1 diamond_sword 1 100
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"E01 两格钻石，3 个加 2 个：数量按总数还是按格"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=5}] run tellraw @a {"rawtext":[{"text":"E01 quantity=5 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3}] run tellraw @a {"rawtext":[{"text":"E01 quantity=3 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=2}] run tellraw @a {"rawtext":[{"text":"E01 quantity=2 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond}] run tellraw @a {"rawtext":[{"text":"E01 不写数量成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E02 数量的写法"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=4..6}] run tellraw @a {"rawtext":[{"text":"E02 4..6 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=..4}] run tellraw @a {"rawtext":[{"text":"E02 ..4 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=6..}] run tellraw @a {"rawtext":[{"text":"E02 6.. 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=!5}] run tellraw @a {"rawtext":[{"text":"E02 !5 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=!3}] run tellraw @a {"rawtext":[{"text":"E02 !3 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=!4..6}] run tellraw @a {"rawtext":[{"text":"E02 !4..6 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E03 没有的物品"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=bedrock,quantity=0}] run tellraw @a {"rawtext":[{"text":"E03 quantity=0 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=bedrock,quantity=..3}] run tellraw @a {"rawtext":[{"text":"E03 ..3 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=bedrock,quantity=!0}] run tellraw @a {"rawtext":[{"text":"E03 !0 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=0}] run tellraw @a {"rawtext":[{"text":"E03 有钻石时 quantity=0 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E04 不写位置，会不会找到"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=arrow}] run tellraw @a {"rawtext":[{"text":"E04 副手的箭：会"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=iron_helmet}] run tellraw @a {"rawtext":[{"text":"E04 头上的头盔：会"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=emerald}] run tellraw @a {"rawtext":[{"text":"E04 末影箱的绿宝石：会"}]}
+    /tellraw @a {"rawtext":[{"text":"E05 位置和格子"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar}] run tellraw @a {"rawtext":[{"text":"E05 slot.hotbar 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,quantity=3,location=slot.hotbar}] run tellraw @a {"rawtext":[{"text":"E05 slot.hotbar 里 3 个成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"E05 slot.hotbar slot=0 成立"}]}
+    cb(facing=north)
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar,slot=1}] run tellraw @a {"rawtext":[{"text":"E05 slot.hotbar slot=1 成立"}]}
+    cb(facing=west)
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar,slot=0..3}] run tellraw @a {"rawtext":[{"text":"E05 slot=0..3 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar,slot=!0}] run tellraw @a {"rawtext":[{"text":"E05 slot=!0 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.inventory,slot=4}] run tellraw @a {"rawtext":[{"text":"E05 slot.inventory slot=4 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,location=slot.hotbar,slot=9}] run tellraw @a {"rawtext":[{"text":"E05 slot.hotbar slot=9 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E06 数据值 100 的剑"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword}] run tellraw @a {"rawtext":[{"text":"E06 不写 data 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=0}] run tellraw @a {"rawtext":[{"text":"E06 data=0 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=100}] run tellraw @a {"rawtext":[{"text":"E06 data=100 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond_sword,data=-1}] run tellraw @a {"rawtext":[{"text":"E06 data=-1 成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E07 空气"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=air,location=slot.hotbar,slot=5}] run tellraw @a {"rawtext":[{"text":"E07 空格子 item=air 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=air,location=slot.hotbar,slot=0}] run tellraw @a {"rawtext":[{"text":"E07 有东西的格子 item=air 成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=air}] run tellraw @a {"rawtext":[{"text":"E07 不写位置成立"}]}
+    /tellraw @a {"rawtext":[{"text":"E08 多个条件"}]}
+    /execute if entity @a[tag=vp7,hasitem=[{item=diamond},{item=arrow}]] run tellraw @a {"rawtext":[{"text":"E08 钻石和箭：成立"}]}
+    /execute if entity @a[tag=vp7,hasitem=[{item=diamond},{item=bedrock}]] run tellraw @a {"rawtext":[{"text":"E08 钻石和基岩：成立"}]}
+    /execute if entity @a[tag=vp7,hasitem={item=diamond,slot=0}] run tellraw @a {"rawtext":[{"text":"E08 写 slot 不写 location：成立"}]}
+    /execute if entity @a[tag=vp7,hasitem=!{item=bedrock}] run tellraw @a {"rawtext":[{"text":"E08 hasitem=! 基岩：成立"}]}
+    /gamerule commandblockoutput false
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 air 1 0
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== E 组结束 ====
+
+# ---------- 按钮 7：F 组：enchant ----------
+block(type=stone_button, pos=(0, 2, 45), states=["facing_direction"=1])
+chain enchant(pos=(0, 1, 45), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== F 组开始，等到「结束」再按下一个 ====
+    /execute unless entity @a[tag=vp7] run tellraw @a {"rawtext":[{"text":"还没有按「准备」，这一组不会有结果"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F01 空手"}]}
+    /enchant @a[tag=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F01 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F02 剑，锋利 3"}]}
+    /enchant @a[tag=vp7] sharpness 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F02 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /enchant @a[tag=vp7] sharpness 3
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F03 已有锋利 3，再加锋利 3"}]}
+    /enchant @a[tag=vp7] sharpness 3
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F03 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /enchant @a[tag=vp7] sharpness 3
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F04 已有锋利 3，加锋利 2"}]}
+    /enchant @a[tag=vp7] sharpness 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F04 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /enchant @a[tag=vp7] sharpness 3
+    cb(facing=north)
+    /gamerule commandblockoutput true
+    cb(facing=west)
+    /tellraw @a {"rawtext":[{"text":"F05 已有锋利 3，加锋利 5"}]}
+    /enchant @a[tag=vp7] sharpness 5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F05 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F06 锋利 6（超过上限）"}]}
+    /enchant @a[tag=vp7] sharpness 6
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F06 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F07 锋利 0"}]}
+    /enchant @a[tag=vp7] sharpness 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F07 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /enchant @a[tag=vp7] sharpness 1
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F08 已有锋利，加亡灵杀手"}]}
+    /enchant @a[tag=vp7] smite 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F08 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F09 剑，保护 1"}]}
+    /enchant @a[tag=vp7] protection 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F09 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F10 钻石，锋利 1"}]}
+    /enchant @a[tag=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F10 成功"}]}
+    cb(facing=north)
+    /gamerule commandblockoutput false
+    cb(facing=east)
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 book 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F11 书，锋利 1"}]}
+    /enchant @a[tag=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F11 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 enchanted_book 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F12 附魔书，锋利 1"}]}
+    /enchant @a[tag=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F12 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_axe 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F13 斧，锋利 1"}]}
+    /enchant @a[tag=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F13 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_pickaxe 1 0
+    /enchant @a[tag=vp7] fortune 1
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F14 镐，已有时运，加精准采集"}]}
+    /enchant @a[tag=vp7] silk_touch 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F14 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 bow 1 0
+    /enchant @a[tag=vp7] infinity 1
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F15 弓，已有无限，加经验修补"}]}
+    /enchant @a[tag=vp7] mending 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F15 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_chestplate 1 0
+    cb(facing=north)
+    /enchant @a[tag=vp7] protection 1
+    cb(facing=west)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F16 胸甲，已有保护，加火焰保护"}]}
+    /enchant @a[tag=vp7] fire_protection 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F16 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F17 剑，经验修补"}]}
+    /enchant @a[tag=vp7] mending
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F17 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 diamond_sword 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F18 剑，数字 id 9"}]}
+    /enchant @a[tag=vp7] 9 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F18 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 carrot_on_a_stick 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F19 胡萝卜钓竿，耐久 1"}]}
+    /enchant @a[tag=vp7] unbreaking 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F19 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 shears 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F20 剪刀，效率 1"}]}
+    /enchant @a[tag=vp7] efficiency 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F20 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 shield 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F21 盾牌，耐久 1"}]}
+    /enchant @a[tag=vp7] unbreaking 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F21 成功"}]}
+    cb(facing=north)
+    /gamerule commandblockoutput false
+    cb(facing=east)
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 elytra 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F22 鞘翅，经验修补"}]}
+    /enchant @a[tag=vp7] mending 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F22 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /replaceitem entity @a[tag=vp7] slot.weapon.mainhand 0 carved_pumpkin 1 0
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F23 雕刻南瓜，绑定诅咒"}]}
+    /enchant @a[tag=vp7] binding 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F23 成功"}]}
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /summon armor_stand vp7 ~-12 ~-0.5 ~6
+    /replaceitem entity @e[type=armor_stand,name=vp7] slot.weapon.mainhand 0 diamond_sword
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"F24 对盔甲架附魔"}]}
+    /enchant @e[type=armor_stand,name=vp7] sharpness 1
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"F24 成功"}]}
+    /gamerule commandblockoutput false
+    /kill @e[type=armor_stand,name=vp7]
+    /gamerule commandblockoutput false
+    /clear @a[tag=vp7]
+    /kill @e[type=item,r=60]
+    /gamerule commandblockoutput true
+    /say ==== F 组结束 ====
+
+# ---------- 按钮 8：清理 ----------
+block(type=stone_button, pos=(0, 2, 50), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 50), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /replaceitem entity @a[tag=vp7] slot.enderchest 0 air 1 0
+    /clear @a[tag=vp7]
+    /fill ~-4 ~ ~-17 ~18 ~ ~-17 air
+    /kill @e[type=armor_stand,name=vp7]
+    /kill @e[type=item,r=100]
+    /tag @a[tag=vp7] remove vp7
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

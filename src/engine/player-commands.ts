@@ -1,11 +1,11 @@
-import { floorVec, isCoordToken, readCoords, syntax, trace } from './args.ts';
+import { floorVec, isCoordToken, readCoords, syntax, tooBig, tooSmall, trace } from './args.ts';
 import type { Vec3 } from '../language/types.ts';
-import { ENCHANT_DATA, ENCHANT_NAMES, conflictWith, enchantById } from './enchant-data.ts';
+import { ENCHANT_DATA, ENCHANT_NAMES, canEnchant, conflictWith, enchantById } from './enchant-data.ts';
 import { keyFor } from './inventory.ts';
 import { captureStructure, normalizeStructureName, placeStructure, turnedSize, WORLD_BOTTOM, WORLD_TOP, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, feedback, label, refuse, type Entity, type Env } from './types.ts';
+import { CommandError, ctxDim, feedback, label, refuse, shownName, type Entity, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 const isPlayer = (e: Entity) => e.type === 'minecraft:player';
@@ -52,33 +52,43 @@ export function enchant(cmd: Cmd): number {
     name = byId;
   } else if (ENCHANTS.has(raw)) name = raw;
   else throw syntax(`enchant: unknown enchantment "${raw}"`);
-  const level = tokens[3] ? int(tokens[3].text, 'level', 1, 32767) : 1;
+  const level = tokens[3] ? int(tokens[3].text, 'level', -2147483648, 2147483647) : 1;
   const max = ENCHANT_DATA[name].max;
-  if (level > max) throw failed(`enchant: level ${level} is too high for ${name} (maximum ${max})`);
-  const targets = players(tokens[1].text, cmd);
+  if (level < 1) return refuse(env, tooSmall(level, 1));
+  if (level > max) {
+    // The game prints both lines (probe pack 07).
+    refuse(env, tooBig(level, max));
+    return refuse(env, `${name.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} does not support level ${level}`);
+  }
+  // Not only players: an armor stand works too.
+  const targets = resolveTargets(tokens[1].text, ctx, env.world);
   if (!targets.length) return noPlayers(cmd, 'enchant', tokens[1].text);
   let done = 0;
-  let reason = 'no target holds an item';
+  let reason = '';
   for (const p of targets) {
     const item = p.items[keyFor(p, 'slot.weapon.mainhand', 0)];
     if (!item) {
+      reason = `${shownName(p)} is not holding an item`;
       trace(env, ctx, `enchant: ${label(p)} holds no item`, 'failed');
       continue;
     }
-    const map = ((item.components['minecraft:enchantments'] as Record<string, number> | undefined) ??= {});
-    const clash = conflictWith(name, Object.keys(map));
-    if (clash) {
-      reason = `${name} cannot be combined with ${clash} on ${item.id.replace('minecraft:', '')}`;
-      trace(env, ctx, `enchant: ${label(p)}: ${reason}`, 'failed');
+    const old = (item.components['minecraft:enchantments'] as Record<string, number> | undefined) ?? {};
+    const clash = conflictWith(name, Object.keys(old));
+    // A level can only go up (probe pack 07, F03 to F05).
+    const why = !canEnchant(item.id, name) ? `${item.id.replace('minecraft:', '')} does not take ${name}`
+      : clash ? `${name} cannot be combined with ${clash} on ${item.id.replace('minecraft:', '')}`
+        : (old[name] ?? 0) >= level ? `the item already has ${name} ${old[name]}` : '';
+    if (why) {
+      reason = `The selected enchantment can't be added to the target item: ${shownName(p)}`;
+      trace(env, ctx, `enchant: ${label(p)}: ${why}`, 'failed');
       continue;
     }
-    map[name] = level;
+    item.components['minecraft:enchantments'] = { ...old, [name]: level };
+    feedback(env, `Enchanting succeeded for ${shownName(p)}`);
     change(env, p, `${item.id} enchanted: ${name} ${level}`);
     done++;
   }
-  if (!done) throw failed(`enchant: ${reason}`);
-  trace(env, ctx, 'enchant: whether the item can take this enchantment at all is not checked', 'unimplemented');
-  return done;
+  return done || refuse(env, reason);
 }
 const MODES: Record<string, string> = {
   survival: 'survival', s: 'survival', '0': 'survival', creative: 'creative', c: 'creative', '1': 'creative',

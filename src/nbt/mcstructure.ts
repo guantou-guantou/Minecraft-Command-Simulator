@@ -10,6 +10,10 @@ import { byte, compound, float, int, list, long, readNbt, short, string, writeNb
 export const BLOCK_VERSION = 18168865;
 const CB_VERSION = 45;
 
+const FURNACES: Record<string, string> = {
+  'minecraft:furnace': 'Furnace', 'minecraft:lit_furnace': 'Furnace', 'minecraft:blast_furnace': 'BlastFurnace', 'minecraft:lit_blast_furnace': 'BlastFurnace',
+  'minecraft:smoker': 'Smoker', 'minecraft:lit_smoker': 'Smoker',
+};
 export const CONTAINERS: Record<string, string> = {
   'minecraft:chest': 'Chest', 'minecraft:trapped_chest': 'Chest', 'minecraft:barrel': 'Barrel', 'minecraft:hopper': 'Hopper',
   'minecraft:dispenser': 'Dispenser', 'minecraft:dropper': 'Dropper', 'minecraft:shulker_box': 'ShulkerBox', 'minecraft:undyed_shulker_box': 'ShulkerBox',
@@ -50,7 +54,8 @@ export function blockEntityOf(b: BlockData, at: Vec3): Nbt | null {
       conditionalMode: byte(b.states.conditional_bit === true ? 1 : 0), id: string('CommandBlock'), ...pos,
     });
   }
-  const kind = CONTAINERS[b.id];
+  // Furnaces are only written when a command put something into them; the block entity of a file is kept as it is.
+  const kind = CONTAINERS[b.id] ?? (b.items && Object.keys(b.items).length ? FURNACES[b.id] : undefined);
   if (kind) {
     const items = Object.entries(b.items ?? {}).flatMap(([k, it]) => {
       const m = /:(\d+)$/.exec(k);

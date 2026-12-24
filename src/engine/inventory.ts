@@ -63,7 +63,8 @@ export function clearFrom(e: Entity, id: string | null, data: number, max: numbe
 
 interface HasItem {
   item: string;
-  data: number;
+  /** null: any data value. */
+  data: number | null;
   quantity: string;
   location: string | null;
   slot: string | null;
@@ -88,8 +89,8 @@ function parseHasItem(value: string): HasItem[] {
     }
     if (!args.item) throw new CommandError('syntax_error', 'hasitem requires item=...');
     if (args.slot !== undefined && !args.location) throw new CommandError('syntax_error', 'hasitem: slot requires location');
-    const data = args.data !== undefined ? Number(args.data) : -1;
-    if (!Number.isInteger(data)) throw new CommandError('syntax_error', 'hasitem: data must be an integer');
+    const data = args.data !== undefined ? Number(args.data) : null;
+    if (data !== null && !Number.isInteger(data)) throw new CommandError('syntax_error', 'hasitem: data must be an integer');
     return { item: normalizeId(args.item), data, quantity: args.quantity ?? '1..', location: args.location ?? null, slot: args.slot ?? null };
   });
 }
@@ -105,10 +106,10 @@ export function hasItemFilter(value: string): (e: Entity) => boolean {
         keys = Array.from({ length: size }, (_, i) => i)
           .filter((i) => !c.slot || inRange(i, c.slot))
           .map((i) => keyFor(e, c.location!, i));
-      } else keys = Object.keys(e.items);
+      } else keys = Object.keys(e.items).filter((k) => !k.startsWith('slot.enderchest:')); // hands and armor count, the ender chest does not (probe pack 07, E04)
       const count = keys.reduce((n, k) => {
         const it = e.items[k];
-        return it && it.id === c.item && (c.data < 0 || it.data === c.data) ? n + it.count : n;
+        return it && it.id === c.item && (c.data === null || it.data === c.data) ? n + it.count : n;
       }, 0);
       return inRange(count, c.quantity);
     });
