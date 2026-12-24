@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { serverFields } from '../src/plugins/importer/yamlServer.ts';
 
@@ -28,7 +28,7 @@ withTerm: true
     serverNumber: '12345678',
     serverId: '998877',
     serverPassword: 'secret',
-    file: '/tmp/mc-yaml/build.bdx',
+    file: resolve('/tmp/mc-yaml/build.bdx'), // with a drive letter on Windows
     at: [1, 64, -2],
     signMode: 'skip',
     withTerm: true,
