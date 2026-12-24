@@ -83,14 +83,15 @@ const floatTooltip = showTooltip.compute([hintField], (state): Tooltip | null =>
 /** A fixed strip under the editor: it never covers code, and its height only changes with the number of usages. */
 const hintBar = showPanel.of((view: EditorView): Panel => {
   const dom = el('div', 'cm-hintbar');
-  let shown: Hint | null | undefined;
-  const paint = (h: Hint | null) => {
+  let shown: Hint | string | undefined;
+  const paint = (state: EditorState) => {
+    const h = state.field(hintField) ?? state.phrase('Put the cursor in a command to see its syntax');
     if (h === shown) return;
     shown = h;
-    dom.replaceChildren(h ? renderHint(h) : el('div', 'cm-hint cm-hint-idle', ''));
+    dom.replaceChildren(typeof h === 'string' ? el('div', 'cm-hint cm-hint-idle', h) : renderHint(h));
   };
-  paint(view.state.field(hintField));
-  return { dom, update: (u) => paint(u.state.field(hintField)) };
+  paint(view.state);
+  return { dom, update: (u) => paint(u.state) };
 });
 
 export const hintModeExtension = (mode: HintMode): Extension => (mode === 'float' ? floatTooltip : mode === 'bar' ? hintBar : []);

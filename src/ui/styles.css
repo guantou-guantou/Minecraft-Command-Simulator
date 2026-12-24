@@ -2,9 +2,11 @@
 :root {
   --bg: #1e1e1e; --bg-1: #252526; --bg-2: #2b2b2b; --bg-side: #1f1f1f; --bg-inset: #181818; --bg-card: #2a2a2a; --bg-3: #3a3a3a; --bg-hover: #4a4a4a; --bg-row: #2a2d2e;
   --line-dark: #111; --line: #333; --line-soft: #262626; --line-strong: #4a4a4a;
-  --fg: #dcdcdc; --fg-strong: #eee; --fg-max: #fff; --fg-dim: #aaa; --fg-mute: #7c7c7c;
+  --fg: #dcdcdc; --fg-strong: #eee; --fg-max: #fff; --fg-dim: #aaa; --fg-mute: #929292;
   --danger: #f14c4c; --danger-fg: #ff8b8b; --warn-fg: #ffc66d; --ok-fg: #7fd18b; --info-fg: #8cc8ff;
   --accent: #178a79; --accent-hover: #1fa591; --select-bg: #12423b; --select-bg-soft: #12423b88; --select-line: #4ec9b0;
+  /* Consolas is not on a Mac or a phone; without Menlo the code fell back to Courier New there. */
+  --mono: Consolas, "SF Mono", Menlo, "Courier New", monospace;
   --bg-panel: var(--bg-1); --border: var(--line-dark);
 }
 :root { color-scheme: dark; font-family: system-ui, "Microsoft YaHei", sans-serif; font-size: 13px; }
@@ -35,7 +37,7 @@ button:disabled { opacity: .4; }
 .slashbar span { flex: 1; }
 .diags { max-height: 70px; overflow: auto; background: #2a1a1a; color: var(--danger-fg); padding: 2px 8px; font-size: 12px; }
 .diags div { cursor: pointer; }
-.row { padding: 2px 8px; border-bottom: 1px solid var(--line-soft); font-family: Consolas, monospace; font-size: 12px; cursor: pointer; }
+.row { padding: 2px 8px; border-bottom: 1px solid var(--line-soft); font-family: var(--mono); font-size: 12px; cursor: pointer; }
 .row:hover { background: var(--bg-row); }
 .row .t { color: var(--fg-mute); margin-right: 6px; }
 .row .l { color: #6af; margin-right: 6px; }
@@ -49,8 +51,8 @@ th, td { text-align: left; padding: 2px 8px; border-bottom: 1px solid var(--line
 th { color: var(--fg-dim); font-weight: normal; position: sticky; top: 0; background: var(--bg-1); }
 .tag { background: var(--select-bg); border-radius: 8px; padding: 0 6px; margin-right: 3px; }
 .termin { display: flex; gap: 6px; padding: 4px 8px; background: var(--bg-1); }
-.termin input[type=text] { flex: 1; font-family: Consolas, monospace; }
-.chat { font-family: Consolas, "Courier New", monospace; padding: 1px 8px; cursor: pointer; }
+.termin input[type=text] { flex: 1; font-family: var(--mono); }
+.chat { font-family: var(--mono); padding: 1px 8px; cursor: pointer; }
 .chat.error { color: var(--danger-fg); }
 .chat.system { color: var(--fg); }
 .muted { color: var(--fg-mute); padding: 6px 8px; }
@@ -69,7 +71,7 @@ button.on { background: var(--select-bg); }
 .nx .nxrow { display: flex; gap: 4px; align-items: center; margin: 3px 0; flex-wrap: wrap; }
 .nx .nxlabel { width: 120px; color: var(--fg-dim); }
 .nx .nxhead { margin-top: 10px; color: var(--fg-dim); font-size: 12px; }
-.nx .nxbox { width: 100%; background: var(--bg-inset); color: var(--fg); border: 1px solid var(--line-strong); font-family: Consolas, monospace; font-size: 12px; }
+.nx .nxbox { width: 100%; background: var(--bg-inset); color: var(--fg); border: 1px solid var(--line-strong); font-family: var(--mono); font-size: 12px; }
 .nx .nxstatus { margin: 8px 0 2px; padding: 4px 8px; border-radius: 3px; }
 .nx .nxstatus.ok { background: #1e3a24; color: var(--ok-fg); }
 .nx .nxstatus.bad { background: #3a1e1e; color: var(--danger-fg); }
@@ -105,7 +107,7 @@ canvas.pcanvas { border: 1px solid var(--line); cursor: grab; touch-action: none
 .editor.eol .cm-line > br:only-child { display: none; }
 .cm-errline { background: #5a1d1d55; }
 .cm-gutterElement.cm-err-num { color: var(--danger-fg) !important; font-weight: bold; }
-.cm-gutterElement.cm-cur-num { color: var(--warn-fg) !important; }.cm-hint { padding: 3px 8px; font: 12px/18px Consolas, "Courier New", monospace; max-width: 640px; }
+.cm-gutterElement.cm-cur-num { color: var(--warn-fg) !important; }.cm-hint { padding: 3px 8px; font: 12px/18px var(--mono); max-width: 640px; }
 .cm-hint-title { font-weight: bold; color: #dcdcaa; }
 .cm-hint-slash, .cm-hint-lit { color: #569cd6; }
 .cm-hint-arg { color: #9cdcfe; }
@@ -138,7 +140,7 @@ tr { vertical-align: top; }
 .pcardhead { display: flex; justify-content: space-between; align-items: center; color: var(--fg); }
 .cm-hintbar { background: #1f1f1f; border-top: 1px solid #333; min-height: 24px; max-height: 64px; overflow-y: auto; }
 .cm-hintbar .cm-hint { max-width: none; }
-.cm-hint-idle { min-height: 18px; }
+.cm-hint-idle { min-height: 18px; color: var(--fg-mute); font-family: inherit; }
 .aipane { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
 .aihead { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .aifile { margin-left: auto; opacity: 0.8; font-size: 12px; }
@@ -165,7 +167,7 @@ tr { vertical-align: top; }
 .md ul, .md ol { margin: 4px 0; padding-left: 20px; }
 .md li { margin: 1px 0; }
 .md li[style] { list-style-type: circle; }
-.md code { padding: 0 3px; border-radius: 3px; background: rgba(127, 127, 127, 0.25); font-family: Consolas, monospace; font-size: 0.95em; }
+.md code { padding: 0 3px; border-radius: 3px; background: rgba(127, 127, 127, 0.25); font-family: var(--mono); font-size: 0.95em; }
 .md blockquote { margin: 4px 0; padding: 0 8px; border-left: 3px solid rgba(127, 127, 127, 0.5); opacity: 0.9; }
 .md hr { border: none; border-top: 1px solid rgba(127, 127, 127, 0.5); margin: 6px 0; }
 .md .mdh { font-weight: bold; margin: 8px 0 2px; }
@@ -192,7 +194,7 @@ tr { vertical-align: top; }
 .pftable th, .pftable td { padding: 2px 6px; border-bottom: 1px solid var(--line); text-align: right; }
 .pftable th:nth-child(2), .pftable td:nth-child(2) { text-align: left; }
 .pftable tbody tr:hover { background: var(--bg-row); }
-.pfcmd { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, monospace; }
+.pfcmd { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .pfbar { display: inline-block; height: 8px; background: #4a8; vertical-align: middle; }
 
 .icon { vertical-align: -3px; flex: none; }
@@ -242,7 +244,8 @@ tr { vertical-align: top; }
 .scriptoutline summary { cursor: pointer; color: var(--fg-strong); padding: 4px 2px; overflow-wrap: anywhere; }
 .scriptoutline details .outline { padding: 4px 0 2px 12px; }
 .outlineitem span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.outlineitem .muted { font-variant-numeric: tabular-nums; flex: none; }
+.outlineitem .muted { font-variant-numeric: tabular-nums; flex: none; padding: 0; }
+.outlinehead .muted { padding: 0 4px; }
 .outline { display: flex; flex-direction: column; gap: 8px; }
 .outlinehead { color: var(--fg-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 2px; }
 .outlineitem { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; }
@@ -267,7 +270,7 @@ tr { vertical-align: top; }
 .confirmcard { padding: 4px 2px; }
 .confirmcard h4 { margin: 4px 0 6px; }
 .confirmcard .proptable th { width: 28%; }
-.degradedlist { font-family: Consolas, monospace; font-size: 12px; max-height: 160px; overflow: auto; margin: 4px 0; background: var(--bg-inset); padding: 4px 6px; border-radius: 3px; }
+.degradedlist { font-family: var(--mono); font-size: 12px; max-height: 160px; overflow: auto; margin: 4px 0; background: var(--bg-inset); padding: 4px 6px; border-radius: 3px; }
 .resultview { margin: 8px 0; }
 .resgroup { margin: 6px 0; }
 .reshead { display: flex; align-items: center; gap: 6px; }
@@ -595,7 +598,7 @@ a.startlink { text-decoration: none; }
 .keyboard .mobilenav { display: none !important; }
 .keyboard .keyrow { display: flex; }
 .keyrow { flex: none; gap: 5px; padding: 5px 6px; overflow-x: auto; background: var(--bg-2); border-top: 1px solid var(--border); scrollbar-width: none; }
-.keyrow button { flex: none; min-width: 38px; min-height: 38px; font: 15px Consolas, monospace; }
+.keyrow button { flex: none; min-width: 38px; min-height: 38px; font: 15px var(--mono); }
 /* Rows of view options scroll sideways instead of pushing the picture off the screen. */
 .compact .sceneslot .nxrow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .compact .sceneslot .nxrow > * { flex: none; }

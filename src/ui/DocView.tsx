@@ -219,7 +219,7 @@ export function DocView({ group, docs, doc, active, host, compact, layout: store
   const shown = paneState(reveal && s.debugging ? withEditor(layout) : layout, centerWidth);
   const ps = compact ? { ...shown, editor: stored.screen === 'edit', scene: stored.screen === 'view' } : shown;
   useEffect(()=>{if(!s.debugging)setReveal(false);},[s.debugging]);
-  const debug=useDebugger(s,bp,active,s.invalid||!!diagnostics.length,text,name,line=>{
+  const debug=useDebugger(s,bp,active,diagnostics.length,text,name,line=>{
     if(s.debugging && !ps.editor && !compact){
       setReveal(true);
       const target=project?.locate(line);

@@ -172,7 +172,7 @@ function numbersFor(state: EditorState): string[] {
 const theme = EditorView.theme(
   {
     '&': { height: '100%', backgroundColor: 'var(--bg)', color: '#d4d4d4', fontSize: '13px' },
-    '.cm-scroller': { fontFamily: 'Consolas, "Courier New", monospace', lineHeight: '18px', overflow: 'auto' },
+    '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '18px', overflow: 'auto' },
     '.cm-content': { caretColor: '#fff', padding: '4px 0 24px' },
     '.cm-line': { padding: '0 8px' },
     '.cm-gutters': { backgroundColor: '#1b1b1b', color: '#777', border: 'none', borderRight: '1px solid #2a2a2a' },
@@ -181,7 +181,7 @@ const theme = EditorView.theme(
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: '#264f78aa !important' },
     '.cm-cursor': { borderLeftColor: '#fff' },
     '.cm-tooltip': { backgroundColor: 'var(--bg-1)', border: '1px solid #454545', color: '#d4d4d4' },
-    '.cm-tooltip-autocomplete ul': { fontFamily: 'Consolas, "Courier New", monospace', fontSize: '12px' },
+    '.cm-tooltip-autocomplete ul': { fontFamily: 'var(--mono)', fontSize: '12px' },
     '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--select-bg)', color: '#fff' },
     '.cm-completionDetail': { color: '#888', marginLeft: '12px', fontStyle: 'normal' },
     '.cm-panels': { backgroundColor: 'var(--bg-1)', color: '#d4d4d4' },
@@ -195,6 +195,7 @@ const theme = EditorView.theme(
 const ZH_PHRASES: Record<string, string> = {
   Find: '查找', Replace: '替换', next: '下一个', previous: '上一个', all: '全部', 'match case': '区分大小写', regexp: '正则', 'by word': '全字匹配',
   replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳到行', go: '跳转',
+  'Put the cursor in a command to see its syntax': '光标放在指令上，这里显示写法',
 };
 
 const TYPE_OF: Record<Candidate['kind'], string> = { command: 'function', keyword: 'keyword', value: 'constant', variable: 'variable', param: 'property' };

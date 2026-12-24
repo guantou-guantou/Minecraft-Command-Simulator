@@ -49,7 +49,7 @@ export function textureCanvas(key: string): HTMLCanvasElement | null {
     g.fillStyle = 'rgba(0,0,0,0.75)';
     g.fillRect(0, 0, 80, 40);
     g.fillStyle = '#ffd34a';
-    g.font = 'bold 28px Consolas, monospace';
+    g.font = 'bold 28px Consolas, Menlo, monospace';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(a, 40, 21);

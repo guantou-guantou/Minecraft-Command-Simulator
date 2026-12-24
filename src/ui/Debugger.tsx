@@ -17,7 +17,7 @@ const reasons:Record<Reason,[string,string]>={
   steps:['达到步数上限，可继续','Step limit · resume to continue'], ticks:['达到刻数上限，可继续','Tick limit · resume to continue']
 };
 
-export function useDebugger(s:SimState,bp:ReturnType<typeof useBreakpoints>,active:boolean,invalid:boolean,
+export function useDebugger(s:SimState,bp:ReturnType<typeof useBreakpoints>,active:boolean,issues:number,
   text:string,name:string,jump:(line:number)=>void,show:(line:number)=>void,select:(key:string)=>void) {
   const zh=useLang()[0]==='zh';
   const cursor=useRef<DebugController | null>(null);
@@ -30,6 +30,7 @@ export function useDebugger(s:SimState,bp:ReturnType<typeof useBreakpoints>,acti
   const driver=cursor.current;
   const busy=!!driver && !driver.reason;
   const stale=s.stale || s.invalid;
+  const invalid=s.invalid || issues>0;
   const pause=(reveal=false)=>{
     if(cursor.current && !cursor.current.reason){
       cancel();
@@ -81,7 +82,7 @@ export function useDebugger(s:SimState,bp:ReturnType<typeof useBreakpoints>,acti
   const local=site && site.file!==name ? 0 : physical;
   const status=!driver?'':stale?(zh?'源码已变更，请重新调试':'Source changed · restart debugging'):
     driver.reason?reasons[driver.reason][zh?0:1]:zh?'调试中':'Running';
-  return {s,bp,zh,driver,busy,stale,invalid,next,local,status,start,pause,stop,reset,jump,select,
+  return {s,bp,zh,driver,busy,stale,invalid,issues,next,local,status,start,pause,stop,reset,jump,select,
     location:physical?(site?.file||name||bp.filename)+':'+physical:'',
     watches,pin,before:before.current};
 }
@@ -95,7 +96,9 @@ export function DebugControls(){
   return <>
     {busy && !stale ? <button data-debug="pause" className="primary" onClick={()=>d.pause(true)}><Icon name="pause" /> {zh?'暂停':'Pause'}</button> :
       <button className={driver?'primary':'debugStart'} data-debug="start" disabled={restart && (d.invalid||!s.checked.length)}
-        title={restart && d.invalid?(zh?'请先解决源码或项目问题':'Resolve source or project issues first'):'F8'} onClick={()=>d.start('continue')}>
+        title={!restart?'F8':d.issues?(zh?`先修好「问题」里的 ${d.issues} 个问题，才能调试`:`Fix the ${d.issues} issue(s) in Problems before debugging`):
+          d.invalid?(zh?'请先解决源码或项目问题':'Resolve source or project issues first'):
+          !s.checked.length?(zh?'先在「命令链」里选择要调试的链':'Choose a chain to debug first'):'F8'} onClick={()=>d.start('continue')}>
         <Icon name={startIcon} /> {restart?(driver?(zh?'重新调试':'Restart'):(zh?'调试':'Debug')):(zh?'继续':'Continue')}</button>}
     {driver && <>
       <button data-debug="step" disabled={busy||restart} title="F10" onClick={()=>d.start('next')}><Icon name="step" /> {zh?'单步':'Step'}</button>

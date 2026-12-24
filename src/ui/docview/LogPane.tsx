@@ -3,7 +3,8 @@ import { useContext, useState } from 'react';
 import type { SimEvent } from '../../engine/types.ts';
 import type { Diagnostic } from '../../language/types.ts';
 import { Icon, type IconName } from '../Icon.tsx';
-import { useT } from '../I18n.tsx';
+import { gameText } from '../gameText.ts';
+import { useLang, useT } from '../I18n.tsx';
 import { FAILED } from './runFailures.ts';
 import type { SimState } from './useSimulation.ts';
 
@@ -25,6 +26,7 @@ interface Props {
 
 export function LogPane({ s, diagnostics, jump }: Props) {
   const t = useT();
+  const [lang] = useLang();
   const debug=useContext(DebugContext);
   const { sim, logFrom, setLogFrom } = s;
   const [logShow, setLogShow] = useState({ trace: true, change: true, effect: true });
@@ -57,7 +59,7 @@ export function LogPane({ s, diagnostics, jump }: Props) {
             <span className="l">{s.running?.label(e.line) ?? `L${e.line}`}</span>
             {e.type === 'trace' && e.status && STATUS[e.status] && <span className="statusmark"><Icon name={STATUS[e.status].icon} size={13} /> {t(STATUS[e.status].key)}</span>}
             {e.type === 'trace'
-              ? `${e.branch ? `[${e.branch}] ` : ''}${e.message}`
+              ? `${e.branch ? `[${e.branch}] ` : ''}${gameText(e.message, lang)}`
               : e.type === 'change'
                 ? `${e.target}: ${e.what}`
                 : `particle ${e.id} at (${e.pos.map((n: number) => +n.toFixed(2)).join(', ')})`}

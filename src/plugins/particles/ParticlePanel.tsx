@@ -170,7 +170,7 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
       const step = niceStep(pxPerUnit(view, w, h, radius));
       const lines = gridLines(center, step, 20, tab.plane);
       for (const l of lines) line(l.a, l.b, l.origin ? '#6a5a2a' : l.major ? '#3c3c3c' : '#262626');
-      g.font = '10px Consolas, monospace';
+      g.font = '10px Consolas, Menlo, monospace';
       g.fillStyle = '#8a8a8a';
       g.textBaseline = 'middle';
       const label = (pos: Vec3, text: string) => {
@@ -220,7 +220,7 @@ function ParticleView({ ctx, tab, dims, onPatch, onClose }: { ctx: PluginContext
       g.lineTo(q.x + 14, q.y);
       g.stroke();
       const text = `${fmtCoord(tab.picked.pos[0])}, ${fmtCoord(tab.picked.pos[1])}, ${fmtCoord(tab.picked.pos[2])}`;
-      g.font = '12px Consolas, monospace';
+      g.font = '12px Consolas, Menlo, monospace';
       g.textBaseline = 'alphabetic';
       const tw = g.measureText(text).width;
       const bx = Math.min(w - tw - 8, Math.max(2, q.x + 12));
