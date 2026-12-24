@@ -14,7 +14,9 @@ test('a real .mcstructure becomes a script that parses without errors', () => {
   assert.match(r.text, /^# Converted from test_structure\.mcstructure/);
   assert.deepEqual([r.stats.chains, r.stats.commandBlocks, r.stats.fills], [1, 1, 3]);
   assert.equal(programOf(r.text).diagnostics.length, 0);
-  assert.ok(r.notes.some((n) => /conditional/.test(n)));
+  // Its only command block is conditional, and a chain can start with one.
+  assert.match(r.text, /cb\([^)]*conditional=true/);
+  assert.ok(!r.notes.some((n) => /conditional/.test(n)));
 });
 
 test('the offset moves the structure and fills can be switched off', () => {

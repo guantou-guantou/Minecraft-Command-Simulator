@@ -109,11 +109,23 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
   const cells = allCells.filter((c) => c.block.id !== AIR).map((c) => ({ pos: at(c.pos), block: c.block }));
   const stats = { blocks: 0, fills: 0, chains: 0, commandBlocks: 0, blockEntities: 0, entities: 0, items: 0 };
 
-  const isChainCell = (c: BdxCell) => !!c.block.cb && c.block.cb.command.trim() !== '';
+  // A command block without a command is `pass` in a chain. One that stands alone with the settings of a new block stays a plain block(...).
+  const commandCells = new Map(cells.filter((c) => c.block.cb).map((c) => [key(c.pos), c]));
+  const target = (c: BdxCell) => {
+    const t = commandCells.get(key(add(c.pos, DIR_VEC[dirOf(c.block)])));
+    return t && modeOf(t.block) === 'cha' ? t : undefined;
+  };
+  const linked = new Set([...commandCells.values()].flatMap((c) => {
+    const t = target(c);
+    return t ? [c, t] : [];
+  }));
+  const isNew = (b: BlockData) => {
+    const mode = modeOf(b);
+    return !b.cb!.delay && b.cb!.power === (mode === 'cha' ? 'always_on' : 'needs_redstone') && !!b.cb!.firstTick === (mode === 'rep');
+  };
+  const isChainCell = (c: BdxCell) => !!c.block.cb && (c.block.cb.command.trim() !== '' || linked.has(c) || !isNew(c.block));
   const chainCells = cells.filter(isChainCell);
   const rest = cells.filter((c) => !isChainCell(c));
-  const emptyCbs = rest.filter((c) => c.block.cb).length;
-  if (emptyCbs) notes.push(`${emptyCbs} command block(s) without a command are written as plain blocks (block(...)); their command block data is not kept`);
 
   const lines: string[] = [];
   const special: BdxCell[] = [];
@@ -186,10 +198,7 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
       const mode = modeOf(node.block);
       const spec: string[] = [];
       if (mode !== (i === 0 ? 'imp' : 'cha')) spec.push(`mode=${mode}`);
-      if (node.block.states.conditional_bit === true) {
-        if (i === 0) notes.push(`The first command block of chain ${name} at ${vec(node.pos)} is conditional; a script chain cannot start with a conditional block, so the condition was dropped`);
-        else spec.push('conditional=true');
-      }
+      if (node.block.states.conditional_bit === true) spec.push('conditional=true');
       if (cb.power !== (mode === 'cha' ? 'always_on' : 'needs_redstone')) spec.push(`power=${cb.power}`);
       if (cb.delay > 0) spec.push(`delay=${cb.delay}`);
       if (cb.firstTick) spec.push('first_tick=true');
@@ -206,7 +215,7 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
         notes.push(`The command at ${vec(node.pos)} ended with a backslash, which a script would read as a line continuation; it was removed`);
       }
       if (/(^|\s)#/.test(command.replace(/"[^"]*"/g, ''))) notes.push(`The command at ${vec(node.pos)} contains " #" outside quotes, which a script reads as a comment`);
-      chainLines.push(`    /${command}`);
+      chainLines.push(command ? `    /${command}` : '    pass');
       stats.commandBlocks++;
     });
     stats.chains++;

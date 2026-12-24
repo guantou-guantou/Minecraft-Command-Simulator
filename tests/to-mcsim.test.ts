@@ -112,3 +112,36 @@ test('the real sample converts to a script with no diagnostics', () => {
   assert.match(r.text, /oak|grass_block/.test(r.text) ? /grass_block/ : /./);
   assert.equal(new Simulation(p).world.getBlock([1, 65, 1]) !== undefined, true);
 });
+
+test('command blocks of every kind can start a chain, and empty ones become pass', () => {
+  const block = (id: string, conditional: boolean, facing: number, c: ReturnType<typeof cb>): BlockData => ({ id: `minecraft:${id}`, states: { conditional_bit: conditional, facing_direction: facing }, cb: c });
+  const cells: BdxCell[] = [];
+  let z = 0;
+  for (const id of ['command_block', 'repeating_command_block', 'chain_command_block']) {
+    for (const conditional of [true, false]) {
+      for (const power of ['always_on', 'needs_redstone']) {
+        // head, an empty block in the middle, and a block behind it
+        cells.push(at(0, 0, z, block(id, conditional, 5, cb(`say ${z}`, { power, delay: 4 }))));
+        cells.push(at(1, 0, z, block('chain_command_block', true, 5, cb('', { delay: 2 }))));
+        cells.push(at(2, 0, z, block('chain_command_block', false, 5, cb('say end', { power }))));
+        z += 2;
+      }
+    }
+  }
+  cells.push(at(0, 3, 0, block('command_block', true, 1, cb('', { power: 'needs_redstone' })))); // alone, like a new block
+  cells.push(at(0, 3, 4, block('repeating_command_block', false, 1, cb('', { delay: 20 })))); // alone, with settings
+  const r = cellsToMcsim(cells, [], { offset: [0, 0, 0], fills: true, entities: true, source: 'x' });
+  assert.deepEqual(r.notes, []);
+  const p = parse(r.text);
+  assert.deepEqual(p.diagnostics, [], r.text);
+  assert.equal(r.stats.chains, 13);
+  assert.match(r.text, /block\(type=command_block, pos=\(0, 3, 0\)/);
+  const world = new Simulation(p).world;
+  for (const c of cells) {
+    const b = world.getBlockData(c.pos);
+    assert.equal(b.id, c.block.id);
+    assert.deepEqual(b.states, c.block.states);
+    if (c.pos[1] === 3 && c.pos[2] === 0) continue;
+    assert.deepEqual([b.cb!.command, b.cb!.delay, b.cb!.power], [c.block.cb!.command, c.block.cb!.delay, c.block.cb!.power]);
+  }
+});
