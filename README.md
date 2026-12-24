@@ -20,6 +20,7 @@
 
 **验**
 - 桌面调试支持在编辑器或三维命令链设置断点。F9 切换断点，F8 启动或继续，F10 单步。可在检查器监视计分板、实体标签和方块
+- 核心指令按网易版实测核对：选择器、`execute`、记分板、传送、命令方块时序、方块、结构和物品，记录在 [verification/probes](verification/probes)
 - 指令引擎：选择器、`execute`（含按维度的坐标换算）、记分板、骑乘（`ride`）、FMBE / Molang 等；每条指令标明支持程度（完整模拟、检查并记录、仅检查语法）；方块和实体分维度存放
 - `test` 测试块：为脚本编写断言并批量运行
 - 单步执行和性能剖析：逐个命令方块执行，按行统计执行次数、失败次数和耗时
@@ -55,7 +56,9 @@
 
 **桌面版**目前只提供 Windows 版本。
 
-**安卓版**由朋友另外构建,发布在同一个 Releases 页面里,标签以 `Android-v` 开头(`Android-v0.5.1` 的 `MC-Command-Simulator-0.5.1-android.apk`,以及更早的 `Android-v0.4.0`),用法见 [docs/android/README.md](docs/android/README.md)。它不是本仓库的构建流程产出的,版本停在桌面版 0.5.x:没有场景视图和资源包预览、导入到游戏、多维度这些后来的功能。
+**网页版**可以编辑、模拟和导出,手机和平板也能用,不含导入器和 AI 助手。用 `npm run web:dist` 打包后部署到自己的服务器,说明在 [deploy/web](deploy/web)。
+
+**安卓版**由朋友另外构建,发布在同一个 Releases 页面里,标签以 `Android-v` 开头,版本可能比桌面版晚,用法见 [docs/android/README.md](docs/android/README.md)。它不是本仓库的构建流程产出的,版本停在桌面版 0.5.x:没有场景视图和资源包预览、导入到游戏、多维度这些后来的功能。
 
 ## VS Code 扩展
 
