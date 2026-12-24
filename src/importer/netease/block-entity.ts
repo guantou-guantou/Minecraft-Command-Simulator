@@ -20,6 +20,8 @@ export const BlockEntityPacket = {
   BlockEntityData: 56,
   /** 命令方块内容更新 */
   CommandBlockUpdate: 78,
+  /** 结构方块界面关闭时的配置更新（C2S，协议 898） */
+  StructureBlockUpdate: 90,
 } as const;
 
 /** 服务端对单条客户端包的经验上限；超过会被静默丢弃或回 "packet too large"。 */
@@ -429,5 +431,81 @@ export function buildMobEquipment(runtimeId: string, hotbarSlot = 0): Uint8Array
   w.u8(hotbarSlot); // InventorySlot
   w.u8(hotbarSlot); // HotBarSlot
   w.u8(0); // WindowID
+  return w.end();
+}
+
+export interface StructureBlockUpdateSettings {
+  paletteName: string;
+  ignoreEntities: boolean;
+  ignoreBlocks: boolean;
+  allowNonTickingChunks: boolean;
+  size: [number, number, number];
+  offset: [number, number, number];
+  lastEditingPlayerUniqueID: bigint;
+  rotation: number;
+  mirror: number;
+  animationMode: number;
+  animationDuration: number;
+  integrity: number;
+  seed: number;
+  pivot: [number, number, number];
+}
+
+export interface StructureBlockUpdateSpec {
+  position: [number, number, number];
+  structureName: string;
+  /** Protocol 898 keeps the unfiltered name and the filtered display name as two strings. */
+  filteredStructureName: string;
+  dataField: string;
+  includePlayers: boolean;
+  showBoundingBox: boolean;
+  structureBlockType: number;
+  settings: StructureBlockUpdateSettings;
+  redstoneSaveMode: number;
+  shouldTrigger: boolean;
+  waterlogged: boolean;
+}
+
+const writeUBlockPos = (w: Writer, pos: [number, number, number]): void => {
+  w.zigzag(pos[0]);          // signed varint32 x
+  w.varint(pos[1] >>> 0);    // unsigned varuint32 y
+  w.zigzag(pos[2]);          // signed varint32 z
+};
+
+/**
+ * `StructureBlockUpdate(90)` for protocol 898 (1.21.130). The official client sends it when the
+ * structure block screen closes. In 898 the structure name is two strings (unfiltered, filtered);
+ * the later redactable-string encoding is not used here.
+ */
+export function buildStructureBlockUpdate(spec: StructureBlockUpdateSpec): Uint8Array {
+  const w = new Writer();
+  w.varint(BlockEntityPacket.StructureBlockUpdate);
+  writeUBlockPos(w, spec.position);
+  w.str(spec.structureName);
+  w.str(spec.filteredStructureName);
+  w.str(spec.dataField);
+  w.bool(spec.includePlayers);
+  w.bool(spec.showBoundingBox);
+  w.zigzag(spec.structureBlockType); // signed varint32 (gophertunnel Varint32)
+  const s = spec.settings;
+  w.str(s.paletteName);
+  w.bool(s.ignoreEntities);
+  w.bool(s.ignoreBlocks);
+  w.bool(s.allowNonTickingChunks);
+  writeUBlockPos(w, s.size);
+  writeUBlockPos(w, s.offset);
+  w.zigzag64(s.lastEditingPlayerUniqueID);
+  w.u8(s.rotation & 0xff);
+  w.u8(s.mirror & 0xff);
+  w.u8(s.animationMode & 0xff);
+  w.f32le(s.animationDuration);
+  w.f32le(s.integrity);
+  w.u32le(s.seed >>> 0);
+  w.f32le(s.pivot[0]);
+  w.f32le(s.pivot[1]);
+  w.f32le(s.pivot[2]);
+  w.zigzag(spec.redstoneSaveMode); // signed varint32
+  w.bool(spec.shouldTrigger);
+  w.bool(spec.waterlogged);
   return w.end();
 }

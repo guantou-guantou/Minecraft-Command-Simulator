@@ -423,8 +423,8 @@ export async function runGui(config: GuiConfig, emit: (e: GuiEvent) => void, inp
         maxY = Math.max(maxY, cy);
       }
       const center: [number, number, number] = [ax + Math.floor((minX + maxX) / 2), ay + maxY + 2, az + Math.floor((minZ + maxZ) / 2)];
-      const total = plan.stats.commands + plan.signs.length + (plan.consoleContainers?.length ?? 0);
-      stage('plan', 'done', `${plan.stats.commands} 条命令 / 命令方块 ${plan.commandBlocks.length} 个 / 告示牌 ${plan.signs.length} 块`);
+      const total = plan.stats.commands + plan.signs.length + (plan.consoleContainers?.length ?? 0) + (plan.structureBlocks?.length ?? 0);
+      stage('plan', 'done', `${plan.stats.commands} 条命令 / 命令方块 ${plan.commandBlocks.length} 个 / 告示牌 ${plan.signs.length} 块 / 结构方块 ${plan.structureBlocks?.length ?? 0} 个`);
       emit({ type: 'progress', phase: 'import', done: 0, total });
       stage('import', 'start');
       // 断线续导：记住最后完成的批次，掉线后重连并从下一批继续（最多 NC_RESUME_TRIES 次）。

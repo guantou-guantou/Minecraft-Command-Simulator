@@ -5,7 +5,7 @@
  *
  *   S2CHeartBeat          -> C2SHeartBeat      (else Disconnect reason=110)
  *   GetStartType [content]-> SetStartType [answer]  (content is AES-128-CBC hex, decoded here)
- *   GetMCPCheckNum [a,[b]]-> SetMCPCheckNum [answer]  (answer only the auth server can compute)
+ *   GetMCPCheckNum [a,[b]]-> SetMCPCheckNum [answer]  (answer computed by netease/mcp.ts)
  *   SetOwnerId            -> no reply
  *
  * The AES keys come from the NetEase client, each byte XORed with 0x7c; the key index is the
@@ -144,5 +144,5 @@ export function handleChallenge(value: unknown, options: { uid?: string } = {}):
   }
 }
 
-/** `["SetMCPCheckNum", [answer], nil]`; the answer is whatever the auth server returned. */
-export const checkNumReply = (answer: unknown): unknown => [Challenge.setCheckNum, [answer], null];
+/** `["SetMCPCheckNum", answer, nil]` — the answer list is the RPC argument list, not wrapped again. */
+export const checkNumReply = (answer: unknown): unknown => [Challenge.setCheckNum, answer, null];

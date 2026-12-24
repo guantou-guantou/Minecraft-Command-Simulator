@@ -17,7 +17,7 @@ import { ENCHANT_DATA, conflictWith, enchantById } from '../engine/enchant-data.
 import { trimMaterialItem, trimTemplateItem } from './trim-data.ts';
 import { containerExtraNbtFields, isConsoleNbtContainer, nestedContainerProblem } from './container-support.ts';
 import { signModeOf, signSource, type SignMode, type SignTask } from './nbt/sign.ts';
-import type { Nbt } from '../nbt/nbt.ts';
+import { int, type Nbt } from '../nbt/nbt.ts';
 import type { ConsoleContainerTask, ConsoleItemSpec, NestedContainerSpec } from './console-task.ts';
 
 export interface PlanOptions {
@@ -121,6 +121,8 @@ export interface ImportPlan {
   bounds?: { from: Vec3; to: Vec3 };
   /** 需要控制台工作台重建的容器（含 display.Name 物品）；默认关闭，由真实导入路径开启。 */
   consoleContainers: ConsoleContainerTask[];
+  /** Structure blocks found in the BDX whose settings must be sent with StructureBlockUpdate(90). */
+  structureBlocks?: StructureBlockTask[];
   phases: PlanPhase[];
   /** 需要额外发 CommandBlockUpdate(78) 的命令方块（命令通道写不了它们的内容）。 */
   commandBlocks: CommandBlockPlan[];
@@ -160,10 +162,35 @@ const containerFields = new Set(['id', 'x', 'y', 'z', 'Items', 'Findable', 'IsIg
 const hasContent = (b: BlockData) => !!b.items || (b.entityNbt?.t === 'compound' &&
   Object.keys(b.entityNbt.v).some(k => k !== 'x' && k !== 'y' && k !== 'z'));
 
+export interface StructureBlockTask {
+  pos: Vec3;
+  /** The BDX structure block actor NBT, with x/y/z moved to the destination position. */
+  nbt: Nbt;
+}
+
 interface NbtItemSpec {
   customName?: string;
   enchantments?: Record<string, number>;
   trim?: { material: string; pattern: string };
+  banner?: { patterns: { pattern: string; color: number }[]; type: number };
+  skullOwner?: Nbt;
+}
+
+/** Bedrock banner item NBT: Patterns is a list of { Pattern, Color }. Accept the
+ * newer lowercase spelling too; the block-entity writer always produces the older one. */
+function readBannerPatternList(list: Nbt): { pattern: string; color: number }[] | null {
+  if (list.t !== 'list' || list.v.length > 6) return null;
+  const out: { pattern: string; color: number }[] = [];
+  for (const entry of list.v) {
+    if (entry.t !== 'compound') return null;
+    const keys = Object.keys(entry.v);
+    if (keys.some((k) => !['Pattern', 'Color', 'pattern', 'color'].includes(k))) return null;
+    const pattern = entry.v.Pattern ?? entry.v.pattern;
+    const color = numberOf(entry.v.Color ?? entry.v.color);
+    if (pattern?.t !== 'string' || !/^[a-z0-9_]+$/.test(pattern.v) || color === null || color < 0 || color > 15) return null;
+    out.push({ pattern: pattern.v, color });
+  }
+  return out;
 }
 
 const numberOf = (n: Nbt | undefined): number | null => {
@@ -242,7 +269,7 @@ function defaultBlockItemRecord(itemId: string, block: Nbt): boolean {
  * 值为 0 的旗帜 Type 属于服务端元数据，可以安全忽略。其它 tag、组件或额外
  * 字段一律返回 null 由调用方降级，避免把不认识的物品静默变成普通物品。
  */
-function nbtItemSpecOf(item: { id: string; rawNbt?: Nbt; components: Record<string, unknown> }): NbtItemSpec | null {
+function nbtItemSpecOf(item: { id: string; data: number; count: number; rawNbt?: Nbt; components: Record<string, unknown> }): NbtItemSpec | null {
   const componentKeys = Object.keys(item.components);
   if (componentKeys.some((k) => k !== 'minecraft:enchantments')) return null;
   let componentEnchantments: Record<string, number> | undefined;
@@ -254,6 +281,12 @@ function nbtItemSpecOf(item: { id: string; rawNbt?: Nbt; components: Record<stri
   let customName: string | undefined;
   let rawEnchantments: Record<string, number> | undefined;
   let trim: { material: string; pattern: string } | undefined;
+  let bannerPatterns: { pattern: string; color: number }[] | undefined;
+  let bannerType: number | undefined;
+  let skullOwner: Nbt | undefined;
+  const isBanner = /^(?:minecraft:)?banner$/.test(item.id);
+  const isPlayerHead = /^(?:minecraft:)?player_head$/.test(item.id)
+    || (/^(?:minecraft:)?skull$/.test(item.id) && item.data === 3);
   if (item.rawNbt) {
     if (item.rawNbt.t !== 'compound') return null;
     const raw = item.rawNbt.v;
@@ -288,19 +321,46 @@ function nbtItemSpecOf(item: { id: string; rawNbt?: Nbt; components: Record<stri
           // than silently changing an anvil cost or a damaged stack.
           if (numberOf(value) !== 0) return null;
         } else if (key === 'Type') {
-          // Plain banners are written with tag.Type=0; non-zero or non-banner Type stays refused.
-          if (!/^(?:minecraft:)?banner$/.test(item.id) || numberOf(value) !== 0) return null;
+          const type = numberOf(value);
+          if (!isBanner || (type !== 0 && type !== 1)) return null;
+          bannerType = type;
+        } else if (key === 'Patterns') {
+          if (!isBanner) return null;
+          const patterns = readBannerPatternList(value);
+          if (!patterns) return null;
+          bannerPatterns = patterns;
+        } else if (key === 'SkullOwner') {
+          if (!isPlayerHead) return null;
+          if (value.t === 'string') {
+            if (!value.v) return null;
+            skullOwner = value;
+          } else if (value.t === 'compound') {
+            skullOwner = value;
+          } else return null;
         } else return null;
       }
     }
   }
   if (rawEnchantments && componentEnchantments && !sameEnchantMap(rawEnchantments, componentEnchantments)) return null;
   const enchantments = rawEnchantments ?? componentEnchantments;
-  if (!customName && !trim && !(enchantments && Object.keys(enchantments).length)) return null;
+  const banner = isBanner && (bannerPatterns !== undefined || (bannerType !== undefined && bannerType !== 0))
+    ? { patterns: bannerPatterns ?? [], type: bannerType ?? 0 }
+    : undefined;
+  if (banner && (item.data < 0 || item.data > 15)) return null;
+  if ((banner || skullOwner) && trim) return null;
+  // Parked after the 2026-12-24 live test: a placed banner/head accepted the +DATA pick but the
+  // picked item contained no Patterns/SkullOwner (only Base/Type or the default skull fields), so
+  // this path would silently lose NBT. Keep these items degraded until the block-actor write and
+  // readback are proven; NC_NATIVE_NBT_PROBE is a debugging opt-in only.
+  const nativeNbtProbe = typeof process !== 'undefined' && process.env?.NC_NATIVE_NBT_PROBE === '1';
+  if ((banner || skullOwner) && !nativeNbtProbe) return null;
+  if (!customName && !trim && !(enchantments && Object.keys(enchantments).length) && !banner && !skullOwner) return null;
   return {
     ...(customName !== undefined ? { customName } : {}),
     ...(enchantments && Object.keys(enchantments).length ? { enchantments } : {}),
     ...(trim ? { trim } : {}),
+    ...(banner ? { banner } : {}),
+    ...(skullOwner ? { skullOwner } : {}),
   };
 }
 
@@ -428,7 +488,7 @@ function nestedContainerSpecOf(
         const spec = nbtItemSpecOf(inner);
         if (!spec) {
           problems.push(`unsupported item NBT in slot ${slot}`);
-        } else if ((spec.enchantments || spec.trim) && inner.count !== 1) {
+        } else if ((spec.enchantments || spec.trim || spec.banner || spec.skullOwner) && inner.count !== 1) {
           problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
         } else {
           items.push({ slot, id: inner.id, count: inner.count, data: inner.data, ...spec });
@@ -494,7 +554,7 @@ function planContents(
           } else {
             const spec = nbtItemSpecOf(item);
             if (!spec) problems.push(`unsupported item NBT in slot ${slot}`);
-            else if ((spec.enchantments || spec.trim) && item.count !== 1) problems.push(`enchanted/trimmed stack in slot ${slot} must have count 1`);
+            else if ((spec.enchantments || spec.trim || spec.banner || spec.skullOwner) && item.count !== 1) problems.push(`NBT item stack in slot ${slot} must have count 1`);
             else valid.push({ slot, item, ...spec });
           }
         } else problems.push(`unsupported item NBT in slot ${slot}`);
@@ -502,7 +562,7 @@ function planContents(
         valid.push({ slot, item });
       }
     }
-    const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined || v.nested !== undefined);
+    const needsConsole = valid.some((v) => v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined || v.nested !== undefined || v.banner !== undefined || v.skullOwner !== undefined);
     if (allowConsole && containerOk && isConsoleNbtContainer(block.id) && needsConsole) {
       const items: ConsoleItemSpec[] = valid.map((v) => ({
         slot: v.slot,
@@ -512,6 +572,8 @@ function planContents(
         ...(v.customName !== undefined ? { customName: v.customName } : {}),
         ...(v.enchantments !== undefined ? { enchantments: v.enchantments } : {}),
         ...(v.trim !== undefined ? { trim: v.trim } : {}),
+        ...(v.banner !== undefined ? { banner: v.banner } : {}),
+        ...(v.skullOwner !== undefined ? { skullOwner: v.skullOwner } : {}),
         ...(v.nested !== undefined ? { nested: v.nested } : {}),
       }));
       containers.push({ pos, block: { id: block.id, states: block.states }, items });
@@ -618,6 +680,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const warnings: string[] = [];
   const commandBlocks: CommandBlockPlan[] = [];
   const consoleContainers: ConsoleContainerTask[] = [];
+  const structureBlocks: StructureBlockTask[] = [];
   const stats = { blocks: 0, fills: 0, setblocks: 0, commands: 0, skippedAir: 0, entities: 0 };
 
   const solid: BdxCell[] = [];
@@ -647,7 +710,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   if (signMode === 'verify') {
     for (const cell of solid) scheduleSign(cell);
     if (!signs.length) throw new Error('文件中没有可核对文字的普通告示牌');
-    return { signMode, signs, bounds, consoleContainers: [], phases: [], commandBlocks, stats, degraded, warnings };
+    return { signMode, signs, bounds, consoleContainers: [], structureBlocks: [], phases: [], commandBlocks, stats, degraded, warnings };
   }
 
   const prepare: string[] = [];
@@ -670,6 +733,23 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
       commandBlocks.push(cb);
       place.push(setblock(c.pos, c.block));
       stats.setblocks++;
+    } else if (c.block.id === 'minecraft:structure_block' && c.block.entityNbt?.t === 'compound') {
+      const src = c.block.entityNbt;
+      const stateMode = String(c.block.states.structure_block_type ?? '');
+      const mode = stateMode === 'load' ? 2 : stateMode === 'corner' ? 3 : stateMode === 'data' ? 0
+        : stateMode === 'export' ? 5 : 1;
+      structureBlocks.push({
+        pos: c.pos,
+        nbt: {
+          t: 'compound',
+          v: {
+            ...src.v,
+            x: int(c.pos[0]), y: int(c.pos[1]), z: int(c.pos[2]),
+            ...(src.v.data ? {} : { data: int(mode) }),
+          },
+        },
+      });
+      plain.push(c);
     } else if (hasContent(c.block)) withNbt.push(c);
     else plain.push(c);
   }
@@ -708,7 +788,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
     }
   }
 
-  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个容器里的嵌套/命名/附魔/纹饰物品将用控制台工作台导入`);
+  if (consoleContainers.length) warnings.push(`${consoleContainers.length} 个容器里的嵌套/命名/附魔/纹饰/旗帜图案/头颅 NBT 物品将用控制台工作台导入`);
 
   const restore: string[] = [];
   if (o.quietFeedback) restore.push('gamerule sendcommandfeedback true');
@@ -716,7 +796,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   stats.commands = prepare.length + place.length + items.length + restore.length;
   if (!boxes.length && plain.length) warnings.push('fill merging is off: every block is a separate setblock');
   return {
-    signMode, signs, bounds, consoleContainers, commandBlocks,
+    signMode, signs, bounds, consoleContainers, structureBlocks, commandBlocks,
     phases: [phaseOf('prepare', prepare), phaseOf('place', place), phaseOf('items', items), phaseOf('restore', restore)].filter(
       (p) => p.batches.length > 0,
     ),

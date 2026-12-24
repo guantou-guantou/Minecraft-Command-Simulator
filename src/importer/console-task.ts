@@ -1,6 +1,12 @@
 import type { BlockStates, Vec3 } from '../language/types.ts';
+import type { Nbt } from '../nbt/nbt.ts';
 
 /** One stack that has to be present in a container after the console workbench has run. */
+export interface ConsoleBannerSpec {
+  patterns: { pattern: string; color: number }[];
+  type: number;
+}
+
 export interface ConsoleItemSpec {
   slot: number;
   id: string;
@@ -12,6 +18,10 @@ export interface ConsoleItemSpec {
   enchantments?: Record<string, number>;
   /** `tag.Trim`: generated with a smithing table. */
   trim?: { material: string; pattern: string };
+  /** Banner patterns; the base color is `data`. Built by a temporary placed banner. */
+  banner?: ConsoleBannerSpec;
+  /** Player-head owner NBT (`SkullOwner`). Built as a temporary placed head. */
+  skullOwner?: Nbt;
   /**
    * A nested container item: place this container block in a temporary spot, fill it with
    * `items`, pick it with creative +DATA, and move the resulting item into this slot. The

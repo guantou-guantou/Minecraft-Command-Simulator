@@ -5,10 +5,10 @@ export type Verdict = 'ok' | 'partial' | 'failed';
 /** What an import did, in the four groups the result page shows. Nothing counts as done unless the server or a read-back said so. */
 export interface Classified {
   verdict: Verdict;
-  confirmed: { commands: number; itemSlots: number; signsMatched: number };
+  confirmed: { commands: number; itemSlots: number; signsMatched: number; structureBlocks: number };
   failed: { stopped: string | null; notSent: number; commandBlocksUnsent: number; signFailures: { pos: number[]; detail: string }[] };
   skipped: { degraded: number; entities: number };
-  unconfirmed: { rejected: number; timeouts: number; commandBlocksSent: number; signsNotMatched: number; containerSlotsNotOk: number };
+  unconfirmed: { rejected: number; timeouts: number; commandBlocksSent: number; signsNotMatched: number; containerSlotsNotOk: number; structureBlocksNotOk: number };
 }
 
 const num = (s: Record<string, unknown>, k: string) => Number(s[k] ?? 0) || 0;
@@ -21,11 +21,14 @@ export function classifyResult(summary: Record<string, unknown>, plan: ImporterP
   const commandBlocks = num(summary, 'commandBlocks');
   const commandBlocksSent = num(summary, 'commandBlocksSent');
   const signFailures = ((Array.isArray(summary.signFailures) ? summary.signFailures : []) as { pos: number[]; detail: string }[]).map((f) => ({ pos: f.pos, detail: f.detail }));
+  const structureBlocks = num(summary, 'structureBlocks');
+  const structureBlocksOk = num(summary, 'structureBlocksOk');
+  const structureBlocksNotOk = Math.max(0, structureBlocks - structureBlocksOk);
   const stopped = summary.stopped ? String(summary.reason ?? '') || 'stopped' : null;
   const sent = num(summary, 'commands');
   const classified: Classified = {
     verdict: 'ok',
-    confirmed: { commands: Math.max(0, num(summary, 'ok') - commandItemSlots), itemSlots, signsMatched: num(summary, 'signsMatched') },
+    confirmed: { commands: Math.max(0, num(summary, 'ok') - commandItemSlots), itemSlots, signsMatched: num(summary, 'signsMatched'), structureBlocks: structureBlocksOk },
     failed: {
       stopped,
       notSent: plan && stopped ? Math.max(0, plan.commands - sent) : 0,
@@ -39,13 +42,14 @@ export function classifyResult(summary: Record<string, unknown>, plan: ImporterP
       commandBlocksSent,
       signsNotMatched: Math.max(0, num(summary, 'signsSent') - num(summary, 'signsMatched')),
       containerSlotsNotOk,
+      structureBlocksNotOk,
     },
   };
   const f = classified.failed;
   if (f.stopped || f.notSent || f.commandBlocksUnsent || f.signFailures.length) classified.verdict = 'failed';
   else {
     const u = classified.unconfirmed;
-    if (u.rejected || u.timeouts || u.commandBlocksSent || u.signsNotMatched || u.containerSlotsNotOk || classified.skipped.degraded || classified.skipped.entities) classified.verdict = 'partial';
+    if (u.rejected || u.timeouts || u.commandBlocksSent || u.signsNotMatched || u.containerSlotsNotOk || u.structureBlocksNotOk || classified.skipped.degraded || classified.skipped.entities) classified.verdict = 'partial';
   }
   return classified;
 }

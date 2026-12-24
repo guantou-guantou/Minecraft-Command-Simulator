@@ -92,7 +92,7 @@ test('challenge: SetStartType reply is a fresh encrypted uid+session+nonce blob'
   assert.equal((single as { value: unknown }).value && ((single as { value: unknown[] }).value[1] as string[])[0].length, 162);
 });
 
-test('challenge: heartbeat and GetStartType produce replies, check-num defers to the server', () => {
+test('challenge: heartbeat and GetStartType produce replies, check-num exposes the module and salt', () => {
   const hb = handleChallenge(['S2CHeartBeat', [{ is_64: null, t: 9 }], null]);
   assert.deepEqual(hb, { kind: 'reply', name: 'C2SHeartBeat', value: ['C2SHeartBeat', [{ is_64: null, t: 9 }], null] });
 

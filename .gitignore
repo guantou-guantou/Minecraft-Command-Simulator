@@ -45,6 +45,8 @@ tests/split.test.ts
 # importer: credentials and captures produced while testing
 chain.json
 *.pcap
+tests/fixtures/mcp-challenge.hex
+tests/fixtures/mcp-vectors.local.json
 dist-importer/
 
 # importer: local debugging tools (binary patching, packet capture, gdb helpers)

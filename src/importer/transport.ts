@@ -7,6 +7,7 @@
 
 import type { SignResult, SignTask } from './nbt/sign.ts';
 import type { ConsoleContainerResult, ConsoleContainerTask } from './console-task.ts';
+import type { StructureBlockTask } from './plan.ts';
 
 export type SendOutcome =
   | 'ok'
@@ -56,6 +57,8 @@ export interface Transport {
   consoleContainer?(task: ConsoleContainerTask, options?: { floorY?: number }): Promise<ConsoleContainerResult>;
   /** Batch rebuild: prepare up to four source chests on the fixed console, then clone/verify targets. */
   consoleContainers?(tasks: ConsoleContainerTask[]): Promise<ConsoleContainerResult[]>;
+  /** Apply structure-block settings with packet 90 and confirm them by the server's BlockActorData echo. */
+  writeStructureBlocks?(tasks: StructureBlockTask[]): Promise<{ ok: boolean; detail: string }[]>;
   /** Short-lived ticking area around the import target, used only while placing the initial blocks. */
   beginTargetTickingArea?(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string; active?: boolean }>;
   endTargetTickingArea?(): Promise<{ ok: boolean; detail: string }>;

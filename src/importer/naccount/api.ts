@@ -249,37 +249,6 @@ async function withRetry<T>(fn: () => Promise<T>, retryable: (r: T) => boolean, 
 }
 
 /**
- * The answer to the server's `GetMCPCheckNum` challenge can only be computed by a verification service
- * (ncbuilder, MIT, notes the same and names the endpoint `/api/phoenix/transfer_check_num`; see THIRD-PARTY-NOTICES.md).
- * This asks NetEase's own gateway, signed with the account's uid and token, and nothing else: no relay or
- * third-party service is ever contacted.
- *
- * Wire format as seen on the live gateway: request `{"data": "<JSON array [first, second, uid]>"}`, reply
- * `{"value": "<JSON array>"}`; that array, with its seventh item cut to an integer when it came back as a float,
- * is the payload of the `SetMCPCheckNum` reply.
- */
-export async function transferCheckNum(first: string, second: string, uid: string, token: string): Promise<unknown[] | null> {
-  const body = JSON.stringify({ data: JSON.stringify([first, second, uid]) });
-  const res = await post('/api/phoenix/transfer_check_num', body, uid, token, body, BASE_GATEWAY, false);
-  if (process.env.NC_DEBUG) process.stderr.write(`[mcp] 网关返回 status=${res.status} 长度=${res.text.length}\n`);
-  return res.status === 200 ? parseCheckNumValue(res.text) : null;
-}
-
-function parseCheckNumValue(text: string): unknown[] | null {
-  try {
-    const out = JSON.parse(text) as { value?: string };
-    if (typeof out.value !== 'string') return null;
-    const parsed = JSON.parse(out.value) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    const list = parsed as unknown[];
-    if (list.length > 6 && typeof list[6] === 'number' && !Number.isInteger(list[6])) list[6] = Math.trunc(list[6] as number);
-    return list;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * 用 8 位租赁服号检索内部 server_id（`1234567890123456789` 那种长数字）。
  * 移植自 ncbuilder `SearchServer`：POST /rental-server/query/search-by-name，body {"server_name": "<服号>"}。
  */

@@ -96,6 +96,9 @@ export interface RunSummary {
   containerSlotsOk: number;
   commandBlocks: number;
   commandBlocksSent: number;
+  /** Structure blocks whose settings were applied and confirmed by a server BlockActorData echo. */
+  structureBlocks: number;
+  structureBlocksOk: number;
   degradedBlocks: number;
   batches: number;
   commands: number;
@@ -213,7 +216,8 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   }
   const signs = plan.signs ?? [];
   const containers = plan.consoleContainers ?? [];
-  const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), signs.length + containers.length);
+  const structureBlocks = plan.structureBlocks ?? [];
+  const total = plan.phases.reduce((n, p) => n + p.batches.reduce((m, b) => m + b.length, 0), signs.length + containers.length + structureBlocks.length);
   const summary: RunSummary = {
     signs: signs.length, signsSent: 0, signsMatched: 0, signFailures: [],
     itemSlots: plan.phases.filter(p => p.kind === 'items').reduce((sum, p) => sum + p.batches.reduce((n, b) => n + b.length, 0), 0)
@@ -223,6 +227,8 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     containerSlotsOk: 0,
     commandBlocks: plan.commandBlocks?.length ?? 0,
     commandBlocksSent: 0,
+    structureBlocks: structureBlocks.length,
+    structureBlocksOk: 0,
     degradedBlocks: plan.degraded?.length ?? 0,
     batches: o.previous?.batches ?? 0,
     commands: o.previous?.commands ?? 0,
@@ -234,6 +240,33 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
     ms: 0,
     rejectedCommands: [...(o.previous?.rejectedCommands ?? [])],
     longCommandBlocks: [],
+  };
+  const killRaw = process.env.NC_KILL_ITEM_INTERVAL;
+  const killParsed = killRaw === undefined || killRaw === '' ? 30 : Number(killRaw);
+  const killIntervalSec = plan.signMode === 'verify' || !Number.isFinite(killParsed) || killParsed <= 0
+    ? 0
+    : Math.min(300, Math.max(1, killParsed));
+  let nextItemCleanupAt = Date.now() + killIntervalSec * 1000;
+  let itemCleanupWarned = false;
+  /** Clear dropped item entities during long imports; checked at batch/group boundaries rather than on a free-running timer. */
+  const maybeCleanItems = async (where: string): Promise<void> => {
+    if (!killIntervalSec || Date.now() < nextItemCleanupAt) return;
+    nextItemCleanupAt = Date.now() + killIntervalSec * 1000;
+    try {
+      const [r] = await transport.sendBatch(['kill @e[type=item]']);
+      if (process.env.NC_DEBUG) {
+        process.stderr.write(`[cleanup] ${where}: kill @e[type=item] -> ${r?.outcome ?? 'no result'}${r?.message ? ' ' + r.message : ''}\n`);
+      }
+      if (r?.outcome === 'rejected' && !itemCleanupWarned) {
+        itemCleanupWarned = true;
+        process.stderr.write('[cleanup] kill @e[type=item] 被拒；后续继续尝试，但不会中止导入\n');
+      }
+    } catch (err) {
+      if (!itemCleanupWarned) {
+        itemCleanupWarned = true;
+        process.stderr.write(`[cleanup] 掉落物清理发送失败：${err instanceof Error ? err.message : String(err)}\n`);
+      }
+    }
   };
   const panel = new ProgressPanel(plan, { startedAt: started });
   const retryBase = typeof transport.retryCount === 'function' ? transport.retryCount() : 0;
@@ -347,6 +380,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       o.onBatchDone?.(doneBatches, summary);
       o.onProgress?.(progress, total, phase.kind);
       await showActionBar(phase.kind);
+      await maybeCleanItems('phase');
       if (o.batchDelayMs) await new Promise<void>((r) => setTimeout(r, o.batchDelayMs));
     }
   }
@@ -354,7 +388,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
   } finally {
     // Command-block content packets are sent after this loop. Keeping the target loaded until they
     // are flushed avoids silently dropping 78 packets for command blocks in far chunks.
-    if (!phaseLoopDone || !plan.commandBlocks?.length) await endTargetTick();
+    if (!phaseLoopDone || (!plan.commandBlocks?.length && !structureBlocks.length)) await endTargetTick();
   }
   // 命令方块的内容只能用 78 号包写（命令写不了 NBT）。方块本身在上面的 setblock/fill 里已经放好，
   // 所以在全部阶段结束后统一补发。
@@ -435,6 +469,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
         }
         await settleQueue();
         await showActionBar('restore');
+        await maybeCleanItems('command-block');
       }
     }
   }
@@ -449,6 +484,36 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       return finish(summary, started, `command-block flush failed: ${String(err)}`);
     }
     await new Promise((r) => setTimeout(r, Number(process.env.NC_CMDBLOCK_LINGER_MS ?? 1200)));
+  }
+  if (structureBlocks.length) {
+    const writer = transport as unknown as {
+      writeStructureBlocks?: (tasks: typeof structureBlocks) => Promise<{ ok: boolean; detail: string }[]>;
+    };
+    if (!writer.writeStructureBlocks) {
+      await endTargetTick();
+      return finish(summary, started, 'structure-block: transport does not support StructureBlockUpdate');
+    }
+    try {
+      const results = await writer.writeStructureBlocks(structureBlocks);
+      summary.structureBlocksOk = results.filter((r) => r.ok).length;
+      for (let i = 0; i < results.length; i += 1) {
+        progress++;
+        o.onProgress?.(progress, total, 'items');
+      }
+      await showActionBar('items');
+      const failed = results.find((r) => !r.ok);
+      if (results.length !== structureBlocks.length || failed) {
+        const detail = failed?.detail ?? `expected ${structureBlocks.length} results, got ${results.length}`;
+        process.stderr.write(`[structure-block] ${detail}\n`);
+        await endTargetTick();
+        return finish(summary, started, `structure-block: ${detail}`);
+      }
+      process.stderr.write(`[structure-block] ${results.length} 个结构方块已按配置写入并回读\n`);
+      await maybeCleanItems('structure-block');
+    } catch (err) {
+      await endTargetTick();
+      return finish(summary, started, `structure-block: ${String(err)}`);
+    }
   }
   await endTargetTick();
   // 方案 A：固定控制台 + 常加载区；先在控制台做一批（最多 4 个），再逐个去目标搬运/回读。
@@ -519,6 +584,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
             o.onProgress?.(progress, total, 'items');
             await showActionBar('items');
           }
+          await maybeCleanItems('console');
           if (results.length !== group.length || results.some((r) => !r.ok)) {
             if (!failure) failure = '控制台容器批次失败';
             break;
@@ -550,6 +616,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
               o.onProgress?.(progress, total, 'signs');
               await showActionBar('signs');
             }
+            await maybeCleanItems('signs');
             if (results.length !== group.length || results.some((r) => r.status !== 'match')) {
               if (!failure) failure = '控制台告示牌批次失败';
               break;
@@ -625,6 +692,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       progress++;
       o.onProgress?.(progress, total, 'items');
       await showActionBar('items');
+      await maybeCleanItems('console');
     }
   }
   if (signs.length) {
@@ -661,9 +729,11 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
       o.onSign?.(task.pos, result);
       o.onProgress?.(++progress, total, 'signs');
       await showActionBar('signs');
+      await maybeCleanItems('signs');
       if (result.status === 'disconnected') return finish(summary, started, '告示牌阶段断线，请重新回读确认');
     }
   }
+  await maybeCleanItems('final');
   await finalActionBar('done');
   return finish(summary, started, null);
 }
@@ -672,6 +742,7 @@ export async function runPlan(transport: Transport, plan: ImportPlan, o: RunOpti
 export function importComplete(s: RunSummary): boolean {
   return !s.stopped && !s.timeouts && !s.rejected && !s.degradedBlocks
     && s.signsMatched === s.signs
+    && s.structureBlocksOk === s.structureBlocks
     && s.commandBlocksSent === s.commandBlocks && s.itemSlotsOk === s.itemSlots;
 }
 

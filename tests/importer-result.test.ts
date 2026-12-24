@@ -17,6 +17,16 @@ test('every receipt ok and nothing left over is the only case that counts as ok'
   assert.equal(classifyResult(summary(), plan()).verdict, 'ok');
 });
 
+test('structure blocks count as confirmed only after their readback matches', () => {
+  const ok = classifyResult(summary({ structureBlocks: 2, structureBlocksOk: 2 }), plan());
+  assert.equal(ok.verdict, 'ok');
+  assert.equal(ok.confirmed.structureBlocks, 2);
+  const partial = classifyResult(summary({ structureBlocks: 2, structureBlocksOk: 1 }), plan());
+  assert.equal(partial.verdict, 'partial');
+  assert.equal(partial.confirmed.structureBlocks, 1);
+  assert.equal(partial.unconfirmed.structureBlocksNotOk, 1);
+});
+
 test('command blocks that were only sent are unconfirmed, so the result is partial', () => {
   const c = classifyResult(summary({ commandBlocks: 3, commandBlocksSent: 3 }), plan());
   assert.equal(c.verdict, 'partial');

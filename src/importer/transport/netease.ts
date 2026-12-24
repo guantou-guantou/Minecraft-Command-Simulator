@@ -19,20 +19,21 @@ import { RaknetSession } from '../net/session.ts';
 import type { Link, RawChannel } from '../net/link.ts';
 import { NeteaseBatcher } from '../netease/batch.ts';
 import { linkLogin } from '../naccount/link.ts';
-import { transferCheckNum } from '../naccount/api.ts';
 import { decodePyRpc, encodePyRpc } from '../netease/frame.ts';
 import { readJwt } from '../net/crypto.ts';
 import { StackRequest, SlotType, pickRenamedInventoryStack, type StackResponseItem } from '../netease/item-stack.ts';
-import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
-import { readNbtPrefix, type Nbt } from '../../nbt/nbt.ts';
+import { buildBlockEntityData, buildBlockEntityDataRaw, buildClickBlock, buildClickTransactionPayload, buildCommandBlockUpdate, buildMobEquipment, buildSignClick, buildSignNbt, buildSignNbtClientOrder, buildSignNbtMinimal, buildStructureBlockUpdate, parseBlockActorData, parseUpdateBlock, replaceBytesEqualLength } from '../netease/block-entity.ts';
+import { byte, compound, float, int, list, readNbtPrefix, string, type Nbt } from '../../nbt/nbt.ts';
 import { containerItems } from '../../nbt/items.ts';
 import { enchantById } from '../../engine/enchant-data.ts';
 import { DEFAULT_SMITHING_TRIM_RECIPE_NET_ID, trimMaterialItem, trimTemplateItem } from '../trim-data.ts';
 import type { SignTask, SignResult } from '../nbt/sign.ts';
 import type { ConsoleContainerResult, ConsoleContainerTask, ConsoleItemSpec, NestedContainerSpec } from '../console-task.ts';
+import type { StructureBlockTask } from '../plan.ts';
 import { compareSignText, setSignText, signSides, signTextSnapshot } from '../netease/nbt-network.ts';
 import { encodeAiCommand, newUuid } from '../netease/commands.ts';
 import { Challenge, checkNumReply, handleChallenge } from '../netease/challenge.ts';
+import { computeCheckNumAnswerFromChallenge, OFFICIAL_WINDOWS_MCP_ENVIRONMENT } from '../netease/mcp.ts';
 import { joinSequence } from '../netease/join.ts';
 import { buildConsoleBankCommands, buildConsoleCommands, cleanupConsoleCommands, cloneCommand, copyCommand, CONSOLE_FLOOR_BLOCK, makeConsoleBankLayout, makeConsoleLayout, type ConsoleBankLayout } from '../netease/console.ts';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -90,6 +91,7 @@ interface ConsoleSessionState {
 
 const CONSOLE_TICK_NAME = 'mcsimconsole';
 const TARGET_TICK_NAME = 'mcsimtarget';
+const MAX_TARGET_TICK_AREAS = 8;
 export const RAKNET_PROTOCOL_RENTAL = 8;
 
 export interface NeteaseTransportOptions {
@@ -1137,6 +1139,7 @@ export class NeteaseTransport implements Transport {
   private joinInvSlots: InvSlot[] | null = null;
   private consoleSession: ConsoleSessionState | null = null;
   private targetTickingActive = false;
+  private targetTickNames: string[] = [];
   /** window0 内容包序号；用于确认 replaceitem 的结果不是上一包残留。 */
   private invSeq = 0;
   /** 最近一次 ContainerOpen（0x2e）的窗口信息。 */
@@ -1592,7 +1595,8 @@ export class NeteaseTransport implements Transport {
 
   /**
    * 只在结构放置阶段临时把目标区块全部常加载。
-   * 目标超过 100 区块时返回 skipped，由 runner 的逐批可靠传送继续兜底。
+   * 每个 ticking area 最多 100 区块，大目标会拆成最多 8 个区域；超过时返回 skipped，由
+   * runner 的逐批可靠传送继续兜底。
    */
   async beginTargetTickingArea(bounds: TargetTickingAreaOptions['bounds']): Promise<{ ok: boolean; detail: string; active?: boolean }> {
     if (!this.link || !this.joined) return { ok: false, detail: 'not joined' };
@@ -1604,33 +1608,73 @@ export class NeteaseTransport implements Transport {
     const x2 = Math.floor(maxX / 16) * 16 + 15;
     const z1 = Math.floor(minZ / 16) * 16;
     const z2 = Math.floor(maxZ / 16) * 16 + 15;
-    const chunks = ((x2 - x1 + 1) / 16) * ((z2 - z1 + 1) / 16);
-    if (chunks > 100) {
-      return { ok: true, detail: `目标跨 ${chunks} 个区块，超过单区 100 区块上限，跳过目标常加载`, active: false };
-    }
+    const cw = (x2 - x1 + 1) / 16;
+    const cd = (z2 - z1 + 1) / 16;
+    const chunks = cw * cd;
     const y1 = Math.floor(Math.min(bounds.from[1], bounds.to[1])) - 1;
     const y2 = Math.ceil(Math.max(bounds.from[1], bounds.to[1])) + 1;
-    const results = await this.sendBatch([
-      `tickingarea remove ${TARGET_TICK_NAME}`,
-      `tickingarea add ${x1} ${y1} ${z1} ${x2} ${y2} ${z2} ${TARGET_TICK_NAME}`,
-    ], { lingerMs: 200 }).catch(() => null);
-    const added = results?.[1];
-    this.targetTickingActive = added?.outcome === 'ok';
-    if (!this.targetTickingActive) {
-      return { ok: false, detail: `目标常加载失败: ${added?.outcome ?? 'no result'} ${added?.message ?? ''}`.trim(), active: false };
+
+    // Remove stale target areas from an interrupted run. The legacy single-area name
+    // (mcsimtarget) is kept for cleanup compatibility.
+    const candidateNames = Array.from({ length: MAX_TARGET_TICK_AREAS }, (_, i) => `${TARGET_TICK_NAME}${i + 1}`);
+    const clearCommands = [`tickingarea remove ${TARGET_TICK_NAME}`, ...candidateNames.map((name) => `tickingarea remove ${name}`)];
+    const perStrip = Math.floor(100 / cw);
+    const areaCount = cw > 100 || perStrip < 1 ? Infinity : Math.ceil(cd / Math.min(perStrip, cd));
+    if (!Number.isFinite(areaCount) || areaCount > MAX_TARGET_TICK_AREAS) {
+      await this.sendBatch(clearCommands, { lingerMs: 100 }).catch(() => undefined);
+      this.targetTickingActive = false;
+      this.targetTickNames = [];
+      return {
+        ok: true,
+        detail: `目标跨 ${chunks} 个区块（${cw}x${cd}），${Number.isFinite(areaCount) ? areaCount : '过多'} 块常加载区超过上限 ${MAX_TARGET_TICK_AREAS}，跳过目标常加载`,
+        active: false,
+      };
+    }
+
+    const adds: string[] = [];
+    const names: string[] = [];
+    const zStep = Math.min(perStrip, cd);
+    for (let zChunk = 0; zChunk < cd; zChunk += zStep) {
+      const zStart = z1 + zChunk * 16;
+      const zEnd = z1 + Math.min(cd, zChunk + zStep) * 16 - 1;
+      const name = `${TARGET_TICK_NAME}${names.length + 1}`;
+      names.push(name);
+      adds.push(`tickingarea add ${x1} ${y1} ${zStart} ${x2} ${y2} ${zEnd} ${name}`);
+    }
+    const results = await this.sendBatch([...clearCommands, ...adds], { lingerMs: 200 }).catch(() => null);
+    const addResults = results?.slice(clearCommands.length) ?? [];
+    this.targetTickNames = names.filter((_, i) => addResults[i]?.outcome === 'ok');
+    const allOk = addResults.length === adds.length && addResults.every((r) => r?.outcome === 'ok');
+    this.targetTickingActive = allOk;
+    if (!allOk) {
+      await this.sendBatch([...clearCommands, ...names.map((name) => `tickingarea remove ${name}`)], { lingerMs: 100 }).catch(() => undefined);
+      this.targetTickNames = [];
+      const bad = addResults.find((r) => r?.outcome !== 'ok');
+      return { ok: false, detail: `目标常加载失败: ${bad?.outcome ?? 'no result'} ${bad?.message ?? ''}`.trim(), active: false };
     }
     await new Promise((r) => setTimeout(r, 1200));
-    return { ok: true, detail: `目标常加载 ${chunks} 区块`, active: true };
+    return { ok: true, detail: `目标常加载 ${chunks} 区块（${names.length} 块区域）`, active: true };
   }
 
   async endTargetTickingArea(): Promise<{ ok: boolean; detail: string }> {
+    const tracked = this.targetTickNames.slice();
+    this.targetTickingActive = false;
     if (!this.link || !this.joined) {
-      this.targetTickingActive = false;
+      this.targetTickNames = [];
       return { ok: true, detail: 'not joined' };
     }
-    const r = await this.sendBatch([`tickingarea remove ${TARGET_TICK_NAME}`], { lingerMs: 100 }).catch(() => null);
-    this.targetTickingActive = false;
-    return { ok: r?.[0]?.outcome === 'ok', detail: r?.[0]?.outcome ?? 'no result' };
+    const all = [TARGET_TICK_NAME, ...tracked];
+    const results = await this.sendBatch(all.map((name) => `tickingarea remove ${name}`), { lingerMs: 100 }).catch(() => null);
+    this.targetTickNames = [];
+    const removedTracked = tracked.length
+      ? tracked.every((name) => results?.find((r) => r.command === `tickingarea remove ${name}`)?.outcome === 'ok')
+      : true;
+    return {
+      ok: removedTracked,
+      detail: results
+        ? `removed ${results.filter((r) => r.outcome === 'ok').length}/${results.length} areas`
+        : 'no result',
+    };
   }
 
   /**
@@ -2027,9 +2071,8 @@ export class NeteaseTransport implements Transport {
     };
   }
 
-  private async prepareWorkbenchItem(state: ConsoleSessionState, spec: ConsoleItemSpec): Promise<ItemBuildResult> {
-    let current = await this.setHotbarItemAndRead(state.workSlot, spec.id, spec.count, spec.data);
-    if (!current) return { ok: false, detail: `放物品 ${spec.id} 后没收到槽 ${state.workSlot} 的背包快照` };
+  /** Apply the name/enchant/trim workbench steps to an item already in the reserved hotbar slot. */
+  private async finishWorkbenchItem(state: ConsoleSessionState, current: InvSlot, spec: ConsoleItemSpec): Promise<ItemBuildResult> {
     // Name the plain base first, using the verified name-only anvil path, before
     // appending server-generated enchant/trim NBT. Anvils, smithing tables and
     // enchanting work in all non-spectator modes; a one-level top-up remains only
@@ -2050,6 +2093,117 @@ export class NeteaseTransport implements Transport {
       current = trimmed.item;
     }
     return { ok: true, detail: '', item: current };
+  }
+
+  private async prepareWorkbenchItem(state: ConsoleSessionState, spec: ConsoleItemSpec): Promise<ItemBuildResult> {
+    const current = await this.setHotbarItemAndRead(state.workSlot, spec.id, spec.count, spec.data);
+    if (!current) return { ok: false, detail: `放物品 ${spec.id} 后没收到槽 ${state.workSlot} 的背包快照` };
+    return this.finishWorkbenchItem(state, current, spec);
+  }
+
+  /** Block-entity NBT for a banner/player-head item built on the console workbench. */
+  private nativeBlockActorNbt(spec: ConsoleItemSpec, pos: [number, number, number]): Nbt {
+    if (spec.banner) {
+      const patterns = list(10, spec.banner.patterns.map((p) => compound({ Pattern: string(p.pattern), Color: int(p.color) })));
+      return compound({
+        Base: int(spec.data), Patterns: patterns, Type: int(spec.banner.type),
+        id: string('Banner'), isMovable: byte(1), x: int(pos[0]), y: int(pos[1]), z: int(pos[2]),
+      });
+    }
+    const skullType = /^(?:minecraft:)?player_head$/.test(spec.id) ? 3 : spec.data;
+    return compound({
+      DoingAnimation: byte(0), id: string('Skull'), isMovable: byte(1), MouthTickCount: int(0), Rotation: float(0),
+      SkullOwner: spec.skullOwner ?? string(''), SkullType: int(skullType),
+      x: int(pos[0]), y: int(pos[1]), z: int(pos[2]),
+    });
+  }
+
+  /**
+   * Create a block item carrying block-entity NBT (banner patterns or a player-head owner) on the
+   * console: place the plain item natively on the floor, send BlockActorData, then pick the block
+   * with creative +DATA. The plain item exists in the player's inventory; this is what avoids
+   * needing a command that can write NBT. The returned item is ready for a stack request.
+   */
+  private async buildNativeBlockItem(
+    state: ConsoleSessionState,
+    spec: ConsoleItemSpec,
+    pool: Array<[number, number, number]>,
+    depth: number,
+  ): Promise<ItemBuildResult> {
+    const pos = pool.pop();
+    if (!pos) return { ok: false, detail: `native: 临时位置用尽 (depth=${depth})` };
+    const support: [number, number, number] = [pos[0], pos[1] - 1, pos[2]];
+    const center: [number, number, number] = [state.layout.anvil[0] + 2, state.layout.anvil[1], state.layout.anvil[2]];
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      await this.closeCurrentContainer(60).catch(() => undefined);
+      if (!(await this.moveTo(center))) return { ok: false, detail: `native: 没能移动到控制台中心 ${center.join(',')}` };
+      // Force an air→stone transition on the support cell. Replacing an already-stone floor
+      // with stone is a no-op and produces no UpdateBlock/runtime id (the first live test hit this).
+      await this.sendBatch([`setblock ${pos.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+      await this.sendBatch([`setblock ${support.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+      await wait(120);
+      this.blockRids.delete(support.join(','));
+      await this.sendBatch([`setblock ${support.join(' ')} ${CONSOLE_FLOOR_BLOCK}`], { lingerMs: 0 }).catch(() => undefined);
+      await wait(180);
+      const rid = await this.waitBlockRid(support, 2500);
+      if (!rid) return { ok: false, detail: `native: 支撑方块 ${support.join(',')} 没有 runtime id` };
+      const held = await this.setHotbarItemAndRead(state.workSlot, spec.id, 1, spec.data);
+      if (!held) return { ok: false, detail: `native: 放 ${spec.id} 后没有收到槽 ${state.workSlot} 的背包快照` };
+      await this.selectHotbarItem(state.workSlot, held);
+      await wait(150);
+      const eye = this.selfPos;
+      const point: [number, number, number] = [pos[0] + 0.5, pos[1], pos[2] + 0.5];
+      const dx = point[0] - eye[0], dy = point[1] - eye[1], dz = point[2] - eye[2];
+      this.selfYaw = Math.atan2(-dx, dz) * 180 / Math.PI;
+      this.selfPitch = Math.atan2(-dy, Math.hypot(dx, dz)) * 180 / Math.PI;
+      await wait(200);
+      this.link!.send(buildClickBlock(support, rid, eye, 1, held.netId, [0.5, 1, 0.5], state.workSlot, held.count, held.blockRt, held.extra));
+      await this.link!.flush();
+      await wait(450);
+      // Refresh the placed block's runtime id where possible, then write the actor.
+      await this.waitBlockRid(pos, 1200);
+      const probe = process.env.NC_NATIVE_NBT_PROBE === '1';
+      const probeKey = pos.join(',');
+      if (probe) this.blockEntities.delete(probeKey);
+      this.link!.send(buildBlockEntityData(pos, this.nativeBlockActorNbt(spec, pos)));
+      await this.link!.flush();
+      await wait(450);
+      if (probe) {
+        // The server only pushes BlockActorData; there is no generic client read request. Wait
+        // briefly for an inbound echo/refresh so the probe can tell whether the write reached a
+        // block actor or was ignored. An absent inbox packet is recorded as "none".
+        const until = Date.now() + 2000;
+        while (Date.now() < until && !this.blockEntities.has(probeKey)) await wait(50);
+        let seen = this.blockEntities.get(probeKey);
+        process.stderr.write(`[native-probe] post-write actor ${probeKey}=${seen ? JSON.stringify(seen).slice(0, 2200) : '(none)'}\n`);
+        if (!seen) {
+          // A sign-like readback is triggered by interacting with the block. Banners/heads have no
+          // vanilla UI, but try one empty-hand click and watch for an authoritative 56 response.
+          const rid = this.blockRids.get(probeKey) ?? await this.waitBlockRid(pos, 800);
+          this.link!.send(buildClickBlock(pos, rid ?? 0, undefined, 0));
+          await this.link!.flush();
+          await wait(150);
+          const untilClick = Date.now() + 1600;
+          while (Date.now() < untilClick && !this.blockEntities.has(probeKey)) await wait(50);
+          seen = this.blockEntities.get(probeKey);
+          process.stderr.write(`[native-probe] post-click actor ${probeKey}=${seen ? JSON.stringify(seen).slice(0, 2200) : '(none)'}\n`);
+        }
+      }
+      // The held item was consumed by placement. Clear the reserved slot before picking the block
+      // back, otherwise the pick request has nowhere to put the data-bearing item.
+      await this.sendBatch([`replaceitem entity @s slot.hotbar ${state.workSlot} air 1 0`], { lingerMs: 0 }).catch(() => undefined);
+      await wait(150);
+      if (!(await this.moveTo(center))) return { ok: false, detail: `native: 没能回到控制台中心` };
+      const picked = await this.pickBlockItemWithData(pos, state.workSlot);
+      if (!picked.ok || !picked.item) return { ok: false, detail: `native: +DATA 拾取失败：${picked.detail}` };
+      if (!picked.nbt) return { ok: false, detail: `native: +DATA 物品没有方块实体 NBT（${spec.id}）` };
+      if (process.env.NC_DEBUG) process.stderr.write(`[native] ${spec.id} picked nbt=${JSON.stringify(picked.nbt).slice(0, 1600)}\n`);
+      return await this.finishWorkbenchItem(state, picked.item, spec);
+    } finally {
+      await this.sendBatch([`setblock ${pos.join(' ')} air`], { lingerMs: 0 }).catch(() => undefined);
+      pool.push(pos);
+    }
   }
 
   /** 读取服务器物品 extra 里的 NBT（ffff 01 前缀）。 */
@@ -2162,7 +2316,8 @@ export class NeteaseTransport implements Transport {
       if (!rid) return { ok: false, detail: `nested: 临时容器 ${pos.join(',')} 拿不到 runtime id` };
       placed = true;
       const ordinary = spec.items.filter((item) =>
-        item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
+        item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined
+        && item.banner === undefined && item.skullOwner === undefined);
       if (ordinary.length) {
         const writes = ordinary.map((item) =>
           `replaceitem block ${pos.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -2172,6 +2327,7 @@ export class NeteaseTransport implements Transport {
 
       // Named / enchanted / trimmed items use the normal workbench then a direct stack move.
       for (const item of spec.items.filter((v) => v.nested === undefined
+        && v.banner === undefined && v.skullOwner === undefined
         && (v.customName !== undefined || v.enchantments !== undefined || v.trim !== undefined))) {
         const built = await this.prepareWorkbenchItem(state, item);
         if (!built.ok || !built.item) return { ok: false, detail: `nested: ${built.detail}` };
@@ -2179,6 +2335,19 @@ export class NeteaseTransport implements Transport {
         if (!opened) return { ok: false, detail: `nested: 没打开临时容器 ${pos.join(',')}` };
         await wait(100);
         const moved = await this.moveInventoryItemToContainer(state, built.item, 29, containerId, item.slot, `nested:${depth}:item`);
+        if (!moved.ok) return { ok: false, detail: `nested: ${moved.detail}` };
+        await this.closeCurrentContainer(100);
+        await wait(100);
+      }
+
+      // Banner-pattern / player-head items are built from a placed block and picked with +DATA.
+      for (const item of spec.items.filter((v) => v.banner !== undefined || v.skullOwner !== undefined)) {
+        const built = await this.buildNativeBlockItem(state, item, pool, depth + 1);
+        if (!built.ok || !built.item) return { ok: false, detail: `nested: ${built.detail}` };
+        const opened = await this.openConsoleSource(state, pos, rid);
+        if (!opened) return { ok: false, detail: `nested: 没打开父临时容器 ${pos.join(',')}` };
+        await wait(100);
+        const moved = await this.moveInventoryItemToContainer(state, built.item, 29, containerId, item.slot, `native:${depth}:item`);
         if (!moved.ok) return { ok: false, detail: `nested: ${moved.detail}` };
         await this.closeCurrentContainer(100);
         await wait(100);
@@ -2253,7 +2422,8 @@ export class NeteaseTransport implements Transport {
         const sourceContainer = stackContainerForBlock(task.block.id);
         if (sourceContainer === undefined) return failAll(`console: 容器 ${task.block.id} 暂无工作台容器映射`);
 
-        const ordinary = task.items.filter((item) => item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
+        const ordinary = task.items.filter((item) => item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined
+          && item.banner === undefined && item.skullOwner === undefined);
         if (ordinary.length) {
           const writes = ordinary.map((item) =>
             `replaceitem block ${src.join(' ')} slot.container ${item.slot} ${item.id} ${item.count} ${item.data}`);
@@ -2261,7 +2431,8 @@ export class NeteaseTransport implements Transport {
           await wait(80);
         }
 
-        for (const item of task.items.filter((v) => v.nested === undefined && v.customName !== undefined && v.enchantments === undefined && v.trim === undefined)) {
+        for (const item of task.items.filter((v) => v.nested === undefined && v.customName !== undefined && v.enchantments === undefined && v.trim === undefined
+          && v.banner === undefined && v.skullOwner === undefined)) {
           const source = await this.setHotbarItemAndRead(state.workSlot, item.id, item.count, item.data);
           if (!source) return failAll(`console: 放物品后没收到槽 ${state.workSlot} 的背包快照`);
           await this.ensureAnvilExperience();
@@ -2289,13 +2460,26 @@ export class NeteaseTransport implements Transport {
           await wait(100);
         }
 
-        for (const item of task.items.filter((v) => v.nested === undefined && (v.enchantments !== undefined || v.trim !== undefined))) {
+        for (const item of task.items.filter((v) => v.nested === undefined && v.banner === undefined && v.skullOwner === undefined
+          && (v.enchantments !== undefined || v.trim !== undefined))) {
           const built = await this.prepareWorkbenchItem(state, item);
           if (!built.ok || !built.item) return failAll('console: ' + built.detail);
           const opened = await this.openConsoleSource(state, src, rid);
           if (!opened) return failAll('console: 没打开源容器');
           await wait(100);
           const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `item:${item.slot}`);
+          if (!moved.ok) return failAll('console: ' + moved.detail);
+          await this.closeCurrentContainer(100);
+          await wait(100);
+        }
+
+        for (const item of task.items.filter((v) => v.banner !== undefined || v.skullOwner !== undefined)) {
+          const built = await this.buildNativeBlockItem(state, item, nestedPool, 0);
+          if (!built.ok || !built.item) return failAll('console: ' + built.detail);
+          const opened = await this.openConsoleSource(state, src, rid);
+          if (!opened) return failAll('console: 没打开源容器');
+          await wait(100);
+          const moved = await this.moveInventoryItemToContainer(state, built.item, 29, sourceContainer, item.slot, `native:${item.slot}`);
           if (!moved.ok) return failAll('console: ' + moved.detail);
           await this.closeCurrentContainer(100);
           await wait(100);
@@ -2629,6 +2813,9 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         return { ok: false, detail: 'console: 无法把热键栏物品寄存到工作台容器' };
       }
 
+      if (task.items.some((item) => item.banner !== undefined || item.skullOwner !== undefined)) {
+        return { ok: false, detail: 'console: 单容器回退不支持旗帜图案/头颅 NBT（需要固定控制台批量路径）' };
+      }
       const ordinary = task.items.filter((item) => item.nested === undefined && item.customName === undefined && item.enchantments === undefined && item.trim === undefined);
       if (ordinary.length) {
         const writes = ordinary.map((item) =>
@@ -3371,7 +3558,7 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         const abilities = parseUpdateAbilities(packet);
         if (abilities) {
           this.abilitySnapshot = abilities;
-          if (process.env.NC_DEBUG || this.creativeFlightRequested) {
+          if (process.env.NC_DEBUG) {
             process.stderr.write(`[abilities] flying=${abilities.flying} mayFly=${abilities.mayFly} layers=${abilities.layers.map((l) => `${l.layer}:${l.abilities.toString(16)}/${l.values.toString(16)}`).join(',')}\n`);
           }
         }
@@ -3390,6 +3577,9 @@ const TARGET_TICK_NAME = 'mcsimtarget';
         try {
           const be = parseBlockActorData(packet);
           this.blockEntities.set(be.position.join(','), be.value);
+          if (process.env.NC_NATIVE_NBT_PROBE === '1') {
+            process.stderr.write(`[native-probe] inbound actor ${be.position.join(',')}=${JSON.stringify(be.value).slice(0, 2200)}\n`);
+          }
           if (this.signWait?.key === be.position.join(',')) this.signWait.resolve(be.raw);
           if (process.env.NC_DEBUG) process.stderr.write(`[be] 收到方块实体 ${be.position.join(',')}\n`);
         } catch {
@@ -3420,14 +3610,22 @@ const TARGET_TICK_NAME = 'mcsimtarget';
       if (permission) this.permission = permission;
       this.o.onPyRpc?.(frame.value, frame.op);
       this.ready?.();
+      if (process.env.NC_SHOW_PYRPC) {
+        try {
+          process.stderr.write(`[pyrpc←] ${JSON.stringify(frame.value).slice(0, 300)}\n`);
+        } catch {
+          /* debug tracing must not break packet handling (e.g. a BigInt in the value) */
+        }
+      }
       const action = handleChallenge(frame.value, { uid: this.o.uid ?? uidFromChain(this.identity!) });
       if (action.kind === 'reply') this.link?.send(new Uint8Array([...packetWithId(200), ...encodeReply(action.value)]));
       if (action.kind === 'check-num') {
-        // 先把挑战内容记下来（研究"能不能本地算"需要它），再决定要不要应答。
-        process.stderr.write(
-          `[mcp] GetMCPCheckNum first=${action.first.slice(0, 64)}… second=${String(action.second).slice(0, 64)}…\n`,
-        );
-        void this.answerCheckNum(action.first, action.second);
+        if (process.env.NC_DEBUG) {
+          process.stderr.write(
+            `[mcp] GetMCPCheckNum first=${action.first.slice(0, 64)}… second=${String(action.second).slice(0, 64)}…\n`,
+          );
+        }
+        this.answerCheckNum(action.first, action.second);
       }
     }
   }
@@ -3464,28 +3662,26 @@ const TARGET_TICK_NAME = 'mcsimtarget';
   }
 
 
-  /** 问验证服务器要 MCP 答案并回 SetMCPCheckNum；拿不到就记日志（服务端会重发）。 */
-  private async answerCheckNum(first: string, second: string) {
-    const uid = this.o.uid ?? uidFromChain(this.identity!);
-    const token = this.o.linkToken ?? '';
-    if (!uid || !token) {
-      if (process.env.NC_DEBUG) process.stderr.write('[mcp] 没有 uid/token，无法应答 GetMCPCheckNum\n');
-      return;
-    }
+  /**
+   * Answers `GetMCPCheckNum` locally: the challenge module and its salts are decoded by
+   * `netease/mcp.ts`. The official script appends `client.extraClientApi.GetLocalPlayerId()`
+   * to the hash input, which is the mod API's playerId — the StartGame `entityId`
+   * (`entityUniqueId` here), not the packet-level runtime entity id.
+   */
+  private answerCheckNum(first: string, second: string): void {
     try {
-      const list = await transferCheckNum(first, second, String(uid), token);
-      if (!list) {
-        if (process.env.NC_DEBUG) process.stderr.write('[mcp] transfer_check_num 没给出答案\n');
-        return;
-      }
-      this.link?.send(new Uint8Array([...packetWithId(200), ...encodePyRpc([Challenge.setCheckNum, list, null])]));
+      const playerId = process.env.NC_MCP_PLAYER_ID ?? (this.entityUniqueId || '-1');
+      const answer = computeCheckNumAnswerFromChallenge(first, second, {
+        ...OFFICIAL_WINDOWS_MCP_ENVIRONMENT,
+        localPlayerId: playerId,
+      });
+      this.link?.send(new Uint8Array([...packetWithId(200), ...encodePyRpc(checkNumReply(answer))]));
       this.mcpPassed = true;
-      if (process.env.NC_DEBUG) process.stderr.write(`[mcp] 已应答 SetMCPCheckNum（${list.length} 项）\n`);
+      if (process.env.NC_DEBUG) process.stderr.write(`[mcp] 已本地应答 SetMCPCheckNum（playerId=${playerId}）\n`);
     } catch (err) {
-      if (process.env.NC_DEBUG) process.stderr.write(`[mcp] 应答失败：${(err as Error).message}\n`);
+      if (process.env.NC_DEBUG) process.stderr.write(`[mcp] 本地应答失败：${(err as Error).message}\n`);
     }
   }
-
 
   /** 等到某个坐标的 UpdateBlock（拿 runtime id），超时返回 null。 */
   private async waitBlockRid(pos: [number, number, number], timeoutMs = 3000): Promise<number | null> {
@@ -3675,6 +3871,136 @@ const TARGET_TICK_NAME = 'mcsimtarget';
     await this.link.flush();
     await wait(900);
     return { ok: true, detail: `sign placed; OpenSignEditor at ${editorPos}; sent 56 slot=${signSlot} net=${held.netId}` };
+  }
+
+  /**
+   * Apply structure-block settings with the official client-to-server StructureBlockUpdate(90)
+   * instead of BlockActorData(56). The official client only sends packet 90 when the structure
+   * block screen closes. This rental server accepted packet 90 directly without the UI; it
+   * acknowledged the applied settings with a server BlockActorData(56) update, which is read
+   * back and compared below. Live-verified 2026-12-24 (save mode, size/offset/name/integrity).
+   */
+  async writeStructureBlocks(tasks: StructureBlockTask[]): Promise<{ ok: boolean; detail: string }[]> {
+    if (!this.link || !this.joined) return tasks.map(() => ({ ok: false, detail: 'not joined' }));
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const out: { ok: boolean; detail: string }[] = [];
+    for (const task of tasks) {
+      const pos = task.pos;
+      const key = pos.join(',');
+      try {
+        if (task.nbt.t !== 'compound') {
+          out.push({ ok: false, detail: 'structure-block: actor NBT is not a compound' });
+          continue;
+        }
+        const root = task.nbt.v;
+        const n = (k: string, d = 0): number => {
+          const v = root[k];
+          if (!v) return d;
+          if (v.t === 'byte' || v.t === 'short' || v.t === 'int' || v.t === 'long') return Number(v.v);
+          if (v.t === 'float' || v.t === 'double') return Number(v.v);
+          return d;
+        };
+        const s = (k: string, d = ''): string => {
+          const v = root[k];
+          return v?.t === 'string' ? String(v.v) : d;
+        };
+        const b = (k: string, d = false): boolean => {
+          const v = root[k];
+          if (!v) return d;
+          if (v.t === 'byte') return Number(v.v) !== 0;
+          return d;
+        };
+        const big = (k: string, d = 0n): bigint => {
+          const v = root[k];
+          if (!v) return d;
+          try { return BigInt(v.v as bigint | number | string); } catch { return d; }
+        };
+        const integrity = n('integrity', 100);
+        const packet = buildStructureBlockUpdate({
+          position: pos,
+          structureName: s('structureName'),
+          filteredStructureName: s('filteredStructureName'),
+          dataField: s('dataField'),
+          includePlayers: b('includePlayers'),
+          showBoundingBox: b('showBoundingBox'),
+          structureBlockType: n('data', 1),
+          settings: {
+            paletteName: s('paletteName', 'default') || 'default',
+            ignoreEntities: b('ignoreEntities'),
+            ignoreBlocks: b('ignoreBlocks'),
+            allowNonTickingChunks: b('allowNonTickingChunks'),
+            size: [n('xStructureSize', 5), n('yStructureSize', 5), n('zStructureSize', 5)],
+            offset: [n('xStructureOffset', 0), n('yStructureOffset', -1), n('zStructureOffset', 0)],
+            lastEditingPlayerUniqueID: big('lastTouchedPlayerId', 0n),
+            rotation: n('rotation', 0),
+            mirror: n('mirror', 0),
+            animationMode: n('animationMode', 0),
+            animationDuration: n('animationSeconds', 0),
+            integrity,
+            seed: Number(BigInt.asUintN(32, big('seed', 0n))),
+            pivot: [n('pivotX', 0), n('pivotY', 0), n('pivotZ', 0)],
+          },
+          redstoneSaveMode: n('redstoneSaveMode', 0),
+          shouldTrigger: false,
+          waterlogged: false,
+        });
+        if (process.env.NC_DEBUG) {
+          process.stderr.write(`[structure-probe] packet ${key} name=${JSON.stringify(s('structureName'))} data=${n('data', 1)} size=${[n('xStructureSize', 5), n('yStructureSize', 5), n('zStructureSize', 5)].join(',')} offset=${[n('xStructureOffset', 0), n('yStructureOffset', -1), n('zStructureOffset', 0)].join(',')} integrity=${integrity} bytes=${packet.length}\n`);
+        }
+        // The target block was already placed by the normal plan phase. Stand on/near it so the
+        // server accepts the UI interaction; the structure block is not a container.
+        const stand = await this.findSignStand(pos, Math.min(318, pos[1] + 2));
+        if (!stand) {
+          out.push({ ok: false, detail: `structure-block: ${key} 找不到可站立的位置` });
+          continue;
+        }
+        const eye = this.selfPos;
+        const cx = pos[0] + 0.5, cy = pos[1] + 0.5, cz = pos[2] + 0.5;
+        this.selfYaw = Math.atan2(-(cx - eye[0]), cz - eye[2]) * 180 / Math.PI;
+        this.selfPitch = Math.atan2(-(cy - eye[1]), Math.hypot(cx - eye[0], cz - eye[2])) * 180 / Math.PI;
+        await wait(180);
+        // Clear the setblock's actor data, then send the official config packet. The server
+        // broadcasts the updated StructureBlock actor to us; that update is the readback.
+        this.blockEntities.delete(key);
+        this.link.send(packet);
+        await this.link.flush();
+        const until = Date.now() + 2000;
+        while (Date.now() < until && !this.blockEntities.has(key)) await wait(50);
+        const actor = this.blockEntities.get(key);
+        if (process.env.NC_DEBUG) {
+          const actorText = actor ? JSON.stringify(actor, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)).slice(0, 2200) : '(none)';
+          process.stderr.write(`[structure-probe] after packet actor=${actorText}\n`);
+        }
+        await this.closeCurrentContainer(100).catch(() => undefined);
+        if (!actor) {
+          out.push({ ok: false, detail: `structure-block: ${key} 未收到 BlockActorData 回读` });
+          continue;
+        }
+        const actual = (actor as { t?: string; v?: Record<string, { t: string; v: unknown }> }).v ?? {};
+        const forLog = JSON.stringify(actor, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)).slice(0, 2600);
+        if (process.env.NC_DEBUG) process.stderr.write(`[structure-probe] readback ${key}=${forLog}\n`);
+        const same = (k: string): boolean => {
+          const a = actual[k], e = root[k];
+          if (!e) return true;
+          if (!a) return false;
+          if (e.t === 'string' && a.t === 'string') return String(a.v) === String(e.v);
+          if ((e.t === 'int' || e.t === 'byte' || e.t === 'long' || e.t === 'short') &&
+              (a.t === 'int' || a.t === 'byte' || a.t === 'long' || a.t === 'short')) return Number(a.v) === Number(e.v);
+          return JSON.stringify(a, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) === JSON.stringify(e, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+        };
+        const core = ['structureName', 'data', 'xStructureSize', 'yStructureSize', 'zStructureSize',
+          'xStructureOffset', 'yStructureOffset', 'zStructureOffset'];
+        const mismatched = core.filter((k) => !same(k));
+        if (mismatched.length) {
+          out.push({ ok: false, detail: `structure-block: ${key} 回读字段不一致 ${mismatched.join(',')} (${forLog})` });
+        } else {
+          out.push({ ok: true, detail: `structure-block: ${key} 回读一致 (${forLog})` });
+        }
+      } catch (err) {
+        out.push({ ok: false, detail: `structure-block: ${key} ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+    return out;
   }
 
   /**
