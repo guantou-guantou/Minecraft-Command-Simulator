@@ -78,6 +78,8 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^The selected enchantment can't be added to the target item: (.+)$/, (_, who) => `无法向${entityZh(who)}指定的目标物品添加选定魔咒`],
   [/^(.+) does not support level (-?\d+)$/, (_, name, n) => `${ENCHANTS_ZH[name.toLowerCase().replace(/ /g, '_')] ?? name}不支持等级${n}`],
   [/^The number you have entered \((-?\d+)\) is too big, it must be at most (-?\d+)$/, (_, n, max) => `你输入的数字(${n})太大了，至多为${max}`],
+  [/^Found (.+)$/, (_, who) => `发现${who.split(', ').map(entityZh).join(', ')}`],
+  [/^The number you have entered \((-?\d+)\) is too small, it must be at least (-?\d+)$/, (_, n, min) => `你输入的数字(${n})太小了，至少为${min}`],
   [/^No targets matched selector$/, () => '没有与选择器匹配的目标'],
   [/^Too many targets matched selector$/, () => '与选择器匹配的目标过多'],
   [/^Score (-?\d+) is in range (-?\d+) to (-?\d+)$/, (_, v, lo, hi) => `分数${v}在${lo}到${hi}范围内`],

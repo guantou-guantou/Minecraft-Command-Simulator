@@ -13,6 +13,12 @@ export type Inventory = Record<string, Item>;
 
 export const MAX_ITEM_COUNT = 32767;
 
+/**
+ * The data value the game works with. `replaceitem` and `hasitem` take any number, and one outside 0 to 32767 acts as 0 (typed in the
+ * game with negative numbers, 32768 and 65541, 2026-12-24). It does not wrap around: 65541 is 0, not 5.
+ */
+export const itemData = (n: number) => (n >= 0 && n <= 32767 ? n : 0);
+
 export function maxStack(id: string): number {
   const n = id.replace(/^minecraft:/, '');
   if (

@@ -1,4 +1,4 @@
-import { CLEAR_ORDER, GIVE_ORDER, entitySlotKey, maxStack, sameItemKind, slotKey, slotSize, type Item } from '../language/items.ts';
+import { CLEAR_ORDER, GIVE_ORDER, entitySlotKey, itemData, maxStack, sameItemKind, slotKey, slotSize, type Item } from '../language/items.ts';
 import { normalizeId, parseArgs, splitTop } from '../language/parser.ts';
 import { inRange } from './range.ts';
 import { CommandError, type Entity } from './types.ts';
@@ -91,7 +91,8 @@ function parseHasItem(value: string): HasItem[] {
     if (args.slot !== undefined && !args.location) throw new CommandError('syntax_error', 'hasitem: slot requires location');
     const data = args.data !== undefined ? Number(args.data) : null;
     if (data !== null && !Number.isInteger(data)) throw new CommandError('syntax_error', 'hasitem: data must be an integer');
-    return { item: normalizeId(args.item), data, quantity: args.quantity ?? '1..', location: args.location ?? null, slot: args.slot ?? null };
+    // To accept every value, leave data out: -1 only finds data 0 (pack 08).
+    return { item: normalizeId(args.item), data: data === null ? null : itemData(data), quantity: args.quantity ?? '1..', location: args.location ?? null, slot: args.slot ?? null };
   });
 }
 

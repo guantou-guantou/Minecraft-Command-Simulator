@@ -209,6 +209,8 @@ export function testfor({ tokens, ctx, env }: Cmd): number {
   if (!tokens[1]) throw syntax('Usage: testfor <victim>');
   const ents = resolveTargets(tokens[1].text, ctx, env.world);
   trace(env, ctx, `testfor ${tokens[1].text} -> ${ents.length} match(es)`, ents.length ? null : 'no_targets');
+  if (ents.length) feedback(env, `Found ${ents.map(shownName).join(', ')}`);
+  else env.emit({ type: 'chat', kind: 'error', tick: env.tick, line: env.line, sender: null, text: 'No targets matched selector', ...(env.source === 'block' ? { block: true as const } : {}) });
   return ents.length;
 }
 

@@ -121,7 +121,7 @@ L 组和 N 组卡顿时请重按一次。
 
 **没有定论**：
 
-- 上面的状态规则只在 `execute if block` 里测过，`testforblock`、`fill`、`clone` 按同样规则处理。
+- 上面的状态规则在 `execute if block`、`testforblock` 和 `fill` 里都测过（后两个见 08 号包）；`clone` 按同样规则处理。
 - 旋转或镜像过的结构，动画的顺序是按原来的格子还是按放下后的位置。
 - 床的方向。
 

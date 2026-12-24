@@ -1,4 +1,4 @@
-import { MAX_ITEM_COUNT, containerProblem, fmtItem, maxStack, slotKey, slotProblem, type Item } from '../language/items.ts';
+import { MAX_ITEM_COUNT, containerProblem, fmtItem, itemData, maxStack, slotKey, slotProblem, type Item } from '../language/items.ts';
 import { normalizeId, type Token } from '../language/parser.ts';
 import type { Vec3 } from '../language/types.ts';
 import { floorVec, fmt, readCoords, syntax, tooBig, tooSmall, trace } from './args.ts';
@@ -7,6 +7,8 @@ import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
 import { CommandError, ctxDim, feedback, label, refuse, shownName, type Ctx, type Env } from './types.ts';
 
+/** The highest data value `give` takes; `replaceitem` does not check it. */
+const MAX_DATA = 32767;
 const failed = (m: string) => new CommandError('failed', m);
 const short = (i: Item | null) => (i ? fmtItem(i) : 'empty');
 
@@ -56,7 +58,8 @@ export function give({ src, tokens, ctx, env }: Cmd): number {
   const count = intTok(tokens[3], 'amount', 1);
   const data = intTok(tokens[4], 'data', 0);
   if (count < 1 || count > MAX_ITEM_COUNT) throw failed(`amount must be between 1 and ${MAX_ITEM_COUNT}`);
-  if (data < 0) throw failed('data cannot be negative');
+  if (data < 0) return refuse(env, tooSmall(data, 0));
+  if (data > MAX_DATA) return refuse(env, tooBig(data, MAX_DATA));
   // 1 to 5 are refused and 6 is the arrow of night vision (probe pack 07); 1 to 5 probably stand for the potions without an effect.
   if (id === 'minecraft:arrow' && data >= 1 && data <= 5) throw syntax('There is no arrow with that data value');
   const item: Item = { id, count, data, components: parseComponents(src, tokens[5]) };
@@ -131,10 +134,9 @@ export function replaceitem({ src, tokens, ctx, env }: Cmd): number {
   if (!clearSlot) {
     if (count < 1) return refuse(env, tooSmall(count, 1));
     if (count > 64) return refuse(env, tooBig(count, 64));
-    if (data < 0) throw failed('data cannot be negative');
   }
   // More than the item stacks to is cut down silently; the message still shows the number that was written (probe pack 07, C12).
-  const item: Item = { id, count: Math.min(count, maxStack(id)), data, components: parseComponents(src, tokens[i]) };
+  const item: Item = { id, count: Math.min(count, maxStack(id)), data: itemData(data), components: parseComponents(src, tokens[i]) };
   const withItem = `with ${count} * ${itemName(id)}`;
   const occupied = `Could not replace ${slot} slot ${index} ${withItem}`;
 
@@ -199,8 +201,8 @@ const FURNACES = new Set(['furnace', 'lit_furnace', 'blast_furnace', 'lit_blast_
 
 /**
  * A large chest is one container of 54 slots, whichever half the command names: 0 to 26 are in the western half, 27 to 53 in the
- * eastern one (probe pack 07). Checked with two chests from west to east without states; that the northern half comes first in the other
- * direction, and that the chests must stand side by side with the same front, is assumed. Null for a single chest.
+ * eastern one (probe pack 07); from north to south the northern half comes first (pack 08, chests facing east). That the chests must stand side by
+ * side with the same front is assumed. Null for a single chest.
  */
 function largeChest(env: Env, pos: Vec3, dim: ReturnType<typeof ctxDim>): [Vec3, Vec3] | 'unclear' | null {
   const at = (p: Vec3) => (env.world.inRegion(p) ? env.world.getBlockData(p, dim) : null);
