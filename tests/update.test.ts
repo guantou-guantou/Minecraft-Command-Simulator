@@ -332,6 +332,18 @@ test('a skipped version stays away until a check by hand or a newer one', async 
   assert.equal(await next.check(), 'news');
 });
 
+test('downloading a skipped version by hand takes the skip back', async (t) => {
+  const w = await world(t, { '/our/update.json': send(signed()) }, { firstCheckMs: 1e6 });
+  await w.u.check();
+  w.u.skip();
+  assert.equal(await w.u.check(), 'none');
+  assert.equal(await w.u.check({ manual: true }), 'news');
+  assert.equal(await w.u.download(), false); // the installer is missing on both servers
+  const later = w.create();
+  later.begin();
+  assert.equal(await later.check(), 'news');
+});
+
 test('the check after the start can be switched off, and stays off', async (t) => {
   const w = await world(t, { '/our/update.json': send(signed()) }, { firstCheckMs: 5 });
   w.u.setAuto(false);

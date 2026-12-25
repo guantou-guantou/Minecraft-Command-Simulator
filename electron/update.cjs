@@ -266,6 +266,7 @@ function createUpdater({
     if (!enabled || kind !== 'installed' || state.phase !== 'available') return false;
     const m = manifest, text = envelope;
     const control = (download = new AbortController());
+    if (settings.skipped === m.version) saveSettings({ skipped: '' }); // skipped earlier, wanted now
     set({ phase: 'downloading', error: null, received: Math.max(0, sizeOf(partFile(m))) });
     try {
       try {
