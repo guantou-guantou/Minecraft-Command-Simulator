@@ -7,8 +7,8 @@ import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
  * Makes the files of a release that prove where it comes from (docs/自动更新计划.md):
  *
  *   node scripts/release-sign.ts keygen <key file>              a new key; prints the public half for electron/update-core.cjs
- *   node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--dir release/<version>]
- *                                                               SHA256SUMS.txt and the signed update.json
+ *   node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--version <version>] [--dir release/<version>]
+ *                                                               SHA256SUMS.txt and the signed update.json; the version is that of package.json
  *   node scripts/release-sign.ts check [address of the folder]  whether the uploaded files are what the program expects
  *
  * The key file is encrypted with a password and must stay outside the repository.
@@ -146,7 +146,7 @@ async function main(args: string[]): Promise<void> {
     if ((await askPassword('Again: ')) !== password) throw new Error('The two passwords differ');
     console.log(`Public key (for PUBLIC_KEYS in electron/update-core.cjs):\n${makeKey(args[1], password)}\n\nThe private key is in ${args[1]}. Keep a copy somewhere else; never put it on the server or on GitHub.`);
   } else if (args[0] === 'sign' && option('key')) {
-    const version = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
+    const version = option('version') ?? (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
     const dir = resolve(option('dir') ?? join(root, 'release', version));
     const now = new Date();
     const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
@@ -162,7 +162,7 @@ async function main(args: string[]): Promise<void> {
     console.log(problems.length ? `Version ${version}, but:\n  ${problems.join('\n  ')}` : `Fine: a program can update to ${version} from ${base}`);
     if (problems.length) process.exitCode = 1;
   } else {
-    console.error('Usage:\n  node scripts/release-sign.ts keygen <key file>\n  node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--dir <folder>]\n  node scripts/release-sign.ts check [https://.../updates/]');
+    console.error('Usage:\n  node scripts/release-sign.ts keygen <key file>\n  node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--version <version>] [--dir <folder>]\n  node scripts/release-sign.ts check [https://.../updates/]');
     process.exitCode = 2;
   }
 }

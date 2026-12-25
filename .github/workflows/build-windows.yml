@@ -2,6 +2,11 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Only for update tests: build under this version, e.g. 0.12.91 (see docs/自动更新演练.md)"
+        required: false
+        default: ""
   push:
     tags:
       - "v*"
@@ -19,6 +24,14 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm run typecheck
       - run: npm test
+      - name: Use the test version
+        if: ${{ inputs.version }}
+        shell: bash
+        env:
+          TEST_VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$TEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a plain version"; exit 1; }
+          npm version "$TEST_VERSION" --no-git-tag-version --allow-same-version
       - run: npm run importer:build
       - run: npm run docs:html
       - run: npx vite build
@@ -26,7 +39,8 @@ jobs:
       - run: node scripts/check-desktop-importer.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-release
+          name: windows-release${{ inputs.version && format('-test-{0}', inputs.version) || '' }}
+          retention-days: ${{ inputs.version && 7 || 90 }}
           path: |
             release/*.exe
             release/*.zip
