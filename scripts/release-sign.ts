@@ -9,6 +9,7 @@ import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
  *   node scripts/release-sign.ts keygen <key file>              a new key; prints the public half for electron/update-core.cjs
  *   node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--dir release/<version>]
  *                                                               SHA256SUMS.txt and the signed update.json
+ *   node scripts/release-sign.ts check [address of the folder]  whether the uploaded files are what the program expects
  *
  * The key file is encrypted with a password and must stay outside the repository.
  */
@@ -19,8 +20,8 @@ export interface Manifest {
   setup: { name: string; size: number; sha256: string };
 }
 const core = createRequire(import.meta.url)('../electron/update-core.cjs') as {
-  PUBLIC_KEYS: string[]; APP: string; parseVersion(v: string): number[] | null; setupName(v: string): string;
-  signedBytes(text: string): Buffer; readEnvelope(text: string, keys: string[]): { version: string };
+  PUBLIC_KEYS: string[]; SOURCES: { server: string | null }; APP: string; parseVersion(v: string): number[] | null; setupName(v: string): string;
+  signedBytes(text: string): Buffer; readEnvelope(text: string, keys: string[]): Omit<Manifest, 'format' | 'app'>;
 };
 
 export const publicText = (key: KeyObject): string => (key.type === 'public' ? key : createPublicKey(key)).export({ format: 'der', type: 'spki' }).toString('base64');
@@ -69,6 +70,22 @@ export async function signRelease(o: { dir: string; version: string; date: strin
   return files.map((f) => `${f.sha256}  ${f.name}`);
 }
 
+/** What is wrong with an update folder on a server; an empty list when a program could update from it. Loads one byte of the installer. */
+export async function checkServer(base: string, keys: string[], get: typeof fetch = fetch): Promise<{ version: string; problems: string[] }> {
+  const problems: string[] = [];
+  const list = await get(`${base}update.json`, { cache: 'no-store' });
+  if (!list.ok) throw new Error(`update.json: HTTP ${list.status}`);
+  const m = core.readEnvelope(await list.text(), keys);
+  if (!/no-cache|no-store/.test(list.headers.get('cache-control') ?? '')) problems.push('update.json may be cached: Cache-Control is not no-cache');
+  const part = await get(base + m.setup.name, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
+  await part.body?.cancel();
+  const range = /^bytes 0-0\/(\d+)$/.exec(part.headers.get('content-range') ?? '');
+  if (!part.ok) problems.push(`${m.setup.name}: HTTP ${part.status}`);
+  else if (part.status !== 206 || !range) problems.push(`${m.setup.name}: the server does not send parts of a file, so a broken download starts again`);
+  else if (Number(range[1]) !== m.setup.size) problems.push(`${m.setup.name}: ${range[1]} bytes instead of ${m.setup.size}; was the upload complete?`);
+  return { version: m.version, problems };
+}
+
 /** Whether `file` lies in `folder`, also through a link. */
 export function isInside(folder: string, file: string): boolean {
   let real = dirname(resolve(file)), rest = '';
@@ -93,8 +110,8 @@ export const openKey = (file: string, password: string): KeyObject => createPriv
 function askPassword(question: string): Promise<string> {
   const input = process.stdin;
   if (!input.isTTY) throw new Error('Run this in a terminal: it asks for the password of the key');
+  input.setRawMode(true); // before the question, so that fast typing is not shown either
   process.stdout.write(question);
-  input.setRawMode(true);
   input.setEncoding('utf8');
   input.resume();
   return new Promise((done, stop) => {
@@ -138,13 +155,20 @@ async function main(args: string[]): Promise<void> {
     const lines = await signRelease({ dir, version, date, notes: { zh: option('zh') ?? '', en: option('en') ?? '' }, key, known: core.PUBLIC_KEYS });
     console.log(`${lines.join('\n')}\n\nWritten to ${dir}: SHA256SUMS.txt, update.json (version ${version}, ${date})`);
     if (!core.PUBLIC_KEYS.length) console.log('Note: electron/update-core.cjs has no public key yet, so no program accepts this update.');
+  } else if (args[0] === 'check') {
+    const base = args[1] ?? core.SOURCES.server;
+    if (!base || !/^https:\/\/.+\/$/.test(base)) throw new Error('Give the https address of the folder, with a slash at the end');
+    const { version, problems } = await checkServer(base, core.PUBLIC_KEYS);
+    console.log(problems.length ? `Version ${version}, but:\n  ${problems.join('\n  ')}` : `Fine: a program can update to ${version} from ${base}`);
+    if (problems.length) process.exitCode = 1;
   } else {
-    console.error('Usage:\n  node scripts/release-sign.ts keygen <key file>\n  node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--dir <folder>]');
+    console.error('Usage:\n  node scripts/release-sign.ts keygen <key file>\n  node scripts/release-sign.ts sign --key <key file> --zh <text> --en <text> [--dir <folder>]\n  node scripts/release-sign.ts check [https://.../updates/]');
     process.exitCode = 2;
   }
 }
 
-if (import.meta.main) {
+// not import.meta.main: an older Node would do nothing at all without a word
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
   main(process.argv.slice(2)).catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     process.exitCode = 1;

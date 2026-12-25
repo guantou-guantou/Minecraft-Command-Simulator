@@ -1,0 +1,24 @@
+# 桌面版自动更新的下载目录。加到网站已有的 Nginx 配置里，不是一份完整的配置。
+# 使用前替换目录 /www/wwwroot/mccs-updates/（结尾的斜杠要保留）。改完先运行 nginx -t 检查，再重载。
+
+# 第 1 段：放在 server { } 外面，例如站点配置文件的第一行。
+limit_conn_zone $server_name zone=mccs_updates:1m;
+
+# 第 2 段：放在 443 端口的 server { } 里面。
+# 不要在这里写 add_header：那样会让网站的安全响应头在这个目录失效。
+
+    # 更新清单：每次都向服务器确认，不限速。
+    location = /updates/update.json {
+        alias /www/wwwroot/mccs-updates/update.json;
+        expires -1;
+    }
+
+    # 安装包：每个下载最多 2 MB/s（约 16 Mbps），同时最多 5 个，合计约 80 Mbps，给网站留出余量。
+    # 超出的人会收到 503，程序会自动改从 GitHub 下载。
+    location ^~ /updates/ {
+        alias /www/wwwroot/mccs-updates/;
+        default_type application/octet-stream;
+        expires -1;
+        limit_rate 2m;
+        limit_conn mccs_updates 5;
+    }

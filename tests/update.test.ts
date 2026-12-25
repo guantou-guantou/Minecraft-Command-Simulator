@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isInside, makeKey, openKey, publicText, signManifest, signRelease, type Manifest } from '../scripts/release-sign.ts';
+import { checkServer, isInside, makeKey, openKey, publicText, signManifest, signRelease, type Manifest } from '../scripts/release-sign.ts';
 
 interface State { phase: string; enabled: boolean; auto: boolean; version: string; page: string; received: number; total: number; error: string | null }
 interface Updater {
@@ -82,6 +82,8 @@ test('GitHub: Android releases, drafts, previews and releases without update.jso
 
 test('the program as it is has a key for every update it would take, and https addresses', () => {
   for (const k of core.PUBLIC_KEYS) assert.match(k, /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/);
+  assert.equal(core.PUBLIC_KEYS.length, 2);
+  assert.match(core.SOURCES.server ?? '', /^https:\/\/.+\/$/);
   assert.match(core.SOURCES.releases, /^https:/);
   assert.match(core.SOURCES.api, /^https:/);
 });
@@ -90,9 +92,11 @@ type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 const send = (body: string | Buffer): Handler => (_req, res) => void res.end(body);
 /** Sends the rest of `data` that a Range header asks for. */
 const ranged = (data: Buffer): Handler => (req, res) => {
-  const from = Number(/^bytes=(\d+)-$/.exec(req.headers.range ?? '')?.[1] ?? -1);
-  if (from >= 0) res.writeHead(206, { 'Content-Range': `bytes ${from}-${data.length - 1}/${data.length}` });
-  res.end(data.subarray(Math.max(0, from)));
+  const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
+  if (from === undefined) return void res.end(data);
+  const last = to ? Number(to) : data.length - 1;
+  res.writeHead(206, { 'Content-Range': `bytes ${from}-${last}/${data.length}` });
+  res.end(data.subarray(Number(from), last + 1));
 };
 /** Announces everything and breaks off after `n` bytes of what was asked for. */
 const breaksAfter = (data: Buffer, n: number): Handler => (req, res) => {
@@ -140,7 +144,7 @@ async function world(t: TestContext, pages: Record<string, Handler>, options: Re
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const files = () => (fs.existsSync(join(dir, 'updates')) ? fs.readdirSync(join(dir, 'updates')).sort() : []);
-  return { u: create(), create, pages, requests, states, started, files, updates: join(dir, 'updates'), quits: () => quits };
+  return { base, u: create(), create, pages, requests, states, started, files, updates: join(dir, 'updates'), quits: () => quits };
 }
 
 const hub = (text: string, version = '0.13.0'): Record<string, Handler> => ({
@@ -390,4 +394,22 @@ test('the signing script: sums and update.json for the three files, and what it 
   assert.deepEqual(m.setup, { name: 'MC.Command.Simulator.Setup.0.13.0.exe', size: setup.length, sha256: digest(setup) });
   assert.equal(m.notes.zh, '更新说明');
   assert.equal(fs.readFileSync(join(out, 'SHA256SUMS.txt'), 'utf8').split('\n')[2], `${digest(setup)}  MC.Command.Simulator.Setup.0.13.0.exe`);
+});
+
+test('the check of an uploaded folder: fine, cut off, without ranges, missing', async (t) => {
+  const json: Handler = (_q, res) => { res.setHeader('Cache-Control', 'no-cache'); res.end(signed()); };
+  const w = await world(t, { '/our/update.json': json, [SETUP]: ranged(setup) });
+  const base = `${w.base}/our/`;
+  const problems = async () => (await checkServer(base, KEYS)).problems.join();
+  assert.deepEqual(await checkServer(base, KEYS), { version: '0.13.0', problems: [] });
+  w.pages[SETUP] = ranged(setup.subarray(0, 1000));
+  assert.match(await problems(), /1000 bytes instead of 300000/);
+  w.pages[SETUP] = send(setup);
+  assert.match(await problems(), /does not send parts/);
+  delete w.pages[SETUP];
+  assert.match(await problems(), /HTTP 404/);
+  w.pages[SETUP] = ranged(setup);
+  w.pages['/our/update.json'] = send(signed());
+  assert.match(await problems(), /cached/);
+  await assert.rejects(checkServer(base, [publicText(stranger.publicKey)]), /signature/);
 });

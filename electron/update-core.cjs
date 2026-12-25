@@ -6,12 +6,15 @@ const { createPublicKey, verify } = require('node:crypto');
  * The public keys that may sign an update (base64 of the SPKI form of an Ed25519 key): the one in use and the spare one.
  * Without a key nothing is ever checked or installed. See docs/自动更新计划.md.
  */
-const PUBLIC_KEYS = [];
+const PUBLIC_KEYS = [
+  'MCowBQYDK2VwAyEAeeeq8a0Bt8Z3UIXQYVXsvOFWYUbC9qdRhQsoqKx/p5Y=', // in use
+  'MCowBQYDK2VwAyEAVIjTRBpdy76qOmmnZaSYiNDZ9L2f/u9znyTrOk2Xs4s=', // spare
+];
 
 const REPO = 'guantou-guantou/Minecraft-Command-Simulator';
 /** Where updates come from, in the order they are tried. `server` is the folder on our own server, with a slash at the end, or null. */
 const SOURCES = {
-  server: null,
+  server: 'https://mccs.0427.com/updates/',
   releases: `https://github.com/${REPO}/releases`,
   api: `https://api.github.com/repos/${REPO}/releases?per_page=30`,
 };
