@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, safeStorage, screen, shell } = require('electron');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -9,6 +10,8 @@ const aiCore = require('./ai-core.cjs');
 const importerCore = require('./importer-core.cjs');
 const { createImporterRuns } = require('./importer-run.cjs');
 const acpProc = require('./acp-process.cjs');
+const updateCore = require('./update-core.cjs');
+const { registerUpdates, createTurns } = require('./update-main.cjs');
 
 const DEV_URL = process.env.MC_SIM_DEV_URL || '';
 const APP_URL = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href;
@@ -24,6 +27,8 @@ let forceClose = false;
 let recent = [];
 let launchFile = pickFileArg(process.argv, process.cwd());
 let launchConsumed = false;
+/** Set by `registerIpc`. */
+let updates = null;
 
 const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
 
@@ -202,6 +207,7 @@ function buildMenu() {
             }),
         },
         { label: T('diagnostics'), click: exportDiagnostics },
+        ...(updates?.menuItems() ?? []),
       ],
     },
   ];
@@ -640,12 +646,14 @@ function registerIpc() {
       return null;
     }
   });  const acpAgents = new Map();
+  const acpTurns = createTurns();
   const acpSend = (channel, payload) => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
   const stopAcp = (id) => {
     const a = acpAgents.get(id);
     acpAgents.delete(id);
+    acpTurns.ended(id);
     a?.agent.kill();
   };
   const aliveAgents = () => [...acpAgents.values()].filter((a) => !a.exited).length;
@@ -667,11 +675,17 @@ function registerIpc() {
       const agent = acpProc.startAgent(
         { command: cfg.command.trim(), args, cwd, env: aiCore.loadSettings(fs, aiFile(), aiCrypto).env },
         {
-          onMessage: (msg) => acpSend('acp:message', { id, msg }),
+          onMessage: (msg) => {
+            if (acpAgents.get(id)?.agent === agent) acpTurns.received(id, msg);
+            acpSend('acp:message', { id, msg });
+          },
           onLog: (text) => acpSend('acp:log', { id, text: String(text).slice(0, 4000) }),
           onExit: (e) => {
             const entry = acpAgents.get(id);
-            if (entry?.agent === agent) entry.exited = true;
+            if (entry?.agent === agent) {
+              entry.exited = true;
+              acpTurns.ended(id);
+            }
             acpSend('acp:exit', { id, ...e });
           },
         },
@@ -687,6 +701,7 @@ function registerIpc() {
     if (!a || !msg || typeof msg !== 'object') return { error: 'The agent is not running' };
     try {
       a.agent.send(msg);
+      acpTurns.sent(id, msg);
       return {};
     } catch (e) {
       return { error: e.message };
@@ -713,9 +728,29 @@ function registerIpc() {
     }
   });
   ipcMain.handle('app:force-close', () => {
+    if (updates.saved(true)) return; // the update closes the program itself, once the installer runs
     forceClose = true;
     if (win && !win.isDestroyed()) win.close();
   });
+  ipcMain.handle('app:cancel-close', () => void updates.saved(false));
+  updates = registerUpdates({
+    ipcMain, dialog, shell, window: () => win, send, t: T,
+    unsaved: () => (state.dirty ? state.name : null),
+    updater: {
+      fetch: (url, options) => net.fetch(url, options), fs, spawn,
+      dir: path.join(app.getPath('userData'), 'updates'), settingsFile: path.join(app.getPath('userData'), 'update-settings.json'),
+      writeSettings: (file, text) => atomicWrite(fs, file, text),
+      current: app.getVersion(), keys: updateCore.PUBLIC_KEYS, sources: updateCore.SOURCES,
+      kind: SMOKE ? 'none' : updateCore.installKind({ platform: process.platform, packaged: app.isPackaged, env: process.env, execPath: process.execPath, exists: fs.existsSync }),
+      busy: () => (importerRuns.state() ? 'importer' : acpTurns.any() || aiRuns.size ? 'agent' : null),
+      quit: () => {
+        forceClose = true;
+        app.quit();
+      },
+      log: (text) => noteProblem('update', text),
+    },
+  });
+  updates.begin();
 }
 
 const windowFile = () => path.join(app.getPath('userData'), 'window.json');

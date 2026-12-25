@@ -161,7 +161,27 @@ export type FileChange = {kind:'mkdir';name:string} | {kind:'trash';names:string
   {kind:'edit';name:string;before:string;after:string} | { kind: 'create'; name: string } | {
   kind: 'rename'; moves: import('../project/rename.ts').Move[]; copy:boolean; from: string; to: string; edits: { name: string; before: string; after: string }[];
 };
+/** The state of `electron/update.cjs`. */
+export interface UpdateState {
+  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing';
+  kind: 'installed' | 'portable' | 'zip' | 'none';
+  enabled: boolean;
+  auto: boolean;
+  version: string;
+  notes: { zh: string; en: string };
+  page: string;
+  received: number;
+  total: number;
+  error: 'network' | 'corrupt' | 'disk' | 'busy' | 'launch' | null;
+}
+
 export interface DesktopApi {
+  updateGet(): Promise<UpdateState>;
+  /** `page` opens the release in the system browser. What comes of the others arrives through `onUpdate`. */
+  updateDo(action: 'download' | 'cancel' | 'install' | 'skip' | 'page'): Promise<void>;
+  onUpdate(cb: (state: UpdateState) => void): () => void;
+  /** The answer to `onSaveAndClose` when something was not saved. */
+  cancelClose(): Promise<void>;
   previewStructure(file:string,digest?:string):Promise<import('../project/preview.ts').OutputScene>;
   projectCommand(root:string,action:'handoff',name:string):Promise<import('../project/preview.ts').ImportArtifact>;
   projectCommand(root:string, action:'scene', name:string):Promise<import('../project/preview.ts').OutputScene>;

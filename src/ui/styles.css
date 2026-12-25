@@ -319,6 +319,15 @@ a.startlink { text-decoration: none; }
 .starthelp { flex-wrap: wrap; }
 .updatebar { position: fixed; z-index: 1000; left: 50%; bottom: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; width: max-content; max-width: calc(100vw - 24px); padding: 10px 12px; background: var(--bg-2); border: 1px solid var(--select-line); border-radius: 6px; box-shadow: 0 6px 18px #000a; }
 .updatebar button { flex: none; min-height: 32px; }
+.updatepanel { flex-direction: column; align-items: stretch; gap: 10px; left: auto; right: 12px; bottom: 72px; transform: none; width: 510px; padding: 14px 16px; }
+.updatetext { display: flex; flex-direction: column; gap: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+.updatetext .dim { color: var(--fg-dim); }
+.updateerror { color: var(--danger-fg); }
+.updateprogress { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.updateprogress progress { flex: 1; height: 8px; accent-color: var(--accent); }
+.updatepanel button.primary { background: var(--accent); border-color: var(--accent-hover); }
+.updatepanel button.primary:hover { background: var(--accent-hover); }
+.updatebuttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .startinner footer { margin-top: auto; padding-top: 48px; align-self: center; color: var(--fg-dim); }
 .startupsetting { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .startupsetting input { accent-color: var(--accent); height: 15px; width: 15px; margin: 0; }

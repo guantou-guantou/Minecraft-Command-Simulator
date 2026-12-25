@@ -165,13 +165,22 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
       d.onOpenText((text) => setS((prev) => addScriptDoc(prev, text))),
       d.onOpenExternal((p) => void latest.current.openExternal(p)),
       d.onSaveAndClose(async () => {
-        const w = latest.current.workspace;
-        if (w.hasDraft && !await w.saveSettings()) return;
-        for (const doc of sRef.current.docs.filter(isUnsaved)) {
-          if (isDirty(doc) && !(await latest.current.saveDoc(doc.id))) return;
-          if (isChatDirty(doc) && !(await latest.current.saveChat(doc.id))) return;
+        const saveAll = async () => {
+          const w = latest.current.workspace;
+          if (w.hasDraft && !await w.saveSettings()) return false;
+          for (const doc of sRef.current.docs.filter(isUnsaved)) {
+            if (isDirty(doc) && !(await latest.current.saveDoc(doc.id))) return false;
+            if (isChatDirty(doc) && !(await latest.current.saveChat(doc.id))) return false;
+          }
+          return true;
+        };
+        let saved = false;
+        try {
+          saved = await saveAll();
+        } finally {
+          if (!saved) void desktop?.cancelClose(); // an update may be waiting for the answer
         }
-        await d.forceClose();
+        if (saved) await d.forceClose();
       }),
     ];
     // Wait for the launch path (and, in the browser, the tabs kept from the last visit) before displaying Welcome.
