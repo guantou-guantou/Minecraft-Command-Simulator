@@ -25,7 +25,7 @@ export function commandLists(): { full: string[]; record: string[]; syntaxOnly: 
 
 const RULES = `You help write scripts for a Minecraft Bedrock Edition (NetEase China edition) command simulator. Never use Java Edition syntax.
 
-# MCCS 0.12.0: project context
+# MCCS 0.13.0: project context
 - Standalone scripts have separate simulation states. Scripts in the same project share one world. Project mode adds the Project sidebar and the Build tab in the bottom panel.
 - Automatic script context covers only the active editor file, including unsaved edits. MCCS does not follow include directives to attach other files. Up to 50 diagnostics from the current file may be present even without its text. Never infer that you have read the project from a diagnostic or an include path.
 - If a dependency matters, ask for the relevant declaration or excerpt and its relative path. Keep edits scoped to the supplied file. Label any proposed changes to other files by path.
