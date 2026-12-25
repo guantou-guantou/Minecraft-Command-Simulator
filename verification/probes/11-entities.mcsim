@@ -1,0 +1,1106 @@
+# 游戏内核对 · 探测包 11：瞬间效果、幼年事件、分散、骑乘和未实现的命令
+#
+# 必须粘贴到 -1 0 -1：C 组要比较绝对高度。运行和填写方法见同名 .md 文件。
+# 从北往南 5 个按钮：A 瞬间效果、B 幼年生物的生成事件、清理、C spreadplayers、D ride/event/loot/locate/place。
+# 每组结束后会清掉自己召唤的生物（B 组的留着给你看，按「清理」再清）。清理会删掉 A、B 组范围内的这些生物。
+
+region(from=(-16, -64, -16), to=(66, 319, 145))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 115))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：瞬间治疗和瞬间伤害 ----------
+fill(type=stone, from=(0, 1, 8), to=(35, 3, 18))
+fill(type=air, from=(1, 1, 9), to=(1, 2, 9))
+fill(type=air, from=(3, 1, 9), to=(3, 2, 9))
+fill(type=air, from=(5, 1, 9), to=(5, 2, 9))
+fill(type=air, from=(7, 1, 9), to=(7, 2, 9))
+fill(type=air, from=(9, 1, 9), to=(9, 2, 9))
+fill(type=air, from=(11, 1, 9), to=(11, 2, 9))
+fill(type=air, from=(13, 1, 9), to=(13, 2, 9))
+fill(type=air, from=(15, 1, 9), to=(15, 2, 9))
+fill(type=air, from=(18, 1, 9), to=(18, 2, 9))
+fill(type=air, from=(20, 1, 9), to=(20, 2, 9))
+fill(type=air, from=(22, 1, 9), to=(22, 2, 9))
+fill(type=air, from=(24, 1, 9), to=(24, 2, 9))
+fill(type=air, from=(26, 1, 9), to=(26, 2, 9))
+fill(type=air, from=(28, 1, 9), to=(28, 2, 9))
+fill(type=air, from=(30, 1, 9), to=(30, 2, 9))
+fill(type=air, from=(32, 1, 9), to=(32, 2, 9))
+fill(type=air, from=(1, 1, 11), to=(1, 2, 11))
+fill(type=air, from=(3, 1, 11), to=(3, 2, 11))
+fill(type=air, from=(5, 1, 11), to=(5, 2, 11))
+fill(type=air, from=(7, 1, 11), to=(7, 2, 11))
+fill(type=air, from=(9, 1, 11), to=(9, 2, 11))
+fill(type=air, from=(11, 1, 11), to=(11, 2, 11))
+fill(type=air, from=(13, 1, 11), to=(13, 2, 11))
+fill(type=air, from=(15, 1, 11), to=(15, 2, 11))
+fill(type=air, from=(18, 1, 11), to=(18, 2, 11))
+fill(type=air, from=(20, 1, 11), to=(20, 2, 11))
+fill(type=air, from=(22, 1, 11), to=(22, 2, 11))
+fill(type=air, from=(24, 1, 11), to=(24, 2, 11))
+fill(type=air, from=(26, 1, 11), to=(26, 2, 11))
+fill(type=air, from=(28, 1, 11), to=(28, 2, 11))
+fill(type=air, from=(30, 1, 11), to=(30, 2, 11))
+fill(type=air, from=(32, 1, 11), to=(32, 2, 11))
+fill(type=air, from=(1, 1, 13), to=(1, 2, 13))
+fill(type=air, from=(3, 1, 13), to=(3, 2, 13))
+fill(type=air, from=(5, 1, 13), to=(5, 2, 13))
+fill(type=air, from=(7, 1, 13), to=(7, 2, 13))
+fill(type=air, from=(9, 1, 13), to=(9, 2, 13))
+fill(type=air, from=(11, 1, 13), to=(11, 2, 13))
+fill(type=air, from=(13, 1, 13), to=(13, 2, 13))
+fill(type=air, from=(15, 1, 13), to=(15, 2, 13))
+fill(type=air, from=(18, 1, 13), to=(18, 2, 13))
+fill(type=air, from=(20, 1, 13), to=(20, 2, 13))
+fill(type=air, from=(22, 1, 13), to=(22, 2, 13))
+fill(type=air, from=(24, 1, 13), to=(24, 2, 13))
+fill(type=air, from=(26, 1, 13), to=(26, 2, 13))
+fill(type=air, from=(28, 1, 13), to=(28, 2, 13))
+fill(type=air, from=(30, 1, 13), to=(30, 2, 13))
+fill(type=air, from=(32, 1, 13), to=(32, 2, 13))
+fill(type=air, from=(1, 1, 15), to=(1, 2, 15))
+fill(type=air, from=(3, 1, 15), to=(3, 2, 15))
+fill(type=air, from=(5, 1, 15), to=(5, 2, 15))
+fill(type=air, from=(7, 1, 15), to=(7, 2, 15))
+fill(type=air, from=(9, 1, 15), to=(9, 2, 15))
+fill(type=air, from=(11, 1, 15), to=(11, 2, 15))
+fill(type=air, from=(13, 1, 15), to=(13, 2, 15))
+fill(type=air, from=(15, 1, 15), to=(15, 2, 15))
+fill(type=air, from=(18, 1, 15), to=(18, 2, 15))
+fill(type=air, from=(20, 1, 15), to=(20, 2, 15))
+fill(type=air, from=(22, 1, 15), to=(22, 2, 15))
+fill(type=air, from=(24, 1, 15), to=(24, 2, 15))
+fill(type=air, from=(26, 1, 15), to=(26, 2, 15))
+fill(type=air, from=(28, 1, 15), to=(28, 2, 15))
+fill(type=air, from=(30, 1, 15), to=(30, 2, 15))
+fill(type=air, from=(32, 1, 15), to=(32, 2, 15))
+fill(type=air, from=(2, 1, 17), to=(2, 2, 17))
+fill(type=air, from=(6, 1, 17), to=(6, 2, 17))
+fill(type=air, from=(10, 1, 17), to=(10, 2, 17))
+# 计时用的循环方块，平时没有红石信号
+chain timer(pos=(20, 1, 20), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0)
+    /execute positioned ~-18 ~-0.5 ~-3 if entity @e[type=villager_v2,c=1,r=0.9] run scoreboard players add L0 vp_n 1
+    /execute positioned ~-15 ~-0.5 ~-3 if entity @e[type=villager_v2,c=1,r=0.9] run scoreboard players add L1 vp_n 1
+    /execute positioned ~-12 ~-0.5 ~-3 if entity @e[type=zombie,c=1,r=0.9] run scoreboard players add L2 vp_n 1
+block(type=stone_button, pos=(0, 2, 6), states=["facing_direction"=1])
+chain instant(pos=(0, 1, 6), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=villager_v2,dx=35,dy=2,dz=10]
+    /execute positioned ~-6 ~ ~2 run kill @e[type=zombie,dx=35,dy=2,dz=10]
+    /setblock ~13 ~1 ~14 air
+    cb(delay=25)
+    /summon villager_v2 ~-6 ~-0.5 ~11
+    /summon villager_v2 ~-3 ~-0.5 ~11
+    /summon zombie ~ ~-0.5 ~11
+    /summon villager_v2 ~-10 ~-0.5 ~3
+    /summon villager_v2 ~-9 ~-0.5 ~3
+    /summon villager_v2 ~-8 ~-0.5 ~3
+    /summon villager_v2 ~-7 ~-0.5 ~3
+    /summon villager_v2 ~-6 ~-0.5 ~3
+    /summon villager_v2 ~-5 ~-0.5 ~3
+    /summon villager_v2 ~-4 ~-0.5 ~3
+    /summon villager_v2 ~-3 ~-0.5 ~3
+    /summon villager_v2 ~-1 ~-0.5 ~3
+    /summon villager_v2 ~ ~-0.5 ~3
+    /summon villager_v2 ~1 ~-0.5 ~3
+    /summon villager_v2 ~2 ~-0.5 ~3
+    /summon villager_v2 ~3 ~-0.5 ~3
+    /summon villager_v2 ~4 ~-0.5 ~3
+    /summon villager_v2 ~5 ~-0.5 ~3
+    /summon villager_v2 ~6 ~-0.5 ~3
+    /summon zombie ~-26 ~-0.5 ~5
+    /summon zombie ~-25 ~-0.5 ~5
+    /summon zombie ~-24 ~-0.5 ~5
+    /summon zombie ~-23 ~-0.5 ~5
+    /summon zombie ~-22 ~-0.5 ~5
+    /summon zombie ~-21 ~-0.5 ~5
+    /summon zombie ~-20 ~-0.5 ~5
+    /summon zombie ~-19 ~-0.5 ~5
+    cb(facing=north)
+    /summon zombie ~-17 ~-0.5 ~5
+    cb(facing=west)
+    /summon zombie ~-15 ~-0.5 ~6
+    /summon zombie ~-12 ~-0.5 ~6
+    /summon zombie ~-9 ~-0.5 ~6
+    /summon zombie ~-6 ~-0.5 ~6
+    /summon zombie ~-3 ~-0.5 ~6
+    /summon zombie ~ ~-0.5 ~6
+    /summon zombie ~3 ~-0.5 ~6
+    /summon villager_v2 ~-27 ~-0.5 ~8
+    /summon villager_v2 ~-24 ~-0.5 ~8
+    /summon villager_v2 ~-21 ~-0.5 ~8
+    /summon villager_v2 ~-18 ~-0.5 ~8
+    /summon villager_v2 ~-15 ~-0.5 ~8
+    /summon villager_v2 ~-12 ~-0.5 ~8
+    /summon villager_v2 ~-9 ~-0.5 ~8
+    /summon villager_v2 ~-6 ~-0.5 ~8
+    /summon villager_v2 ~-2 ~-0.5 ~8
+    /summon villager_v2 ~1 ~-0.5 ~8
+    /summon villager_v2 ~4 ~-0.5 ~8
+    /summon villager_v2 ~7 ~-0.5 ~8
+    /summon villager_v2 ~10 ~-0.5 ~8
+    /summon villager_v2 ~13 ~-0.5 ~8
+    /summon villager_v2 ~16 ~-0.5 ~8
+    /summon villager_v2 ~19 ~-0.5 ~8
+    /summon villager_v2 ~-11 ~-0.5 ~10
+    /summon villager_v2 ~-8 ~-0.5 ~10
+    /summon villager_v2 ~-5 ~-0.5 ~10
+    /summon villager_v2 ~-2 ~-0.5 ~10
+    /summon villager_v2 ~1 ~-0.5 ~10
+    /summon villager_v2 ~4 ~-0.5 ~10
+    /summon villager_v2 ~7 ~-0.5 ~10
+    /summon villager_v2 ~10 ~-0.5 ~10
+    /summon zombie ~14 ~-0.5 ~10
+    /summon zombie ~17 ~-0.5 ~10
+    /summon zombie ~20 ~-0.5 ~10
+    /summon zombie ~23 ~-0.5 ~10
+    cb(facing=north)
+    /summon zombie ~26 ~-0.5 ~10
+    cb(facing=east)
+    /summon zombie ~28 ~-0.5 ~11
+    /summon zombie ~29 ~-0.5 ~11
+    /summon zombie ~30 ~-0.5 ~11
+    cb(delay=20)
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~14 ~-1 ~5 run damage @e[type=villager_v2,dx=14,dy=2,dz=0] 12 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~12 ~-1 ~7 run damage @e[type=zombie,dx=14,dy=2,dz=0] 12 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~10 ~-1 ~9 run damage @e[type=villager_v2,dx=14,dy=2,dz=0] 16 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute if block ~ ~ ~ air run say 0
+    cb(delay=25)
+    /execute positioned ~-10 ~-1 ~5 run effect @e[type=villager_v2,dx=14,dy=2,dz=0] instant_damage 1 0
+    /execute positioned ~6 ~-1 ~5 run effect @e[type=villager_v2,dx=14,dy=2,dz=0] instant_health 1 0
+    /execute positioned ~-12 ~-1 ~7 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_health 1 0
+    /execute positioned ~4 ~-1 ~7 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_damage 1 0
+    /execute positioned ~-14 ~-1 ~9 run effect @e[type=villager_v2,dx=14,dy=2,dz=0] instant_damage 1 1
+    /execute positioned ~2 ~-1 ~9 run effect @e[type=villager_v2,dx=14,dy=2,dz=0] instant_health 3 0
+    /execute positioned ~-16 ~-1 ~11 run effect @e[type=villager_v2,dx=14,dy=2,dz=0] instant_damage 20 0
+    /execute positioned ~ ~-1 ~11 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_health 20 0
+    /scoreboard players set L0 vp_n 0
+    /scoreboard players set L1 vp_n 0
+    /scoreboard players set L2 vp_n 0
+    /setblock ~-2 ~1 ~16 redstone_block
+    /execute positioned ~-21 ~-0.5 ~13 run kill @e[type=villager_v2,c=1,r=0.9]
+    /execute positioned ~-18 ~-0.5 ~13 run effect @e[type=villager_v2,c=1,r=0.9] instant_damage 200 0
+    /execute positioned ~-15 ~-0.5 ~13 run effect @e[type=zombie,c=1,r=0.9] instant_health 200 0
+    cb(delay=45)
+    /execute positioned ~-25 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 12 override
+    /execute positioned ~-24 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 13 override
+    /execute positioned ~-23 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 14 override
+    /execute positioned ~-22 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 15 override
+    /execute positioned ~-21 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 16 override
+    /execute positioned ~-20 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 17 override
+    /execute positioned ~-19 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 18 override
+    /execute positioned ~-18 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 19 override
+    /execute positioned ~-16 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 9 override
+    cb(facing=north)
+    /execute positioned ~-15 ~-0.5 ~5 run damage @e[type=villager_v2,c=1,r=0.9] 10 override
+    cb(facing=west)
+    /execute positioned ~-13 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 11 override
+    /execute positioned ~-10 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 12 override
+    /execute positioned ~-7 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 13 override
+    /execute positioned ~-4 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 14 override
+    /execute positioned ~-1 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 15 override
+    /execute positioned ~2 ~-0.5 ~6 run damage @e[type=villager_v2,c=1,r=0.9] 16 override
+    /execute positioned ~-28 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 12 override
+    /execute positioned ~-25 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~-22 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 14 override
+    /execute positioned ~-19 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    /execute positioned ~-16 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 16 override
+    /execute positioned ~-13 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 17 override
+    /execute positioned ~-10 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 18 override
+    /execute positioned ~-7 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 19 override
+    /execute positioned ~-3 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 9 override
+    /execute positioned ~ ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 10 override
+    /execute positioned ~3 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 11 override
+    /execute positioned ~6 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 12 override
+    /execute positioned ~9 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~12 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 14 override
+    /execute positioned ~15 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    /execute positioned ~18 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 16 override
+    /execute positioned ~-12 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 5 override
+    /execute positioned ~-9 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 6 override
+    /execute positioned ~-6 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 7 override
+    /execute positioned ~-3 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 8 override
+    /execute positioned ~ ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 9 override
+    /execute positioned ~3 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 10 override
+    /execute positioned ~6 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 11 override
+    /execute positioned ~9 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 12 override
+    /execute positioned ~13 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 5 override
+    /execute positioned ~16 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 7 override
+    /execute positioned ~19 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 9 override
+    /execute positioned ~22 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 11 override
+    /execute positioned ~25 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 13 override
+    cb(facing=north)
+    /execute positioned ~28 ~-0.5 ~10 run damage @e[type=villager_v2,c=1,r=0.9] 15 override
+    cb(facing=east)
+    /execute positioned ~30 ~-0.5 ~11 run damage @e[type=villager_v2,c=1,r=0.9] 17 override
+    /execute positioned ~31 ~-0.5 ~11 run damage @e[type=villager_v2,c=1,r=0.9] 19 override
+    /execute positioned ~-1 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 1 override
+    /execute positioned ~ ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 3 override
+    /execute positioned ~1 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 5 override
+    /execute positioned ~2 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 7 override
+    /execute positioned ~3 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 9 override
+    /execute positioned ~4 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 11 override
+    /execute positioned ~5 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 13 override
+    /execute positioned ~6 ~-0.5 ~13 run damage @e[type=villager_v2,c=1,r=0.9] 15 override
+    /execute positioned ~8 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 1 override
+    /execute positioned ~9 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 3 override
+    /execute positioned ~10 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 5 override
+    /execute positioned ~11 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 7 override
+    /execute positioned ~12 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 9 override
+    /execute positioned ~13 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 11 override
+    /execute positioned ~14 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~15 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    cb(delay=35)
+    /scoreboard players set A01 vp_n 0
+    /scoreboard players set A02 vp_n 0
+    /scoreboard players set A03 vp_n 0
+    /scoreboard players set A04 vp_n 0
+    /scoreboard players set A05 vp_n 0
+    /scoreboard players set A06 vp_n 0
+    /scoreboard players set A07 vp_n 0
+    /scoreboard players set A08 vp_n 0
+    /execute positioned ~-25 ~-1 ~7 as @e[type=villager_v2,dx=14,dy=2,dz=0] run scoreboard players add A01 vp_n 1
+    /execute positioned ~-9 ~-1 ~7 as @e[type=villager_v2,dx=14,dy=2,dz=0] run scoreboard players add A02 vp_n 1
+    /execute positioned ~-27 ~-1 ~9 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A03 vp_n 1
+    /execute positioned ~-11 ~-1 ~9 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A04 vp_n 1
+    /execute positioned ~-29 ~-1 ~11 as @e[type=villager_v2,dx=14,dy=2,dz=0] run scoreboard players add A05 vp_n 1
+    /execute positioned ~-13 ~-1 ~11 as @e[type=villager_v2,dx=14,dy=2,dz=0] run scoreboard players add A06 vp_n 1
+    /execute positioned ~-31 ~-1 ~13 as @e[type=villager_v2,dx=14,dy=2,dz=0] run scoreboard players add A07 vp_n 1
+    /execute positioned ~-15 ~-1 ~13 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A08 vp_n 1
+    cb(delay=130)
+    /setblock ~-14 ~1 ~18 air
+    cb(facing=north)
+    /gamerule commandblockoutput true
+    cb(facing=west)
+    /tellraw @a {"rawtext":[{"text":"A01 村民，瞬间伤害 I，1 刻：还活着 "},{"score":{"name":"A01","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 村民剩 8 点，瞬间治疗 I，1 刻：还活着 "},{"score":{"name":"A02","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 僵尸，瞬间治疗 I，1 刻：还活着 "},{"score":{"name":"A03","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 僵尸剩 8 点，瞬间伤害 I，1 刻：还活着 "},{"score":{"name":"A04","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 村民，瞬间伤害 II，1 刻：还活着 "},{"score":{"name":"A05","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 村民剩 4 点，瞬间治疗 I，3 刻：还活着 "},{"score":{"name":"A06","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 村民，瞬间伤害 I，20 刻：还活着 "},{"score":{"name":"A07","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A08 僵尸，瞬间治疗 I，20 刻：还活着 "},{"score":{"name":"A08","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A09 直接杀死，到消失："},{"score":{"name":"L0","objective":"vp_n"}},{"text":" 刻"}]}
+    /tellraw @a {"rawtext":[{"text":"A10 村民，持续瞬间伤害 I，到消失："},{"score":{"name":"L1","objective":"vp_n"}},{"text":" 刻"}]}
+    /tellraw @a {"rawtext":[{"text":"A11 僵尸，持续瞬间治疗 I，到消失："},{"score":{"name":"L2","objective":"vp_n"}},{"text":" 刻"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-23 ~ ~7 run kill @e[type=villager_v2,dx=35,dy=2,dz=10]
+    /execute positioned ~-22 ~ ~7 run kill @e[type=zombie,dx=35,dy=2,dz=10]
+    /execute positioned ~-21 ~ ~7 run kill @e[type=item,dx=35,dy=3,dz=10]
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：幼年生物的生成事件 ----------
+fill(type=glass, from=(-1, 1, 30), to=(-1, 3, 54))
+fill(type=glass, from=(3, 1, 30), to=(3, 3, 54))
+fill(type=glass, from=(7, 1, 30), to=(7, 3, 54))
+fill(type=glass, from=(11, 1, 30), to=(11, 3, 54))
+fill(type=glass, from=(15, 1, 30), to=(15, 3, 54))
+fill(type=glass, from=(19, 1, 30), to=(19, 3, 54))
+fill(type=glass, from=(23, 1, 30), to=(23, 3, 54))
+fill(type=glass, from=(27, 1, 30), to=(27, 3, 54))
+fill(type=glass, from=(31, 1, 30), to=(31, 3, 54))
+fill(type=glass, from=(35, 1, 30), to=(35, 3, 54))
+fill(type=glass, from=(0, 1, 30), to=(35, 3, 30))
+fill(type=glass, from=(0, 1, 34), to=(35, 3, 34))
+fill(type=glass, from=(0, 1, 38), to=(35, 3, 38))
+fill(type=glass, from=(0, 1, 42), to=(35, 3, 42))
+fill(type=glass, from=(0, 1, 46), to=(35, 3, 46))
+fill(type=glass, from=(0, 1, 50), to=(35, 3, 50))
+fill(type=glass, from=(0, 1, 54), to=(35, 3, 54))
+# 检查身高的矮缝：左边高 1 格，右边高半格
+fill(type=stone, from=(20, 2, 58), to=(24, 2, 62))
+fill(type=smooth_stone_slab, from=(28, 1, 58), to=(32, 1, 62), states=["minecraft:vertical_half"="top"])
+block(type=stone_button, pos=(0, 2, 29), states=["facing_direction"=1])
+chain babies(pos=(0, 1, 29), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=cow,dx=35,dy=5,dz=32]
+    /execute positioned ~-6 ~ ~2 run kill @e[type=pig,dx=35,dy=5,dz=32]
+    /execute positioned ~-7 ~ ~2 run kill @e[type=sheep,dx=35,dy=5,dz=32]
+    /execute positioned ~-8 ~ ~2 run kill @e[type=chicken,dx=35,dy=5,dz=32]
+    /execute positioned ~-9 ~ ~2 run kill @e[type=horse,dx=35,dy=5,dz=32]
+    /execute positioned ~-10 ~ ~2 run kill @e[type=donkey,dx=35,dy=5,dz=32]
+    /execute positioned ~-11 ~ ~2 run kill @e[type=mule,dx=35,dy=5,dz=32]
+    /execute positioned ~-12 ~ ~2 run kill @e[type=llama,dx=35,dy=5,dz=32]
+    /execute positioned ~-13 ~ ~2 run kill @e[type=mooshroom,dx=35,dy=5,dz=32]
+    /execute positioned ~-14 ~ ~2 run kill @e[type=rabbit,dx=35,dy=5,dz=32]
+    /execute positioned ~-15 ~ ~2 run kill @e[type=goat,dx=35,dy=5,dz=32]
+    /execute positioned ~-16 ~ ~2 run kill @e[type=ocelot,dx=35,dy=5,dz=32]
+    /execute positioned ~-17 ~ ~2 run kill @e[type=cat,dx=35,dy=5,dz=32]
+    /execute positioned ~-18 ~ ~2 run kill @e[type=wolf,dx=35,dy=5,dz=32]
+    /execute positioned ~-19 ~ ~2 run kill @e[type=panda,dx=35,dy=5,dz=32]
+    /execute positioned ~-20 ~ ~2 run kill @e[type=polar_bear,dx=35,dy=5,dz=32]
+    /execute positioned ~-21 ~ ~2 run kill @e[type=turtle,dx=35,dy=5,dz=32]
+    /execute positioned ~-22 ~ ~2 run kill @e[type=camel,dx=35,dy=5,dz=32]
+    /execute positioned ~-23 ~ ~2 run kill @e[type=sniffer,dx=35,dy=5,dz=32]
+    /execute positioned ~-24 ~ ~2 run kill @e[type=zombie,dx=35,dy=5,dz=32]
+    /execute positioned ~-25 ~ ~2 run kill @e[type=husk,dx=35,dy=5,dz=32]
+    /execute positioned ~-26 ~ ~2 run kill @e[type=drowned,dx=35,dy=5,dz=32]
+    /execute positioned ~-27 ~ ~2 run kill @e[type=zombie_villager,dx=35,dy=5,dz=32]
+    /execute positioned ~-28 ~ ~2 run kill @e[type=zombie_pigman,dx=35,dy=5,dz=32]
+    /execute positioned ~-29 ~ ~2 run kill @e[type=fox,dx=35,dy=5,dz=32]
+    /scoreboard players set n vp_n 0
+    /scoreboard players set m vp_n 0
+    cb(delay=25)
+    /summon cow ~-31 ~-0.5 ~3 0 0 minecraft:ageable_set_baby "cow_1"
+    /summon cow ~-32 ~-0.5 ~7 0 0 minecraft:entity_born "cow_2"
+    /summon pig ~-29 ~-0.5 ~3 0 0 minecraft:ageable_set_baby "pig_1"
+    cb(facing=north)
+    /summon pig ~-30 ~-0.5 ~7 0 0 minecraft:entity_born "pig_2"
+    cb(facing=west)
+    /summon sheep ~-26 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "sheep_1"
+    /summon sheep ~-25 ~-0.5 ~8 0 0 minecraft:entity_born "sheep_2"
+    /summon chicken ~-20 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "chicken_1"
+    /summon chicken ~-19 ~-0.5 ~8 0 0 minecraft:entity_born "chicken_2"
+    /summon horse ~-14 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "horse_1"
+    /summon horse ~-13 ~-0.5 ~8 0 0 minecraft:entity_born "horse_2"
+    /summon donkey ~-8 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "donkey_1"
+    /summon donkey ~-7 ~-0.5 ~8 0 0 minecraft:entity_born "donkey_2"
+    /summon mule ~-2 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "mule_1"
+    /summon mule ~-1 ~-0.5 ~8 0 0 minecraft:entity_born "mule_2"
+    /summon llama ~4 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "llama_1"
+    /summon llama ~5 ~-0.5 ~8 0 0 minecraft:entity_born "llama_2"
+    /summon mooshroom ~10 ~-0.5 ~4 0 0 minecraft:ageable_set_baby "mooshroom_1"
+    /summon mooshroom ~11 ~-0.5 ~8 0 0 minecraft:entity_born "mooshroom_2"
+    /summon rabbit ~-20 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "rabbit_1"
+    /summon rabbit ~-19 ~-0.5 ~16 0 0 minecraft:entity_born "rabbit_2"
+    /summon goat ~-14 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "goat_1"
+    /summon goat ~-13 ~-0.5 ~16 0 0 minecraft:entity_born "goat_2"
+    /summon ocelot ~-8 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "ocelot_1"
+    /summon ocelot ~-7 ~-0.5 ~16 0 0 minecraft:entity_born "ocelot_2"
+    /summon cat ~-2 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "cat_1"
+    /summon cat ~-1 ~-0.5 ~16 0 0 minecraft:entity_born "cat_2"
+    /summon wolf ~4 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "wolf_1"
+    /summon wolf ~5 ~-0.5 ~16 0 0 minecraft:entity_born "wolf_2"
+    /summon panda ~10 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "panda_1"
+    /summon panda ~11 ~-0.5 ~16 0 0 minecraft:entity_born "panda_2"
+    /summon polar_bear ~16 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "polar_bear_1"
+    /summon polar_bear ~17 ~-0.5 ~16 0 0 minecraft:entity_born "polar_bear_2"
+    /summon turtle ~22 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "turtle_1"
+    /summon turtle ~23 ~-0.5 ~16 0 0 minecraft:entity_born "turtle_2"
+    /summon camel ~28 ~-0.5 ~12 0 0 minecraft:ageable_set_baby "camel_1"
+    /summon camel ~29 ~-0.5 ~16 0 0 minecraft:entity_born "camel_2"
+    /summon sniffer ~-2 ~-0.5 ~20 0 0 minecraft:ageable_set_baby "sniffer_1"
+    /summon sniffer ~-1 ~-0.5 ~24 0 0 minecraft:entity_born "sniffer_2"
+    /summon zombie ~4 ~-0.5 ~20 0 0 minecraft:as_baby "zombie_1"
+    cb(facing=north)
+    /summon zombie ~5 ~-0.5 ~24 0 0 minecraft:as_adult "zombie_2"
+    cb(facing=east)
+    /summon husk ~9 ~-0.5 ~21 0 0 minecraft:as_baby "husk_1"
+    /summon husk ~8 ~-0.5 ~25 0 0 minecraft:as_adult "husk_2"
+    /summon drowned ~11 ~-0.5 ~21 0 0 minecraft:as_baby "drowned_1"
+    /summon drowned ~10 ~-0.5 ~25 0 0 minecraft:as_adult "drowned_2"
+    /summon zombie_villager ~13 ~-0.5 ~21 0 0 minecraft:as_baby "zombie_villager_1"
+    /summon zombie_villager ~12 ~-0.5 ~25 0 0 minecraft:entity_born "zombie_villager_2"
+    /summon zombie_pigman ~15 ~-0.5 ~21 0 0 minecraft:as_baby "zombie_pigman_1"
+    /summon zombie_pigman ~14 ~-0.5 ~25 0 0 minecraft:entity_born "zombie_pigman_2"
+    /summon fox ~17 ~-0.5 ~21 0 0 minecraft:as_baby "fox_1"
+    /summon fox ~16 ~-0.5 ~25 0 0 minecraft:entity_born "fox_2"
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"B 组：能进矮缝的是幼年"}]}
+    /execute unless entity @e[type=cow,name="cow_1"] run tellraw @a {"rawtext":[{"text":"cow_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=cow,name="cow_1",c=1] ~10 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"cow_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=cow,name="cow_1",c=1] ~-13 ~-0.5 ~5
+    /execute unless entity @e[type=cow,name="cow_2"] run tellraw @a {"rawtext":[{"text":"cow_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=cow,name="cow_2",c=1] ~6 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"cow_2 entity_born：幼年"}]}
+    /tp @e[type=cow,name="cow_2",c=1] ~-17 ~-0.5 ~9
+    /execute unless entity @e[type=pig,name="pig_1"] run tellraw @a {"rawtext":[{"text":"pig_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=pig,name="pig_1",c=1] ~10 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"pig_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=pig,name="pig_1",c=1] ~-17 ~-0.5 ~5
+    /execute unless entity @e[type=pig,name="pig_2"] run tellraw @a {"rawtext":[{"text":"pig_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=pig,name="pig_2",c=1] ~6 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"pig_2 entity_born：幼年"}]}
+    /tp @e[type=pig,name="pig_2",c=1] ~-21 ~-0.5 ~9
+    /execute unless entity @e[type=sheep,name="sheep_1"] run tellraw @a {"rawtext":[{"text":"sheep_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=sheep,name="sheep_1",c=1] ~-6 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"sheep_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=sheep,name="sheep_1",c=1] ~-21 ~-0.5 ~5
+    /execute unless entity @e[type=sheep,name="sheep_2"] run tellraw @a {"rawtext":[{"text":"sheep_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=sheep,name="sheep_2",c=1] ~-10 ~-0.5 ~33 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"sheep_2 entity_born：幼年"}]}
+    /tp @e[type=sheep,name="sheep_2",c=1] ~-25 ~-0.5 ~9
+    cb(facing=north)
+    /execute unless entity @e[type=chicken,name="chicken_1"] run tellraw @a {"rawtext":[{"text":"chicken_1 ageable_set_baby：没有召唤出来"}]}
+    cb(facing=west)
+    /tp @e[type=chicken,name="chicken_1",c=1] ~-5 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"chicken_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=chicken,name="chicken_1",c=1] ~-20 ~-0.5 ~6
+    /execute unless entity @e[type=chicken,name="chicken_2"] run tellraw @a {"rawtext":[{"text":"chicken_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=chicken,name="chicken_2",c=1] ~-1 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"chicken_2 entity_born：幼年"}]}
+    /tp @e[type=chicken,name="chicken_2",c=1] ~-16 ~-0.5 ~10
+    /execute unless entity @e[type=horse,name="horse_1"] run tellraw @a {"rawtext":[{"text":"horse_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=horse,name="horse_1",c=1] ~-5 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"horse_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=horse,name="horse_1",c=1] ~-8 ~-0.5 ~6
+    /execute unless entity @e[type=horse,name="horse_2"] run tellraw @a {"rawtext":[{"text":"horse_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=horse,name="horse_2",c=1] ~-1 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"horse_2 entity_born：幼年"}]}
+    /tp @e[type=horse,name="horse_2",c=1] ~-4 ~-0.5 ~10
+    /execute unless entity @e[type=donkey,name="donkey_1"] run tellraw @a {"rawtext":[{"text":"donkey_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=donkey,name="donkey_1",c=1] ~3 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"donkey_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=donkey,name="donkey_1",c=1] ~4 ~-0.5 ~6
+    /execute unless entity @e[type=donkey,name="donkey_2"] run tellraw @a {"rawtext":[{"text":"donkey_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=donkey,name="donkey_2",c=1] ~7 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"donkey_2 entity_born：幼年"}]}
+    /tp @e[type=donkey,name="donkey_2",c=1] ~8 ~-0.5 ~10
+    /execute unless entity @e[type=mule,name="mule_1"] run tellraw @a {"rawtext":[{"text":"mule_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=mule,name="mule_1",c=1] ~11 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"mule_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=mule,name="mule_1",c=1] ~16 ~-0.5 ~6
+    /execute unless entity @e[type=mule,name="mule_2"] run tellraw @a {"rawtext":[{"text":"mule_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=mule,name="mule_2",c=1] ~15 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"mule_2 entity_born：幼年"}]}
+    /tp @e[type=mule,name="mule_2",c=1] ~20 ~-0.5 ~10
+    /execute unless entity @e[type=llama,name="llama_1"] run tellraw @a {"rawtext":[{"text":"llama_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=llama,name="llama_1",c=1] ~19 ~-0.5 ~34 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"llama_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=llama,name="llama_1",c=1] ~28 ~-0.5 ~6
+    cb(facing=north)
+    /execute unless entity @e[type=llama,name="llama_2"] run tellraw @a {"rawtext":[{"text":"llama_2 entity_born：没有召唤出来"}]}
+    cb(facing=east)
+    /tp @e[type=llama,name="llama_2",c=1] ~22 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"llama_2 entity_born：幼年"}]}
+    /tp @e[type=llama,name="llama_2",c=1] ~27 ~-0.5 ~11
+    /execute unless entity @e[type=mooshroom,name="mooshroom_1"] run tellraw @a {"rawtext":[{"text":"mooshroom_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=mooshroom,name="mooshroom_1",c=1] ~18 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"mooshroom_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=mooshroom,name="mooshroom_1",c=1] ~27 ~-0.5 ~7
+    /execute unless entity @e[type=mooshroom,name="mooshroom_2"] run tellraw @a {"rawtext":[{"text":"mooshroom_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=mooshroom,name="mooshroom_2",c=1] ~14 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"mooshroom_2 entity_born：幼年"}]}
+    /tp @e[type=mooshroom,name="mooshroom_2",c=1] ~23 ~-0.5 ~11
+    /execute unless entity @e[type=rabbit,name="rabbit_1"] run tellraw @a {"rawtext":[{"text":"rabbit_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=rabbit,name="rabbit_1",c=1] ~18 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"rabbit_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=rabbit,name="rabbit_1",c=1] ~-13 ~-0.5 ~15
+    /execute unless entity @e[type=rabbit,name="rabbit_2"] run tellraw @a {"rawtext":[{"text":"rabbit_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=rabbit,name="rabbit_2",c=1] ~14 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"rabbit_2 entity_born：幼年"}]}
+    /tp @e[type=rabbit,name="rabbit_2",c=1] ~-17 ~-0.5 ~19
+    /execute unless entity @e[type=goat,name="goat_1"] run tellraw @a {"rawtext":[{"text":"goat_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=goat,name="goat_1",c=1] ~2 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"goat_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=goat,name="goat_1",c=1] ~-17 ~-0.5 ~15
+    /execute unless entity @e[type=goat,name="goat_2"] run tellraw @a {"rawtext":[{"text":"goat_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=goat,name="goat_2",c=1] ~-2 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"goat_2 entity_born：幼年"}]}
+    /tp @e[type=goat,name="goat_2",c=1] ~-21 ~-0.5 ~19
+    /execute unless entity @e[type=ocelot,name="ocelot_1"] run tellraw @a {"rawtext":[{"text":"ocelot_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=ocelot,name="ocelot_1",c=1] ~2 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"ocelot_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=ocelot,name="ocelot_1",c=1] ~-21 ~-0.5 ~15
+    /execute unless entity @e[type=ocelot,name="ocelot_2"] run tellraw @a {"rawtext":[{"text":"ocelot_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=ocelot,name="ocelot_2",c=1] ~-2 ~-0.5 ~35 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"ocelot_2 entity_born：幼年"}]}
+    /tp @e[type=ocelot,name="ocelot_2",c=1] ~-25 ~-0.5 ~19
+    cb(facing=north)
+    /execute unless entity @e[type=cat,name="cat_1"] run tellraw @a {"rawtext":[{"text":"cat_1 ageable_set_baby：没有召唤出来"}]}
+    cb(facing=west)
+    /tp @e[type=cat,name="cat_1",c=1] ~-5 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"cat_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=cat,name="cat_1",c=1] ~-20 ~-0.5 ~16
+    /execute unless entity @e[type=cat,name="cat_2"] run tellraw @a {"rawtext":[{"text":"cat_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=cat,name="cat_2",c=1] ~-1 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"cat_2 entity_born：幼年"}]}
+    /tp @e[type=cat,name="cat_2",c=1] ~-16 ~-0.5 ~20
+    /execute unless entity @e[type=wolf,name="wolf_1"] run tellraw @a {"rawtext":[{"text":"wolf_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=wolf,name="wolf_1",c=1] ~3 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"wolf_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=wolf,name="wolf_1",c=1] ~-8 ~-0.5 ~16
+    /execute unless entity @e[type=wolf,name="wolf_2"] run tellraw @a {"rawtext":[{"text":"wolf_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=wolf,name="wolf_2",c=1] ~7 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"wolf_2 entity_born：幼年"}]}
+    /tp @e[type=wolf,name="wolf_2",c=1] ~-4 ~-0.5 ~20
+    /execute unless entity @e[type=panda,name="panda_1"] run tellraw @a {"rawtext":[{"text":"panda_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=panda,name="panda_1",c=1] ~3 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"panda_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=panda,name="panda_1",c=1] ~4 ~-0.5 ~16
+    /execute unless entity @e[type=panda,name="panda_2"] run tellraw @a {"rawtext":[{"text":"panda_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=panda,name="panda_2",c=1] ~7 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"panda_2 entity_born：幼年"}]}
+    /tp @e[type=panda,name="panda_2",c=1] ~8 ~-0.5 ~20
+    /execute unless entity @e[type=polar_bear,name="polar_bear_1"] run tellraw @a {"rawtext":[{"text":"polar_bear_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=polar_bear,name="polar_bear_1",c=1] ~11 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"polar_bear_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=polar_bear,name="polar_bear_1",c=1] ~16 ~-0.5 ~16
+    /execute unless entity @e[type=polar_bear,name="polar_bear_2"] run tellraw @a {"rawtext":[{"text":"polar_bear_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=polar_bear,name="polar_bear_2",c=1] ~15 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"polar_bear_2 entity_born：幼年"}]}
+    /tp @e[type=polar_bear,name="polar_bear_2",c=1] ~20 ~-0.5 ~20
+    /execute unless entity @e[type=turtle,name="turtle_1"] run tellraw @a {"rawtext":[{"text":"turtle_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=turtle,name="turtle_1",c=1] ~27 ~-0.5 ~36 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"turtle_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=turtle,name="turtle_1",c=1] ~28 ~-0.5 ~16
+    cb(facing=north)
+    /execute unless entity @e[type=turtle,name="turtle_2"] run tellraw @a {"rawtext":[{"text":"turtle_2 entity_born：没有召唤出来"}]}
+    cb(facing=east)
+    /tp @e[type=turtle,name="turtle_2",c=1] ~30 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"turtle_2 entity_born：幼年"}]}
+    /tp @e[type=turtle,name="turtle_2",c=1] ~27 ~-0.5 ~21
+    /execute unless entity @e[type=camel,name="camel_1"] run tellraw @a {"rawtext":[{"text":"camel_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=camel,name="camel_1",c=1] ~18 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"camel_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=camel,name="camel_1",c=1] ~27 ~-0.5 ~17
+    /execute unless entity @e[type=camel,name="camel_2"] run tellraw @a {"rawtext":[{"text":"camel_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=camel,name="camel_2",c=1] ~14 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"camel_2 entity_born：幼年"}]}
+    /tp @e[type=camel,name="camel_2",c=1] ~23 ~-0.5 ~21
+    /execute unless entity @e[type=sniffer,name="sniffer_1"] run tellraw @a {"rawtext":[{"text":"sniffer_1 ageable_set_baby：没有召唤出来"}]}
+    /tp @e[type=sniffer,name="sniffer_1",c=1] ~10 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"sniffer_1 ageable_set_baby：幼年"}]}
+    /tp @e[type=sniffer,name="sniffer_1",c=1] ~-13 ~-0.5 ~25
+    /execute unless entity @e[type=sniffer,name="sniffer_2"] run tellraw @a {"rawtext":[{"text":"sniffer_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=sniffer,name="sniffer_2",c=1] ~6 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"sniffer_2 entity_born：幼年"}]}
+    /tp @e[type=sniffer,name="sniffer_2",c=1] ~-17 ~-0.5 ~29
+    /execute unless entity @e[type=zombie,name="zombie_1"] run tellraw @a {"rawtext":[{"text":"zombie_1 as_baby：没有召唤出来"}]}
+    /tp @e[type=zombie,name="zombie_1",c=1] ~2 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_1 as_baby：幼年"}]}
+    /tp @e[type=zombie,name="zombie_1",c=1] ~-17 ~-0.5 ~25
+    /execute unless entity @e[type=zombie,name="zombie_2"] run tellraw @a {"rawtext":[{"text":"zombie_2 as_adult：没有召唤出来"}]}
+    /tp @e[type=zombie,name="zombie_2",c=1] ~-2 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_2 as_adult：幼年"}]}
+    /tp @e[type=zombie,name="zombie_2",c=1] ~-21 ~-0.5 ~29
+    /execute unless entity @e[type=husk,name="husk_1"] run tellraw @a {"rawtext":[{"text":"husk_1 as_baby：没有召唤出来"}]}
+    /tp @e[type=husk,name="husk_1",c=1] ~-6 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"husk_1 as_baby：幼年"}]}
+    /tp @e[type=husk,name="husk_1",c=1] ~-21 ~-0.5 ~25
+    /execute unless entity @e[type=husk,name="husk_2"] run tellraw @a {"rawtext":[{"text":"husk_2 as_adult：没有召唤出来"}]}
+    /tp @e[type=husk,name="husk_2",c=1] ~-10 ~-0.5 ~37 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"husk_2 as_adult：幼年"}]}
+    /tp @e[type=husk,name="husk_2",c=1] ~-25 ~-0.5 ~29
+    cb(facing=north)
+    /execute unless entity @e[type=drowned,name="drowned_1"] run tellraw @a {"rawtext":[{"text":"drowned_1 as_baby：没有召唤出来"}]}
+    cb(facing=west)
+    /tp @e[type=drowned,name="drowned_1",c=1] ~-13 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"drowned_1 as_baby：幼年"}]}
+    /tp @e[type=drowned,name="drowned_1",c=1] ~-20 ~-0.5 ~26
+    /execute unless entity @e[type=drowned,name="drowned_2"] run tellraw @a {"rawtext":[{"text":"drowned_2 as_adult：没有召唤出来"}]}
+    /tp @e[type=drowned,name="drowned_2",c=1] ~-9 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"drowned_2 as_adult：幼年"}]}
+    /tp @e[type=drowned,name="drowned_2",c=1] ~-16 ~-0.5 ~30
+    /execute unless entity @e[type=zombie_villager,name="zombie_villager_1"] run tellraw @a {"rawtext":[{"text":"zombie_villager_1 as_baby：没有召唤出来"}]}
+    /tp @e[type=zombie_villager,name="zombie_villager_1",c=1] ~-5 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_villager_1 as_baby：幼年"}]}
+    /tp @e[type=zombie_villager,name="zombie_villager_1",c=1] ~-8 ~-0.5 ~26
+    /execute unless entity @e[type=zombie_villager,name="zombie_villager_2"] run tellraw @a {"rawtext":[{"text":"zombie_villager_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=zombie_villager,name="zombie_villager_2",c=1] ~-1 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_villager_2 entity_born：幼年"}]}
+    /tp @e[type=zombie_villager,name="zombie_villager_2",c=1] ~-4 ~-0.5 ~30
+    /execute unless entity @e[type=zombie_pigman,name="zombie_pigman_1"] run tellraw @a {"rawtext":[{"text":"zombie_pigman_1 as_baby：没有召唤出来"}]}
+    /tp @e[type=zombie_pigman,name="zombie_pigman_1",c=1] ~3 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_pigman_1 as_baby：幼年"}]}
+    /tp @e[type=zombie_pigman,name="zombie_pigman_1",c=1] ~4 ~-0.5 ~26
+    /execute unless entity @e[type=zombie_pigman,name="zombie_pigman_2"] run tellraw @a {"rawtext":[{"text":"zombie_pigman_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=zombie_pigman,name="zombie_pigman_2",c=1] ~7 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"zombie_pigman_2 entity_born：幼年"}]}
+    /tp @e[type=zombie_pigman,name="zombie_pigman_2",c=1] ~8 ~-0.5 ~30
+    /execute unless entity @e[type=fox,name="fox_1"] run tellraw @a {"rawtext":[{"text":"fox_1 as_baby：没有召唤出来"}]}
+    /tp @e[type=fox,name="fox_1",c=1] ~19 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"fox_1 as_baby：幼年"}]}
+    /tp @e[type=fox,name="fox_1",c=1] ~16 ~-0.5 ~26
+    /execute unless entity @e[type=fox,name="fox_2"] run tellraw @a {"rawtext":[{"text":"fox_2 entity_born：没有召唤出来"}]}
+    /tp @e[type=fox,name="fox_2",c=1] ~23 ~-0.5 ~38 true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"fox_2 entity_born：幼年"}]}
+    /tp @e[type=fox,name="fox_2",c=1] ~20 ~-0.5 ~30
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：清理 ----------
+block(type=stone_button, pos=(0, 2, 66), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 66), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /execute positioned ~-2 ~-1 ~-66 run kill @e[type=zombie,dx=35,dy=20,dz=69]
+    /execute positioned ~-3 ~-1 ~-66 run kill @e[type=villager_v2,dx=35,dy=20,dz=69]
+    /execute positioned ~-4 ~-1 ~-66 run kill @e[type=item,dx=35,dy=20,dz=69]
+    /execute positioned ~-5 ~-1 ~-66 run kill @e[type=cow,dx=35,dy=20,dz=69]
+    /execute positioned ~-6 ~-1 ~-66 run kill @e[type=pig,dx=35,dy=20,dz=69]
+    /execute positioned ~-7 ~-1 ~-66 run kill @e[type=sheep,dx=35,dy=20,dz=69]
+    /execute positioned ~-8 ~-1 ~-66 run kill @e[type=chicken,dx=35,dy=20,dz=69]
+    /execute positioned ~-9 ~-1 ~-66 run kill @e[type=horse,dx=35,dy=20,dz=69]
+    /execute positioned ~-10 ~-1 ~-66 run kill @e[type=donkey,dx=35,dy=20,dz=69]
+    /execute positioned ~-11 ~-1 ~-66 run kill @e[type=mule,dx=35,dy=20,dz=69]
+    /execute positioned ~-12 ~-1 ~-66 run kill @e[type=llama,dx=35,dy=20,dz=69]
+    /execute positioned ~-13 ~-1 ~-66 run kill @e[type=mooshroom,dx=35,dy=20,dz=69]
+    /execute positioned ~-14 ~-1 ~-66 run kill @e[type=rabbit,dx=35,dy=20,dz=69]
+    /execute positioned ~-15 ~-1 ~-66 run kill @e[type=goat,dx=35,dy=20,dz=69]
+    /execute positioned ~-16 ~-1 ~-66 run kill @e[type=ocelot,dx=35,dy=20,dz=69]
+    /execute positioned ~-17 ~-1 ~-66 run kill @e[type=cat,dx=35,dy=20,dz=69]
+    /execute positioned ~-18 ~-1 ~-66 run kill @e[type=wolf,dx=35,dy=20,dz=69]
+    /execute positioned ~-19 ~-1 ~-66 run kill @e[type=panda,dx=35,dy=20,dz=69]
+    /execute positioned ~-20 ~-1 ~-66 run kill @e[type=polar_bear,dx=35,dy=20,dz=69]
+    /execute positioned ~-21 ~-1 ~-66 run kill @e[type=turtle,dx=35,dy=20,dz=69]
+    /execute positioned ~-22 ~-1 ~-66 run kill @e[type=camel,dx=35,dy=20,dz=69]
+    /execute positioned ~-23 ~-1 ~-66 run kill @e[type=sniffer,dx=35,dy=20,dz=69]
+    /execute positioned ~-24 ~-1 ~-66 run kill @e[type=husk,dx=35,dy=20,dz=69]
+    /execute positioned ~-25 ~-1 ~-66 run kill @e[type=drowned,dx=35,dy=20,dz=69]
+    /execute positioned ~-26 ~-1 ~-66 run kill @e[type=zombie_villager,dx=35,dy=20,dz=69]
+    /execute positioned ~-27 ~-1 ~-66 run kill @e[type=zombie_pigman,dx=35,dy=20,dz=69]
+    /execute positioned ~-28 ~-1 ~-66 run kill @e[type=fox,dx=35,dy=20,dz=69]
+    /execute positioned ~-29 ~-1 ~-66 run kill @e[type=armor_stand,dx=35,dy=20,dz=69]
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====
+
+# ---------- 按钮 4：C 组：spreadplayers ----------
+fill(type=stone, from=(0, 4, 75), to=(8, 4, 83))
+fill(type=oak_leaves, from=(12, 4, 75), to=(20, 4, 83), states=["persistent_bit"=true])
+fill(type=glass, from=(23, 1, 74), to=(33, 1, 84))
+fill(type=water, from=(24, 1, 75), to=(32, 1, 83))
+fill(type=smooth_stone_slab, from=(0, 1, 86), to=(8, 1, 94))
+fill(type=white_carpet, from=(12, 1, 86), to=(20, 1, 94))
+block(type=stone_button, pos=(0, 2, 73), states=["facing_direction"=1])
+chain spread(pos=(0, 1, 73), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~-1 ~ run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-2 ~-0.5 ~6
+    /summon armor_stand vp11 ~-3 ~-0.5 ~6
+    /summon armor_stand vp11 ~-4 ~-0.5 ~6
+    /summon armor_stand vp11 ~-5 ~-0.5 ~6
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C01 上方 3 格有石头屋顶"}]}
+    /spreadplayers ~-8 ~6 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C01 屋顶上（y=5）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C01 屋顶下（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-17 ~-1 ~ run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-2 ~-0.5 ~6
+    /summon armor_stand vp11 ~-3 ~-0.5 ~6
+    /summon armor_stand vp11 ~-4 ~-0.5 ~6
+    /summon armor_stand vp11 ~-5 ~-0.5 ~6
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C02 上方 3 格有树叶"}]}
+    /spreadplayers ~-8 ~6 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C02 树叶上（y=5）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C02 树叶下（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-29 ~-1 ~ run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-2 ~-0.5 ~6
+    /summon armor_stand vp11 ~-3 ~-0.5 ~6
+    /summon armor_stand vp11 ~-4 ~-0.5 ~6
+    /summon armor_stand vp11 ~-5 ~-0.5 ~6
+    /gamerule commandblockoutput true
+    cb(facing=north, delay=3)
+    /tellraw @a {"rawtext":[{"text":"C03 一格深的水"}]}
+    cb(facing=west)
+    /spreadplayers ~-7 ~7 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C03 水面（y=2）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C03 水底（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-30 ~-1 ~1 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-25 ~-0.5 ~18
+    /summon armor_stand vp11 ~-24 ~-0.5 ~18
+    /summon armor_stand vp11 ~-23 ~-0.5 ~18
+    /summon armor_stand vp11 ~-22 ~-0.5 ~18
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C04 台阶（下半）"}]}
+    /spreadplayers ~-19 ~18 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C04 贴着台阶（y=1.5）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C04 整格高度（y=2）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C04 台阶里（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-17 ~-1 ~1 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~ ~-0.5 ~18
+    /summon armor_stand vp11 ~1 ~-0.5 ~18
+    /summon armor_stand vp11 ~2 ~-0.5 ~18
+    /summon armor_stand vp11 ~3 ~-0.5 ~18
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C05 地毯"}]}
+    /spreadplayers ~6 ~18 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C05 贴着地毯（y=1.0625）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C05 整格高度（y=2）"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C05 地毯里（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-4 ~-1 ~1 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~25 ~-0.5 ~18
+    /summon armor_stand vp11 ~26 ~-0.5 ~18
+    /summon armor_stand vp11 ~27 ~-0.5 ~18
+    cb(facing=north)
+    /summon armor_stand vp11 ~28 ~-0.5 ~18
+    cb(facing=east)
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C06 平地"}]}
+    /spreadplayers ~26 ~19 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.04] run tellraw @a {"rawtext":[{"text":"C06 地面（y=1）"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-6 ~-1 ~2 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~21 ~-0.5 ~19
+    /summon armor_stand vp11 ~20 ~-0.5 ~19
+    /summon armor_stand vp11 ~19 ~-0.5 ~19
+    /summon armor_stand vp11 ~18 ~-0.5 ~19
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C07 间距 3、范围 4，4 个盔甲架"}]}
+    /spreadplayers ~15 ~19 3 4 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s if entity @e[type=armor_stand,name=vp11,rm=0.01,r=2.9] run tellraw @a {"rawtext":[{"text":"C07 有两个离得比 3 近"}]}
+    /summon armor_stand vp11 ~12 ~-0.5 ~19
+    /summon armor_stand vp11 ~11 ~-0.5 ~19
+    /summon armor_stand vp11 ~10 ~-0.5 ~19
+    /summon armor_stand vp11 ~9 ~-0.5 ~19
+    /summon armor_stand vp11 ~8 ~-0.5 ~19
+    /summon armor_stand vp11 ~7 ~-0.5 ~19
+    /summon armor_stand vp11 ~6 ~-0.5 ~19
+    /summon armor_stand vp11 ~5 ~-0.5 ~19
+    /summon armor_stand vp11 ~4 ~-0.5 ~19
+    /summon armor_stand vp11 ~3 ~-0.5 ~19
+    /summon armor_stand vp11 ~2 ~-0.5 ~19
+    /summon armor_stand vp11 ~1 ~-0.5 ~19
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"C08 间距 5、范围 6，16 个盔甲架：放不下"}]}
+    /spreadplayers ~-1 ~19 5 6 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C09 范围等于间距（3 和 3）"}]}
+    /spreadplayers ~-4 ~19 3 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north, delay=3)
+    /execute positioned ~-35 ~-1 ~2 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(facing=west)
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 5：D 组：ride、event、loot、locate、place ----------
+block(type=chest, pos=(30, 1, 107))
+fill(type=dirt, from=(31, 0, 108), to=(35, 0, 112))
+block(type=stone_button, pos=(0, 2, 102), states=["facing_direction"=1])
+chain syntax(pos=(0, 1, 102), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /kill @e[name=vp11c]
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11p]
+    /kill @e[tag=vp11q]
+    /kill @e[name=vp11s]
+    /execute positioned ~-10 ~ ~-6 run kill @e[type=chicken,dx=35,dy=8,dz=18]
+    /execute positioned ~-11 ~ ~-6 run kill @e[type=minecart,dx=35,dy=8,dz=18]
+    /execute positioned ~-12 ~ ~-6 run kill @e[type=item,dx=35,dy=8,dz=18]
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11c]
+    cb(delay=25)
+    /summon boat ~-13 ~-0.5 ~5
+    /summon chicken vp11c ~-14 ~-0.5 ~3
+    /summon chicken vp11c ~-15 ~-0.5 ~3
+    /summon chicken vp11c ~-16 ~-0.5 ~3
+    /scoreboard players set D01 vp_n 0
+    cb(delay=3)
+    /execute positioned ~-18 ~-0.5 ~5 run tag @e[type=boat,c=1,r=1.2] add vp11b
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D01 3 只鸡骑船，不写规则"}]}
+    /ride @e[name=vp11c] start_riding @e[tag=vp11b]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    cb(delay=3)
+    /tp @e[tag=vp11b] ~-19 ~-0.5 ~5
+    cb(delay=3)
+    /execute as @e[tag=vp11b] at @s as @e[name=vp11c,r=1.5] run scoreboard players add D01 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"D01 移动坐骑后，跟着走的："},{"score":{"name":"D01","objective":"vp_n"}},{"text":" 只"}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11c]
+    cb(delay=25)
+    /summon chest_boat ~-29 ~-0.5 ~5
+    /summon chicken vp11c ~-30 ~-0.5 ~3
+    /summon chicken vp11c ~-31 ~-0.5 ~3
+    cb(facing=north)
+    /scoreboard players set D02 vp_n 0
+    cb(facing=west, delay=3)
+    /execute positioned ~-32 ~-0.5 ~6 run tag @e[type=chest_boat,c=1,r=1.2] add vp11b
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D02 2 只鸡骑箱船，until_full"}]}
+    /ride @e[name=vp11c] start_riding @e[tag=vp11b] teleport_rider until_full
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    cb(delay=3)
+    /tp @e[tag=vp11b] ~-23 ~-0.5 ~6
+    cb(delay=3)
+    /execute as @e[tag=vp11b] at @s as @e[name=vp11c,r=1.5] run scoreboard players add D02 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"D02 移动坐骑后，跟着走的："},{"score":{"name":"D02","objective":"vp_n"}},{"text":" 只"}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11c]
+    cb(delay=25)
+    /summon boat ~-21 ~-0.5 ~6
+    /summon chicken vp11c ~-20 ~-0.5 ~4
+    /summon chicken vp11c ~-19 ~-0.5 ~4
+    /summon chicken vp11c ~-18 ~-0.5 ~4
+    /scoreboard players set D03 vp_n 0
+    cb(delay=3)
+    /execute positioned ~-16 ~-0.5 ~6 run tag @e[type=boat,c=1,r=1.2] add vp11b
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D03 3 只鸡骑船，if_group_fits"}]}
+    /ride @e[name=vp11c] start_riding @e[tag=vp11b] teleport_rider if_group_fits
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    cb(delay=3)
+    /tp @e[tag=vp11b] ~-7 ~-0.5 ~6
+    cb(delay=3)
+    /execute as @e[tag=vp11b] at @s as @e[name=vp11c,r=1.5] run scoreboard players add D03 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"D03 移动坐骑后，跟着走的："},{"score":{"name":"D03","objective":"vp_n"}},{"text":" 只"}]}
+    /gamerule commandblockoutput false
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11c]
+    cb(delay=25)
+    /summon boat ~-5 ~-0.5 ~6
+    /summon chicken vp11c ~-4 ~-0.5 ~4
+    /summon chicken vp11c ~-3 ~-0.5 ~4
+    /scoreboard players set D04 vp_n 0
+    cb(delay=3)
+    /execute positioned ~-1 ~-0.5 ~6 run tag @e[type=boat,c=1,r=1.2] add vp11b
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D04 2 只鸡，teleport_ride"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=east)
+    /ride @e[name=vp11c] start_riding @e[tag=vp11b] teleport_ride
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    cb(delay=3)
+    /tp @e[tag=vp11b] ~5 ~-0.5 ~7
+    cb(delay=3)
+    /execute as @e[tag=vp11b] at @s as @e[name=vp11c,r=1.5] run scoreboard players add D04 vp_n 1
+    /tellraw @a {"rawtext":[{"text":"D04 移动坐骑后，跟着走的："},{"score":{"name":"D04","objective":"vp_n"}},{"text":" 只"}]}
+    /gamerule commandblockoutput false
+    /kill @e[name=vp11c]
+    /kill @e[tag=vp11b]
+    /summon pig vp11p ~6 ~-0.5 ~7
+    /summon minecart ~9 ~-0.5 ~7
+    /summon armor_stand vp11s ~12 ~-0.5 ~7
+    cb(delay=3)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /execute positioned ~5 ~-0.5 ~7 run tag @e[type=minecart,c=1,r=1] add vp11q
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D05 start_riding，teleport_ride"}]}
+    /ride @e[name=vp11p] start_riding @e[type=minecart,tag=vp11q] teleport_ride
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 stop_riding"}]}
+    /ride @e[name=vp11p] stop_riding
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 没有骑着时 stop_riding"}]}
+    /ride @e[name=vp11p] stop_riding
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D08 summon_rider"}]}
+    /ride @e[type=minecart,tag=vp11q] summon_rider chicken
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D09 evict_riders"}]}
+    /ride @e[type=minecart,tag=vp11q] evict_riders
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D10 没有乘客时 evict_riders"}]}
+    /ride @e[type=minecart,tag=vp11q] evict_riders
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D11 summon_ride，skip_riders，带事件和名字"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /ride @e[name=vp11p] summon_ride minecart skip_riders minecraft:entity_spawned vp11m
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D12 已经骑着时 summon_ride no_ride_change"}]}
+    /ride @e[name=vp11p] summon_ride minecart no_ride_change
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D13 已经骑着时 summon_ride，不写规则"}]}
+    /ride @e[name=vp11p] summon_ride minecart
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D14 event，存在的事件"}]}
+    /event entity @e[name=vp11p] minecraft:ageable_grow_up
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D15 event，不存在的事件"}]}
+    /event entity @e[name=vp11p] vp11:none
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D16 loot spawn … loot，带引号"}]}
+    /loot spawn ~ ~2 ~ loot "entities/cow"
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D17 loot spawn … loot，不带引号"}]}
+    /loot spawn ~ ~2 ~ loot entities/cow
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D18 loot spawn … kill"}]}
+    /loot spawn ~ ~2 ~ kill @e[name=vp11p]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D18 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D19 loot spawn … mine"}]}
+    /loot spawn ~ ~2 ~ mine ~ ~-1 ~ mainhand
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D19 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D20 loot insert"}]}
+    /loot insert ~22 ~ ~8 loot "entities/cow"
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D20 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D21 loot replace block"}]}
+    /loot replace block ~25 ~ ~8 slot.container 5 loot "entities/cow"
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D21 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D22 loot replace entity"}]}
+    /loot replace entity @e[name=vp11s] slot.weapon.mainhand 0 loot "entities/cow"
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D22 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D23 loot give"}]}
+    cb(facing=east)
+    /loot give @p loot "entities/bat"
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D23 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D24 locate structure"}]}
+    /locate structure village
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D24 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D25 locate structure，带 true"}]}
+    /locate structure village true
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D25 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D26 locate biome"}]}
+    /locate biome plains
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D26 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D27 place feature"}]}
+    /place feature oak_tree_feature ~21 ~ ~12
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D27 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D28 place structure，名字不存在"}]}
+    /place structure vp11_none ~ ~2 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D28 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D29 place featurerule，名字不存在"}]}
+    /place featurerule vp11_none ~ ~2 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D29 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D30 place jigsaw，名字不存在"}]}
+    /place jigsaw vp11_none vp11_none 1 ~ ~2 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D30 成功"}]}
+    /gamerule commandblockoutput false
+    cb(delay=10)
+    /kill @e[name=vp11c]
+    /kill @e[tag=vp11b]
+    /kill @e[name=vp11p]
+    /kill @e[tag=vp11q]
+    /kill @e[name=vp11s]
+    /execute positioned ~-29 ~ ~-2 run kill @e[type=chicken,dx=35,dy=8,dz=18]
+    /execute positioned ~-30 ~ ~-2 run kill @e[type=minecart,dx=35,dy=8,dz=18]
+    /execute positioned ~-31 ~ ~-2 run kill @e[type=item,dx=35,dy=8,dz=18]
+    /fill ~-1 ~ ~10 ~3 ~11 ~14 air
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====

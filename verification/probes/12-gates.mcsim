@@ -1,0 +1,162 @@
+# 游戏内核对 · 探测包 12：断链（if: / run:）
+#
+# 可以粘贴到任何地方（只用相对坐标），用「导出整个场景」或在线导入都行。运行和填写方法见同名 .md 文件。
+# 从北往南 2 个按钮：A 断链、清理。
+# 断链的检测方块是一直运行的循环方块：导入后就开始检查，条件不成立时没有任何输出。按「清理」会把它们全部删掉。
+
+region(from=(-16, -64, -16), to=(66, 319, 58))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 28))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：断链 ----------
+chain A01(pos=(2, 1, 5), facing=east):
+    if:
+        /execute if score f1 vp_n matches 1..
+    run:
+        /scoreboard players set f1 vp_n 0
+        /scoreboard players add n1 vp_n 1
+        /scoreboard players add m1 vp_n 1
+chain A02(pos=(2, 1, 7), facing=east):
+    if:
+        /execute if score f2 vp_n matches 1..
+    run:
+        /scoreboard players add n2 vp_n 1
+chain A03(pos=(2, 1, 9), facing=east):
+    if:
+        /execute if score f3 vp_n matches 1..
+    run:
+        /scoreboard players set f3 vp_n 0
+        cb(delay=10)
+        /scoreboard players add n3 vp_n 1
+chain A04(pos=(2, 1, 11), facing=east):
+    if:
+        /execute if score f4 vp_n matches 1..
+    run:
+        /scoreboard players add n4 vp_n 1
+        cb(delay=10)
+        /scoreboard players set f4 vp_n 0
+        /scoreboard players add m4 vp_n 1
+chain A05(pos=(2, 1, 13), facing=east):
+    if:
+        /execute if score f5 vp_n matches 1..
+    run:
+        cb(delay=5)
+        /scoreboard players set f5 vp_n 0
+        /scoreboard players add n5 vp_n 1
+chain A06(pos=(2, 1, 15), facing=east):
+    if:
+        /execute if score f6 vp_n matches 1..
+    run:
+        /scoreboard players set f6 vp_n 0
+        /scoreboard players add n6 vp_n 1
+        if:
+            /execute if score g6 vp_n matches 1..
+        run:
+            /scoreboard players set g6 vp_n 0
+            /scoreboard players add m6 vp_n 1
+chain A07(pos=(2, 1, 17), facing=east):
+    cb(mode=rep, power=always_on)
+    /execute if score f7 vp_n matches 1..
+    if:
+        /execute if score f7 vp_n matches 1..
+    run:
+        /scoreboard players set f7 vp_n 0
+        /scoreboard players add n7 vp_n 1
+block(type=gold_block, pos=(2, 1, 21))
+chain A00a(pos=(4, 1, 21), facing=east):
+    if:
+        /execute if block ~-2 ~ ~ gold_block
+    run:
+        /setblock ~2 ~ ~ diamond_block
+chain A00b(pos=(20, 1, 21), facing=east):
+    if:
+        /execute if block ~-2 ~ ~ gold_block
+    run:
+        /setblock ~2 ~ ~ diamond_block
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain gates(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A00 导入后、按按钮之前"}]}
+    /execute if block ~6 ~ ~19 diamond_block run tellraw @a {"rawtext":[{"text":"A00 条件一直成立的断链运行过"}]}
+    /execute if block ~21 ~ ~19 diamond_block run tellraw @a {"rawtext":[{"text":"A00 条件从未成立的断链运行过（不应该）"}]}
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /scoreboard players set f1 vp_n 0
+    /scoreboard players set n1 vp_n 0
+    /scoreboard players set m1 vp_n 0
+    /scoreboard players set f2 vp_n 0
+    /scoreboard players set n2 vp_n 0
+    /scoreboard players set m2 vp_n 0
+    /scoreboard players set f3 vp_n 0
+    /scoreboard players set n3 vp_n 0
+    /scoreboard players set m3 vp_n 0
+    /scoreboard players set f4 vp_n 0
+    /scoreboard players set n4 vp_n 0
+    /scoreboard players set m4 vp_n 0
+    /scoreboard players set f5 vp_n 0
+    /scoreboard players set n5 vp_n 0
+    /scoreboard players set m5 vp_n 0
+    /scoreboard players set f6 vp_n 0
+    /scoreboard players set n6 vp_n 0
+    /scoreboard players set m6 vp_n 0
+    /scoreboard players set f7 vp_n 0
+    /scoreboard players set n7 vp_n 0
+    /scoreboard players set m7 vp_n 0
+    /scoreboard players set g6 vp_n 0
+    cb(delay=10)
+    /scoreboard players set f1 vp_n 1
+    cb(delay=20)
+    /scoreboard players set f1 vp_n 1
+    cb(delay=20)
+    /scoreboard players set f1 vp_n 1
+    /scoreboard players set f2 vp_n 1
+    cb(facing=north, delay=5)
+    /scoreboard players set f2 vp_n 0
+    cb(facing=west)
+    /scoreboard players set f3 vp_n 1
+    cb(delay=30)
+    /scoreboard players set f4 vp_n 1
+    cb(delay=30)
+    /scoreboard players set f5 vp_n 1
+    cb(delay=30)
+    /scoreboard players set f6 vp_n 1
+    cb(delay=20)
+    /scoreboard players set g6 vp_n 1
+    /scoreboard players set f6 vp_n 1
+    cb(delay=20)
+    /scoreboard players set f7 vp_n 1
+    cb(delay=30)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A01 触发 3 次，每次先复位条件：第一条后 "},{"score":{"name":"n1","objective":"vp_n"}},{"text":" 次，最后一条 "},{"score":{"name":"m1","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 条件保持 5 刻，不复位："},{"score":{"name":"n2","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 先复位条件，再延迟 10 刻：最后一条 "},{"score":{"name":"n3","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 延迟 10 刻以后才复位条件：开头 "},{"score":{"name":"n4","objective":"vp_n"}},{"text":" 次，结尾 "},{"score":{"name":"m4","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 run 的第一个方块延迟 5 刻："},{"score":{"name":"n5","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 两级，第二次里层条件才成立：外层 "},{"score":{"name":"n6","objective":"vp_n"}},{"text":" 次，里层 "},{"score":{"name":"m6","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 if 前面有一条命令："},{"score":{"name":"n7","objective":"vp_n"}},{"text":" 次"}]}
+    /execute unless block ~-16 ~ ~4 command_block run tellraw @a {"rawtext":[{"text":"A01 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-15 ~ ~6 command_block run tellraw @a {"rawtext":[{"text":"A02 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-14 ~ ~8 command_block run tellraw @a {"rawtext":[{"text":"A03 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-13 ~ ~10 command_block run tellraw @a {"rawtext":[{"text":"A04 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-12 ~ ~12 command_block run tellraw @a {"rawtext":[{"text":"A05 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-11 ~ ~14 command_block run tellraw @a {"rawtext":[{"text":"A06 第 1 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-5 ~ ~14 command_block run tellraw @a {"rawtext":[{"text":"A06 第 2 个断口没有复原成脉冲方块"}]}
+    /execute unless block ~-8 ~ ~16 command_block run tellraw @a {"rawtext":[{"text":"A07 第 1 个断口没有复原成脉冲方块"}]}
+    /gamerule commandblockoutput false
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：清理 ----------
+block(type=stone_button, pos=(0, 2, 24), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 24), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /fill ~ ~ ~-20 ~28 ~ ~-2 air
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====
