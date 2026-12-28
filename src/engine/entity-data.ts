@@ -8,7 +8,7 @@ const e = (type: string) => `minecraft:${type}`;
 export const HITBOX: Record<string, [number, number]> = {
   [e('player')]: [0.6, 1.8], [e('zombie')]: [0.6, 1.95], [e('skeleton')]: [0.6, 1.99], [e('creeper')]: [0.6, 1.7],
   [e('spider')]: [1.4, 0.9], [e('enderman')]: [0.6, 2.9], [e('cow')]: [0.9, 1.4], [e('pig')]: [0.9, 0.9], [e('sheep')]: [0.9, 1.3],
-  [e('chicken')]: [0.4, 0.7], [e('villager')]: [0.6, 1.95], [e('iron_golem')]: [1.4, 2.7], [e('armor_stand')]: [0.5, 1.975],
+  [e('chicken')]: [0.4, 0.7], [e('villager')]: [0.6, 1.95], [e('villager_v2')]: [0.6, 1.95], [e('iron_golem')]: [1.4, 2.7], [e('armor_stand')]: [0.5, 1.975],
   [e('fox')]: [0.6, 0.7], [e('wolf')]: [0.6, 0.85], [e('cat')]: [0.6, 0.7], [e('horse')]: [1.396, 1.6], [e('bee')]: [0.55, 0.5],
   [e('item')]: [0.25, 0.25], [e('tnt')]: [0.98, 0.98], [e('boat')]: [1.4, 0.455], [e('minecart')]: [0.98, 0.7],
   [e('xp_orb')]: [0.25, 0.25], [e('arrow')]: [0.5, 0.5], [e('snowball')]: [0.25, 0.25],

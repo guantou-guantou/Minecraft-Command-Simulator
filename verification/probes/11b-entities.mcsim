@@ -1,0 +1,571 @@
+# 游戏内核对 · 探测包 11b：11 号包没有结论的项目
+#
+# 必须粘贴到 -1 0 -1：B 组要比较绝对高度，C 组用了绝对坐标。运行和填写方法见同名 .md 文件。
+# 从北往南 3 个按钮：A 瞬间效果（用苦力怕代替村民）、B spreadplayers 的落点高度、C 村民的类型名和 summon_rider。
+# 每组结束后会清掉自己召唤的生物。清理会删掉范围内的同类生物。
+
+region(from=(-16, -64, -16), to=(66, 319, 92))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 62))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：瞬间治疗和瞬间伤害 ----------
+fill(type=stone, from=(0, 1, 8), to=(35, 3, 18))
+fill(type=air, from=(1, 1, 9), to=(1, 2, 9))
+fill(type=air, from=(3, 1, 9), to=(3, 2, 9))
+fill(type=air, from=(5, 1, 9), to=(5, 2, 9))
+fill(type=air, from=(7, 1, 9), to=(7, 2, 9))
+fill(type=air, from=(9, 1, 9), to=(9, 2, 9))
+fill(type=air, from=(11, 1, 9), to=(11, 2, 9))
+fill(type=air, from=(13, 1, 9), to=(13, 2, 9))
+fill(type=air, from=(15, 1, 9), to=(15, 2, 9))
+fill(type=air, from=(18, 1, 9), to=(18, 2, 9))
+fill(type=air, from=(20, 1, 9), to=(20, 2, 9))
+fill(type=air, from=(22, 1, 9), to=(22, 2, 9))
+fill(type=air, from=(24, 1, 9), to=(24, 2, 9))
+fill(type=air, from=(26, 1, 9), to=(26, 2, 9))
+fill(type=air, from=(28, 1, 9), to=(28, 2, 9))
+fill(type=air, from=(30, 1, 9), to=(30, 2, 9))
+fill(type=air, from=(32, 1, 9), to=(32, 2, 9))
+fill(type=air, from=(1, 1, 11), to=(1, 2, 11))
+fill(type=air, from=(3, 1, 11), to=(3, 2, 11))
+fill(type=air, from=(5, 1, 11), to=(5, 2, 11))
+fill(type=air, from=(7, 1, 11), to=(7, 2, 11))
+fill(type=air, from=(9, 1, 11), to=(9, 2, 11))
+fill(type=air, from=(11, 1, 11), to=(11, 2, 11))
+fill(type=air, from=(13, 1, 11), to=(13, 2, 11))
+fill(type=air, from=(15, 1, 11), to=(15, 2, 11))
+fill(type=air, from=(18, 1, 11), to=(18, 2, 11))
+fill(type=air, from=(20, 1, 11), to=(20, 2, 11))
+fill(type=air, from=(22, 1, 11), to=(22, 2, 11))
+fill(type=air, from=(24, 1, 11), to=(24, 2, 11))
+fill(type=air, from=(26, 1, 11), to=(26, 2, 11))
+fill(type=air, from=(28, 1, 11), to=(28, 2, 11))
+fill(type=air, from=(30, 1, 11), to=(30, 2, 11))
+fill(type=air, from=(32, 1, 11), to=(32, 2, 11))
+fill(type=air, from=(1, 1, 13), to=(1, 2, 13))
+fill(type=air, from=(3, 1, 13), to=(3, 2, 13))
+fill(type=air, from=(5, 1, 13), to=(5, 2, 13))
+fill(type=air, from=(7, 1, 13), to=(7, 2, 13))
+fill(type=air, from=(9, 1, 13), to=(9, 2, 13))
+fill(type=air, from=(11, 1, 13), to=(11, 2, 13))
+fill(type=air, from=(13, 1, 13), to=(13, 2, 13))
+fill(type=air, from=(15, 1, 13), to=(15, 2, 13))
+fill(type=air, from=(18, 1, 13), to=(18, 2, 13))
+fill(type=air, from=(20, 1, 13), to=(20, 2, 13))
+fill(type=air, from=(22, 1, 13), to=(22, 2, 13))
+fill(type=air, from=(24, 1, 13), to=(24, 2, 13))
+fill(type=air, from=(26, 1, 13), to=(26, 2, 13))
+fill(type=air, from=(28, 1, 13), to=(28, 2, 13))
+fill(type=air, from=(30, 1, 13), to=(30, 2, 13))
+fill(type=air, from=(32, 1, 13), to=(32, 2, 13))
+fill(type=air, from=(1, 1, 15), to=(1, 2, 15))
+fill(type=air, from=(3, 1, 15), to=(3, 2, 15))
+fill(type=air, from=(5, 1, 15), to=(5, 2, 15))
+fill(type=air, from=(7, 1, 15), to=(7, 2, 15))
+fill(type=air, from=(9, 1, 15), to=(9, 2, 15))
+fill(type=air, from=(11, 1, 15), to=(11, 2, 15))
+fill(type=air, from=(13, 1, 15), to=(13, 2, 15))
+fill(type=air, from=(15, 1, 15), to=(15, 2, 15))
+fill(type=air, from=(18, 1, 15), to=(18, 2, 15))
+fill(type=air, from=(20, 1, 15), to=(20, 2, 15))
+fill(type=air, from=(22, 1, 15), to=(22, 2, 15))
+fill(type=air, from=(24, 1, 15), to=(24, 2, 15))
+fill(type=air, from=(26, 1, 15), to=(26, 2, 15))
+fill(type=air, from=(28, 1, 15), to=(28, 2, 15))
+fill(type=air, from=(30, 1, 15), to=(30, 2, 15))
+fill(type=air, from=(32, 1, 15), to=(32, 2, 15))
+fill(type=air, from=(2, 1, 17), to=(2, 2, 17))
+fill(type=air, from=(6, 1, 17), to=(6, 2, 17))
+fill(type=air, from=(10, 1, 17), to=(10, 2, 17))
+# 计时用的循环方块，平时没有红石信号
+chain timer(pos=(20, 1, 20), facing=east):
+    cb(mode=rep, power=needs_redstone, delay=0)
+    /execute positioned ~-18 ~-0.5 ~-3 if entity @e[type=creeper,c=1,r=0.9] run scoreboard players add L0 vp_n 1
+    /execute positioned ~-15 ~-0.5 ~-3 if entity @e[type=creeper,c=1,r=0.9] run scoreboard players add L1 vp_n 1
+    /execute positioned ~-12 ~-0.5 ~-3 if entity @e[type=zombie,c=1,r=0.9] run scoreboard players add L2 vp_n 1
+block(type=stone_button, pos=(0, 2, 6), states=["facing_direction"=1])
+chain instant(pos=(0, 1, 6), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=creeper,dx=35,dy=2,dz=10]
+    /execute positioned ~-6 ~ ~2 run kill @e[type=zombie,dx=35,dy=2,dz=10]
+    /setblock ~13 ~1 ~14 air
+    cb(delay=25)
+    /summon creeper ~-6 ~-0.5 ~11
+    /summon creeper ~-3 ~-0.5 ~11
+    /summon zombie ~ ~-0.5 ~11
+    /summon creeper ~-10 ~-0.5 ~3
+    /summon creeper ~-9 ~-0.5 ~3
+    /summon creeper ~-8 ~-0.5 ~3
+    /summon creeper ~-7 ~-0.5 ~3
+    /summon creeper ~-6 ~-0.5 ~3
+    /summon creeper ~-5 ~-0.5 ~3
+    /summon creeper ~-4 ~-0.5 ~3
+    /summon creeper ~-3 ~-0.5 ~3
+    /summon creeper ~-1 ~-0.5 ~3
+    /summon creeper ~ ~-0.5 ~3
+    /summon creeper ~1 ~-0.5 ~3
+    /summon creeper ~2 ~-0.5 ~3
+    /summon creeper ~3 ~-0.5 ~3
+    /summon creeper ~4 ~-0.5 ~3
+    /summon creeper ~5 ~-0.5 ~3
+    /summon creeper ~6 ~-0.5 ~3
+    /summon zombie ~-26 ~-0.5 ~5
+    /summon zombie ~-25 ~-0.5 ~5
+    /summon zombie ~-24 ~-0.5 ~5
+    /summon zombie ~-23 ~-0.5 ~5
+    /summon zombie ~-22 ~-0.5 ~5
+    /summon zombie ~-21 ~-0.5 ~5
+    /summon zombie ~-20 ~-0.5 ~5
+    /summon zombie ~-19 ~-0.5 ~5
+    cb(facing=north)
+    /summon zombie ~-17 ~-0.5 ~5
+    cb(facing=west)
+    /summon zombie ~-15 ~-0.5 ~6
+    /summon zombie ~-12 ~-0.5 ~6
+    /summon zombie ~-9 ~-0.5 ~6
+    /summon zombie ~-6 ~-0.5 ~6
+    /summon zombie ~-3 ~-0.5 ~6
+    /summon zombie ~ ~-0.5 ~6
+    /summon zombie ~3 ~-0.5 ~6
+    /summon creeper ~-27 ~-0.5 ~8
+    /summon creeper ~-24 ~-0.5 ~8
+    /summon creeper ~-21 ~-0.5 ~8
+    /summon creeper ~-18 ~-0.5 ~8
+    /summon creeper ~-15 ~-0.5 ~8
+    /summon creeper ~-12 ~-0.5 ~8
+    /summon creeper ~-9 ~-0.5 ~8
+    /summon creeper ~-6 ~-0.5 ~8
+    /summon creeper ~-2 ~-0.5 ~8
+    /summon creeper ~1 ~-0.5 ~8
+    /summon creeper ~4 ~-0.5 ~8
+    /summon creeper ~7 ~-0.5 ~8
+    /summon creeper ~10 ~-0.5 ~8
+    /summon creeper ~13 ~-0.5 ~8
+    /summon creeper ~16 ~-0.5 ~8
+    /summon creeper ~19 ~-0.5 ~8
+    /summon creeper ~-11 ~-0.5 ~10
+    /summon creeper ~-8 ~-0.5 ~10
+    /summon creeper ~-5 ~-0.5 ~10
+    /summon creeper ~-2 ~-0.5 ~10
+    /summon creeper ~1 ~-0.5 ~10
+    /summon creeper ~4 ~-0.5 ~10
+    /summon creeper ~7 ~-0.5 ~10
+    /summon creeper ~10 ~-0.5 ~10
+    /summon zombie ~14 ~-0.5 ~10
+    /summon zombie ~17 ~-0.5 ~10
+    /summon zombie ~20 ~-0.5 ~10
+    /summon zombie ~23 ~-0.5 ~10
+    cb(facing=north)
+    /summon zombie ~26 ~-0.5 ~10
+    cb(facing=east)
+    /summon zombie ~28 ~-0.5 ~11
+    /summon zombie ~29 ~-0.5 ~11
+    /summon zombie ~30 ~-0.5 ~11
+    cb(delay=20)
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~14 ~-1 ~5 run damage @e[type=creeper,dx=14,dy=2,dz=0] 12 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~12 ~-1 ~7 run damage @e[type=zombie,dx=14,dy=2,dz=0] 12 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute positioned ~10 ~-1 ~9 run damage @e[type=creeper,dx=14,dy=2,dz=0] 16 override
+    /execute if block ~ ~ ~ air run say 0
+    /execute if block ~ ~ ~ air run say 0
+    cb(delay=25)
+    /execute positioned ~-10 ~-1 ~5 run effect @e[type=creeper,dx=14,dy=2,dz=0] instant_damage 1 0
+    /execute positioned ~6 ~-1 ~5 run effect @e[type=creeper,dx=14,dy=2,dz=0] instant_health 1 0
+    /execute positioned ~-12 ~-1 ~7 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_health 1 0
+    /execute positioned ~4 ~-1 ~7 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_damage 1 0
+    /execute positioned ~-14 ~-1 ~9 run effect @e[type=creeper,dx=14,dy=2,dz=0] instant_damage 1 1
+    /execute positioned ~2 ~-1 ~9 run effect @e[type=creeper,dx=14,dy=2,dz=0] instant_health 3 0
+    /execute positioned ~-16 ~-1 ~11 run effect @e[type=creeper,dx=14,dy=2,dz=0] instant_damage 20 0
+    /execute positioned ~ ~-1 ~11 run effect @e[type=zombie,dx=14,dy=2,dz=0] instant_health 20 0
+    /scoreboard players set L0 vp_n 0
+    /scoreboard players set L1 vp_n 0
+    /scoreboard players set L2 vp_n 0
+    /setblock ~-2 ~1 ~16 redstone_block
+    /execute positioned ~-21 ~-0.5 ~13 run kill @e[type=creeper,c=1,r=0.9]
+    /execute positioned ~-18 ~-0.5 ~13 run effect @e[type=creeper,c=1,r=0.9] instant_damage 200 0
+    /execute positioned ~-15 ~-0.5 ~13 run effect @e[type=zombie,c=1,r=0.9] instant_health 200 0
+    cb(delay=45)
+    /execute positioned ~-25 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 12 override
+    /execute positioned ~-24 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 13 override
+    /execute positioned ~-23 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 14 override
+    /execute positioned ~-22 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 15 override
+    /execute positioned ~-21 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 16 override
+    /execute positioned ~-20 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 17 override
+    /execute positioned ~-19 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 18 override
+    /execute positioned ~-18 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 19 override
+    /execute positioned ~-16 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 9 override
+    cb(facing=north)
+    /execute positioned ~-15 ~-0.5 ~5 run damage @e[type=creeper,c=1,r=0.9] 10 override
+    cb(facing=west)
+    /execute positioned ~-13 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 11 override
+    /execute positioned ~-10 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 12 override
+    /execute positioned ~-7 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 13 override
+    /execute positioned ~-4 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 14 override
+    /execute positioned ~-1 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 15 override
+    /execute positioned ~2 ~-0.5 ~6 run damage @e[type=creeper,c=1,r=0.9] 16 override
+    /execute positioned ~-28 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 12 override
+    /execute positioned ~-25 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~-22 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 14 override
+    /execute positioned ~-19 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    /execute positioned ~-16 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 16 override
+    /execute positioned ~-13 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 17 override
+    /execute positioned ~-10 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 18 override
+    /execute positioned ~-7 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 19 override
+    /execute positioned ~-3 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 9 override
+    /execute positioned ~ ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 10 override
+    /execute positioned ~3 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 11 override
+    /execute positioned ~6 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 12 override
+    /execute positioned ~9 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~12 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 14 override
+    /execute positioned ~15 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    /execute positioned ~18 ~-0.5 ~8 run damage @e[type=zombie,c=1,r=0.9] 16 override
+    /execute positioned ~-12 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 5 override
+    /execute positioned ~-9 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 6 override
+    /execute positioned ~-6 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 7 override
+    /execute positioned ~-3 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 8 override
+    /execute positioned ~ ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 9 override
+    /execute positioned ~3 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 10 override
+    /execute positioned ~6 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 11 override
+    /execute positioned ~9 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 12 override
+    /execute positioned ~13 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 5 override
+    /execute positioned ~16 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 7 override
+    /execute positioned ~19 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 9 override
+    /execute positioned ~22 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 11 override
+    /execute positioned ~25 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 13 override
+    cb(facing=north)
+    /execute positioned ~28 ~-0.5 ~10 run damage @e[type=creeper,c=1,r=0.9] 15 override
+    cb(facing=east)
+    /execute positioned ~30 ~-0.5 ~11 run damage @e[type=creeper,c=1,r=0.9] 17 override
+    /execute positioned ~31 ~-0.5 ~11 run damage @e[type=creeper,c=1,r=0.9] 19 override
+    /execute positioned ~-1 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 1 override
+    /execute positioned ~ ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 3 override
+    /execute positioned ~1 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 5 override
+    /execute positioned ~2 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 7 override
+    /execute positioned ~3 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 9 override
+    /execute positioned ~4 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 11 override
+    /execute positioned ~5 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 13 override
+    /execute positioned ~6 ~-0.5 ~13 run damage @e[type=creeper,c=1,r=0.9] 15 override
+    /execute positioned ~8 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 1 override
+    /execute positioned ~9 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 3 override
+    /execute positioned ~10 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 5 override
+    /execute positioned ~11 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 7 override
+    /execute positioned ~12 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 9 override
+    /execute positioned ~13 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 11 override
+    /execute positioned ~14 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 13 override
+    /execute positioned ~15 ~-0.5 ~13 run damage @e[type=zombie,c=1,r=0.9] 15 override
+    cb(delay=35)
+    /scoreboard players set A01 vp_n 0
+    /scoreboard players set A02 vp_n 0
+    /scoreboard players set A03 vp_n 0
+    /scoreboard players set A04 vp_n 0
+    /scoreboard players set A05 vp_n 0
+    /scoreboard players set A06 vp_n 0
+    /scoreboard players set A07 vp_n 0
+    /scoreboard players set A08 vp_n 0
+    /execute positioned ~-25 ~-1 ~7 as @e[type=creeper,dx=14,dy=2,dz=0] run scoreboard players add A01 vp_n 1
+    /execute positioned ~-9 ~-1 ~7 as @e[type=creeper,dx=14,dy=2,dz=0] run scoreboard players add A02 vp_n 1
+    /execute positioned ~-27 ~-1 ~9 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A03 vp_n 1
+    /execute positioned ~-11 ~-1 ~9 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A04 vp_n 1
+    /execute positioned ~-29 ~-1 ~11 as @e[type=creeper,dx=14,dy=2,dz=0] run scoreboard players add A05 vp_n 1
+    /execute positioned ~-13 ~-1 ~11 as @e[type=creeper,dx=14,dy=2,dz=0] run scoreboard players add A06 vp_n 1
+    /execute positioned ~-31 ~-1 ~13 as @e[type=creeper,dx=14,dy=2,dz=0] run scoreboard players add A07 vp_n 1
+    /execute positioned ~-15 ~-1 ~13 as @e[type=zombie,dx=14,dy=2,dz=0] run scoreboard players add A08 vp_n 1
+    cb(delay=130)
+    /setblock ~-14 ~1 ~18 air
+    cb(facing=north)
+    /gamerule commandblockoutput true
+    cb(facing=west)
+    /tellraw @a {"rawtext":[{"text":"A01 苦力怕，瞬间伤害 I，1 刻：还活着 "},{"score":{"name":"A01","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A02 苦力怕剩 8 点，瞬间治疗 I，1 刻：还活着 "},{"score":{"name":"A02","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A03 僵尸，瞬间治疗 I，1 刻：还活着 "},{"score":{"name":"A03","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A04 僵尸剩 8 点，瞬间伤害 I，1 刻：还活着 "},{"score":{"name":"A04","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A05 苦力怕，瞬间伤害 II，1 刻：还活着 "},{"score":{"name":"A05","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A06 苦力怕剩 4 点，瞬间治疗 I，3 刻：还活着 "},{"score":{"name":"A06","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A07 苦力怕，瞬间伤害 I，20 刻：还活着 "},{"score":{"name":"A07","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A08 僵尸，瞬间治疗 I，20 刻：还活着 "},{"score":{"name":"A08","objective":"vp_n"}},{"text":" 个"}]}
+    /tellraw @a {"rawtext":[{"text":"A09 直接杀死，到消失："},{"score":{"name":"L0","objective":"vp_n"}},{"text":" 刻"}]}
+    /tellraw @a {"rawtext":[{"text":"A10 苦力怕，持续瞬间伤害 I，到消失："},{"score":{"name":"L1","objective":"vp_n"}},{"text":" 刻"}]}
+    /tellraw @a {"rawtext":[{"text":"A11 僵尸，持续瞬间治疗 I，到消失："},{"score":{"name":"L2","objective":"vp_n"}},{"text":" 刻"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-23 ~ ~7 run kill @e[type=creeper,dx=35,dy=2,dz=10]
+    /execute positioned ~-22 ~ ~7 run kill @e[type=zombie,dx=35,dy=2,dz=10]
+    /execute positioned ~-21 ~ ~7 run kill @e[type=item,dx=35,dy=3,dz=10]
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：spreadplayers 的落点高度 ----------
+fill(type=stone, from=(0, 4, 28), to=(8, 4, 36))
+fill(type=oak_leaves, from=(12, 4, 28), to=(20, 4, 36), states=["persistent_bit"=true])
+fill(type=smooth_stone_slab, from=(24, 1, 28), to=(32, 1, 36))
+fill(type=white_carpet, from=(0, 1, 39), to=(8, 1, 47))
+block(type=stone_button, pos=(0, 2, 26), states=["facing_direction"=1])
+chain heights(pos=(0, 1, 26), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~-1 ~ run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-2 ~-0.5 ~6
+    /summon armor_stand vp11 ~-3 ~-0.5 ~6
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"B01 石头屋顶（屋顶上是 y=5）"}]}
+    /spreadplayers ~-6 ~6 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 刚放下 y=7"}]}
+    cb(delay=30)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B01 30 刻后 y=7"}]}
+    /gamerule commandblockoutput false
+    cb(facing=north)
+    /execute positioned ~-35 ~-1 ~ run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(facing=west, delay=25)
+    /summon armor_stand vp11 ~-19 ~-0.5 ~7
+    /summon armor_stand vp11 ~-18 ~-0.5 ~7
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"B02 树叶（树叶上是 y=5）"}]}
+    /spreadplayers ~-15 ~7 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 刚放下 y=7"}]}
+    cb(delay=30)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B02 30 刻后 y=7"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-6 ~-1 ~1 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~23 ~-0.5 ~7
+    /summon armor_stand vp11 ~24 ~-0.5 ~7
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"B03 台阶（下半，台阶上是 y=1.5）"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=east)
+    /spreadplayers ~28 ~8 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 刚放下 y=7"}]}
+    cb(delay=30)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B03 30 刻后 y=7"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-25 ~-1 ~2 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~-22 ~-0.5 ~19
+    /summon armor_stand vp11 ~-23 ~-0.5 ~19
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"B04 地毯（地毯上是 y=1.0625）"}]}
+    /spreadplayers ~-26 ~19 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=1.5"}]}
+    cb(facing=north)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=2"}]}
+    cb(facing=west)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 刚放下 y=7"}]}
+    cb(delay=30)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B04 30 刻后 y=7"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-16 ~-1 ~3 run kill @e[type=armor_stand,name=vp11,r=80]
+    cb(delay=25)
+    /summon armor_stand vp11 ~1 ~-0.5 ~20
+    /summon armor_stand vp11 ~2 ~-0.5 ~20
+    /gamerule commandblockoutput true
+    cb(delay=3)
+    /tellraw @a {"rawtext":[{"text":"B05 平地（地面是 y=1）"}]}
+    /spreadplayers ~5 ~20 1 3 @e[type=armor_stand,name=vp11]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=5"}]}
+    cb(facing=north)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=6"}]}
+    cb(facing=east)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 刚放下 y=7"}]}
+    cb(delay=30)
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=1"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=1.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 1.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=1.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=2"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.0625 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=2.0625"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 2.5 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=2.5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 3.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=3"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 4.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=4"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 5.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=5"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 6.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=6"}]}
+    /execute as @e[type=armor_stand,name=vp11] at @s positioned ~ 7.0 ~ if entity @s[r=0.03] run tellraw @a {"rawtext":[{"text":"B05 30 刻后 y=7"}]}
+    /gamerule commandblockoutput false
+    /execute positioned ~-13 ~-1 ~4 run kill @e[type=armor_stand,name=vp11,r=80]
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：C 组：村民的类型名、summon_rider ----------
+block(type=stone_button, pos=(0, 2, 52), states=["facing_direction"=1])
+chain misc(pos=(0, 1, 52), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=villager_v2,dx=35,dy=4,dz=6]
+    /execute positioned ~-6 ~ ~2 run kill @e[type=villager,dx=35,dy=4,dz=6]
+    /execute positioned ~-7 ~ ~2 run kill @e[type=minecart,dx=35,dy=4,dz=6]
+    /execute positioned ~-8 ~ ~2 run kill @e[type=boat,dx=35,dy=4,dz=6]
+    /execute positioned ~-9 ~ ~2 run kill @e[type=chicken,dx=35,dy=4,dz=6]
+    /execute positioned ~-10 ~ ~2 run kill @e[type=pig,dx=35,dy=4,dz=6]
+    cb(delay=25)
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"C01 summon villager_v2"}]}
+    /summon villager_v2 ~-10 ~-0.5 ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C01 成功"}]}
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"C02 找 villager_v2"}]}
+    /execute positioned ~-16 ~-1 ~2 run testfor @e[type=villager_v2,dx=8,dy=4,dz=6]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C02 找到"}]}
+    /tellraw @a {"rawtext":[{"text":"C03 找 villager"}]}
+    /execute positioned ~-19 ~-1 ~2 run testfor @e[type=villager,dx=8,dy=4,dz=6]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C04 summon villager"}]}
+    /summon villager ~-8 ~-0.5 ~5
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C04 成功"}]}
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"C05 找 villager_v2"}]}
+    /execute positioned ~-14 ~-1 ~2 run testfor @e[type=villager_v2,dx=6,dy=4,dz=6]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C05 找到"}]}
+    /tellraw @a {"rawtext":[{"text":"C06 找 villager"}]}
+    /execute positioned ~-17 ~-1 ~2 run testfor @e[type=villager,dx=6,dy=4,dz=6]
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /summon minecart ~-10 ~-0.5 ~5
+    /summon minecart ~-6 ~-0.5 ~5
+    /summon boat ~-2 ~-0.5 ~5
+    cb(delay=5)
+    /tellraw @a {"rawtext":[{"text":"C07 空矿车 summon_rider chicken"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /ride @e[type=minecart,x=20,y=1,z=57,c=1] summon_rider chicken
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C08 空矿车 summon_rider pig"}]}
+    /ride @e[type=minecart,x=25,y=1,z=57,c=1] summon_rider pig
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C09 空船 summon_rider chicken"}]}
+    /ride @e[type=boat,x=30,y=1,z=57,c=1] summon_rider chicken
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C09 成功"}]}
+    /gamerule commandblockoutput false
+    cb(delay=40)
+    /execute positioned ~-26 ~ ~3 run kill @e[type=villager_v2,dx=35,dy=4,dz=6]
+    /execute positioned ~-25 ~ ~3 run kill @e[type=villager,dx=35,dy=4,dz=6]
+    /execute positioned ~-24 ~ ~3 run kill @e[type=minecart,dx=35,dy=4,dz=6]
+    /execute positioned ~-23 ~ ~3 run kill @e[type=boat,dx=35,dy=4,dz=6]
+    /execute positioned ~-22 ~ ~3 run kill @e[type=chicken,dx=35,dy=4,dz=6]
+    /execute positioned ~-21 ~ ~3 run kill @e[type=pig,dx=35,dy=4,dz=6]
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====

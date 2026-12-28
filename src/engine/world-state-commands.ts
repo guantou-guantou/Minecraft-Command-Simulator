@@ -91,8 +91,8 @@ export function difficulty({ tokens, env }: Cmd): number {
 }
 
 /**
- * `daylock` and `alwaysday`: locking also moves the clock to noon (probe pack 10, B12 to B16). The day is a guess: the next noon, as
- * `time set noon` does, which fits the total the game showed for a `time set day` some minutes later.
+ * `daylock` and `alwaysday`: locking also moves the clock to noon (probe pack 10, B12 to B16):
+ * the next noon, as `time set noon` does (the retest of the pack).
  */
 export function daylock({ tokens, env }: Cmd): number {
   const a = tokens[1]?.text;
@@ -264,7 +264,6 @@ export function me({ src, tokens, ctx, env }: Cmd): number {
   return 1;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** JSON the way the game prints querytarget: four spaces per level and a space on both sides of the colon. */
 function gameJson(v: unknown, indent = 0): string {
@@ -308,7 +307,14 @@ function spreadCoord(text: string | undefined, base: number, what: string): numb
   return /[.eE]/.test(text) ? n : n + 0.5;
 }
 
-/** Places the victims at random spots of the square around (x, z), at least spreadDistance apart when that fits, standing on the highest block of the column. */
+const LIQUID = /^minecraft:(flowing_)?(water|lava)$/;
+const LAYOUTS = 100;
+
+/**
+ * Places the victims in block columns of the square around (x, z), standing on the highest block. The distance is kept before the
+ * spots go to the middle of their block, so two victims can end up a little closer (probe pack 11, C07). Water is no place to stand
+ * (C03), and when not everyone fits nobody moves (C08). The game puts them higher than this at first and lets them fall.
+ */
 export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   const cx = spreadCoord(tokens[1]?.text, ctx.pos[0], 'x');
   const cz = spreadCoord(tokens[2]?.text, ctx.pos[2], 'z');
@@ -323,7 +329,8 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   }
   const w = env.world;
   const spots: [number, number][] = [];
-  const topY = (x: number, z: number, fallback: number) => {
+  /** Where to stand in the column, or null when a liquid is on top. */
+  const topY = (x: number, z: number, fallback: number): number | null => {
     for (let y = w.region.max[1]; y >= w.region.min[1]; y--) {
       let id: string;
       try {
@@ -331,20 +338,31 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
       } catch {
         return fallback;
       }
-      if (id !== AIR) return y + 1;
+      if (id !== AIR) return LIQUID.test(id) ? null : y + 1;
     }
     return fallback;
   };
-  for (const v of victims) {
-    let spot: [number, number] = [cx, cz];
-    for (let attempt = 0; attempt < 50; attempt++) {
-      spot = [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
-      if (spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread)) break;
+  const layout = (): boolean => {
+    spots.length = 0;
+    for (const v of victims) {
+      let placed = false;
+      for (let attempt = 0; attempt < 50 && !placed; attempt++) {
+        const spot: [number, number] = [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
+        placed = spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread) && topY(spot[0], spot[1], v.pos[1]) !== null;
+        if (placed) spots.push(spot);
+      }
+      if (!placed) return false;
     }
-    spots.push(spot);
-    v.pos = [round2(spot[0]), topY(spot[0], spot[1], v.pos[1]), round2(spot[1])];
+    return true;
+  };
+  let fits = false;
+  for (let n = 0; n < LAYOUTS && !fits; n++) fits = layout();
+  if (!fits) throw failed(`Could not spread ${victims.length} entities around ${Math.floor(cx)}, ${Math.floor(cz)}: too many for the space, or only liquids to stand on`);
+  victims.forEach((v, i) => {
+    const [x, z] = spots[i];
+    v.pos = [Math.floor(x) + 0.5, topY(x, z, v.pos[1])!, Math.floor(z) + 0.5];
     change(env, label(v), `spread to ${fmt(v.pos)}`);
-  }
-  chat(env, `Spread ${victims.length} player(s) around ${round2(cx)}, ${round2(cz)} (${round2(spread)} blocks apart on average)`);
+  });
+  feedback(env, `Successfully spread ${victims.length} players around ${Math.floor(cx).toFixed(2)},${Math.floor(cz).toFixed(2)}`);
   return victims.length;
 }

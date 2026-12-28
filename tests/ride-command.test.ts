@@ -46,10 +46,11 @@ test('a ride cannot be a player, itself, or something that rides it', () => {
   assert.equal(run(s, '/ride @e[type=horse,c=-1] start_riding @e[type=horse,c=1]'), false);
 });
 
-test('stop_riding and evict_riders succeed only when something rides', () => {
+test('stop_riding needs a rider, evict_riders works on an empty ride too', () => {
   const s = world();
   assert.equal(run(s, '/ride A stop_riding'), false);
-  assert.equal(run(s, '/ride @e[type=horse] evict_riders'), false);
+  assert.equal(run(s, '/ride @e[type=horse] evict_riders'), true);
+  assert.equal(run(s, '/ride A evict_riders'), false);
   run(s, '/ride A start_riding @e[type=horse,c=1]');
   assert.equal(run(s, '/ride @e[type=horse] evict_riders'), true);
   assert.equal(named(s, 'A').vehicle, undefined);
@@ -72,7 +73,8 @@ test('summon_ride and summon_rider spawn at the target and mount', () => {
   assert.equal(named(s, 'A').vehicle, pig.id);
   assert.deepEqual(pig.pos, [0.5, 4, 0.5]);
   assert.equal(run(s, '/ride A summon_ride cow skip_riders'), false);
-  assert.equal(run(s, '/ride A summon_ride cow no_ride_change'), false);
+  assert.equal(run(s, '/ride A summon_ride cow no_ride_change'), true);
+  assert.equal(named(s, 'A').vehicle, pig.id);
   assert.equal(run(s, '/ride A summon_ride cow reassign_rides'), true);
   assert.equal(s.world.entities.filter((e) => e.type === 'minecraft:pig').length, 1);
   assert.equal(run(s, '/ride @e[type=horse,c=1] summon_rider zombie'), true);

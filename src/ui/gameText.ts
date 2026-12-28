@@ -20,8 +20,9 @@ const EFFECTS_ZH: Record<string, string> = {
   weakness: '虚弱', poison: '中毒', wither: '凋零', health_boost: '生命提升', absorption: '伤害吸收', saturation: '饱和', levitation: '飘浮', slow_falling: '缓降',
 };
 const effectZh = (shown: string) => EFFECTS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
-const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车' };
+const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车', Boat: '船', 'Chest Boat': '运输船' };
 const entityZh = (shown: string) => (/^\d+ entities$/.test(shown) ? shown.replace(' entities', '个实体') : ENTITIES_ZH[shown] ?? shown);
+const namesZh = (shown: string) => shown.split(', ').map(entityZh).join(', ');
 const itemZh = (shown: string) => ITEMS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
 
 /**
@@ -40,6 +41,15 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Added (-?\d+) to the time$/, (_, n) => `将时间调快了${n}`],
   [/^Weather state is: (clear|rain|thunder)$/, (_, w) => `天气状态是:${WEATHER_ZH[w]}`],
   [/^Changing to clear weather$/, () => '天气已设为晴天'],
+  [/^Changing to rainy weather$/, () => '天气已设为雨天'],
+  [/^Changing to rain and thunder$/, () => '天气已设为雷雨'],
+  [/^The following riders were successfully added to the ride: (.+)$/, (_, who) => `以下骑手已成功添加至坐骑:${namesZh(who)}`],
+  [/^The following riders have successfully stopped riding: (.+)$/, (_, who) => `以下骑手已成功停止骑乘:${namesZh(who)}`],
+  [/^The following rides have successfully evicted their riders: (.+)$/, (_, who) => `以下坐骑已成功驱逐骑手:${namesZh(who)}`],
+  [/^The following riders have successfully summoned a ride: (.+)$/, (_, who) => `以下骑手已成功召唤坐骑:${namesZh(who)}`],
+  [/^Ride not summoned, because the following entities already have a ride: (.+)$/, (_, who) => `坐骑未召唤,由于以下实体已拥有坐骑:${namesZh(who)}`],
+  [/^Successfully executed (\S+) on: (.+)$/, (_, event, types) => `已成功执行${event}于:${types}`],
+  [/^Successfully spread (\d+) players around (.+)$/, (_, n, at) => `已将${n}个玩家成功扩散至 ${at} 周围`],
   [/^Set game difficulty to (\w+)$/, (_, d) => `已将游戏难度设置为${d}`],
   [/^Set (.+)'s spawn point to \((.+)\)$/, (_, who, pos) => `已将${who}的出生点设置为${pos}`],
   [/^Set world spawn point to \((.+)\)$/, (_, pos) => `已将世界的出生点设置为${pos}`],

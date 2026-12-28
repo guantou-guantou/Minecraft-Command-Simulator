@@ -11,7 +11,7 @@ export const dayNumber = (w: World) => Math.floor(w.time / DAY_TICKS);
 
 /**
  * `time set <name>`: the clock only moves forward, to the next time the day reaches `value` (probe pack 10, B01 to B08).
- * When it is that very tick already the clock stays; the game was not asked about that case.
+ * When it is that very tick already the clock stays (the retest of the pack).
  */
 export function setDaytime(w: World, value: number): void {
   const today = dayNumber(w) * DAY_TICKS + value;

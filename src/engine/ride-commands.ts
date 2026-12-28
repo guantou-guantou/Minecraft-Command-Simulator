@@ -4,8 +4,9 @@ import { ENTITY_TYPES, EXTRA_ENTITY_TYPES } from '../language/ids.ts';
 import { syntax, trace } from './args.ts';
 import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, label, type Entity, type Env } from './types.ts';
+import { CommandError, feedback, label, shownName, type Entity, type Env } from './types.ts';
 
+const names = (es: Entity[]) => es.map(shownName).join(', ');
 const failed = (m: string) => new CommandError('failed', m);
 const KNOWN_ENTITIES = new Set([...ENTITY_TYPES, ...EXTRA_ENTITY_TYPES].map((id) => id.replace(/^minecraft:/, '')));
 
@@ -60,17 +61,19 @@ export function ride(cmd: Cmd): number {
     const done = subjects.filter((r) => dismount(env, r));
     if (!done.length) throw failed('None of the targets is riding');
     for (const r of done) change(env, r, 'stopped riding');
+    feedback(env, `The following riders have successfully stopped riding: ${names(done)}`);
     return done.length;
   }
   if (sub === 'evict_riders') {
-    let n = 0;
-    for (const v of subjects) for (const r of ridersOf(env, v)) {
+    // A ride without riders counts too (probe pack 11, D10).
+    const rides = subjects.filter((v) => !NO_RIDE.has(shortType(v)));
+    if (!rides.length) throw failed('None of the targets can be ridden');
+    for (const v of rides) for (const r of ridersOf(env, v)) {
       dismount(env, r);
       change(env, r, `evicted from ${label(v)}`);
-      n++;
     }
-    if (!n) throw failed('None of the targets has riders');
-    return n;
+    feedback(env, `The following rides have successfully evicted their riders: ${names(rides)}`);
+    return rides.length;
   }
   if (sub === 'summon_rider') return summonRider(cmd, subjects, words);
   return summonRide(cmd, subjects, words);
@@ -99,6 +102,7 @@ function startRiding(cmd: Cmd, riders: Entity[], words: string[]): number {
     else r.pos = [...v.pos];
     change(env, r, `started riding ${label(v)}`);
   }
+  feedback(env, `The following riders were successfully added to the ride: ${names(chosen)}`);
   return chosen.length;
 }
 
@@ -118,17 +122,24 @@ function summonRide(cmd: Cmd, riders: Entity[], words: string[]): number {
   const { env } = cmd;
   const rule = RIDE_RULES.includes(words[4]) ? words[4] : 'reassign_rides';
   const rest = words.slice(RIDE_RULES.includes(words[4]) ? 5 : 4);
-  let n = 0;
+  const got: Entity[] = [];
+  const kept: Entity[] = [];
   for (const r of riders) {
     const riding = !!vehicleOf(env, r);
     if (rule === 'skip_riders' && riding) continue;
-    if (rule === 'no_ride_change' && (riding || ridersOf(env, r).length)) continue;
+    if (rule === 'no_ride_change' && (riding || ridersOf(env, r).length)) {
+      kept.push(r);
+      continue;
+    }
     dismount(env, r);
     r.vehicle = spawn(cmd, words[3], r, rest[0], rest[1]).id;
-    n++;
+    got.push(r);
   }
-  if (!n) throw failed('No target could get a new ride');
-  return n;
+  // no_ride_change with a target that rides already names it and still succeeds (probe pack 11, D12).
+  if (kept.length) feedback(env, `Ride not summoned, because the following entities already have a ride: ${names(kept)}`);
+  if (got.length) feedback(env, `The following riders have successfully summoned a ride: ${names(got)}`);
+  if (!got.length && !kept.length) throw failed('No target could get a new ride');
+  return got.length + kept.length;
 }
 
 export function event(cmd: Cmd): number {
@@ -142,5 +153,6 @@ export function event(cmd: Cmd): number {
     return 0;
   }
   trace(env, ctx, `event ${unquote(words[3])} accepted for ${targets.length} entity(ies): entity events come from a behavior pack, so nothing is simulated`);
+  feedback(env, `Successfully executed ${unquote(words[3])} on: ${targets.map((e) => e.type).join(', ')}`);
   return targets.length;
 }

@@ -78,15 +78,15 @@ test('commands without an implementation are still syntax checked, also after ex
     '/damage @a[r=4] 9 entity_explosion', '/damage @s 5', '/damage @e[type=cow] 3 fall entity @p',
     '/execute as @e[type=tnt] at @s run damage @a[r=4] 9 entity_explosion', '/execute as @a run camera @s clear', '/camera @a fade time 1 2 3 color 0 0 0',
     '/ride @s start_riding @e[type=horse,c=1] teleport_rider if_group_fits', '/ride @e[type=horse] evict_riders', '/ride @s summon_ride horse reassign_rides', '/event entity @e[type=cow] minecraft:ageable_grow_up',
-    '/fog @a push minecraft:fog_hell my_fog', '/fog @a remove my_fog', '/loot spawn ~ ~ ~ loot entities/zombie', '/loot replace entity @s slot.weapon.mainhand 0 loot x',
-    '/locate structure village', '/locate biome plains', '/place structure mineshaft ~ ~ ~', '/spreadplayers 0 0 5 20 @a', '/spreadplayers ~ ~ 5 20 @a',
-    '/schedule on_area_loaded add 0 0 0 5 5 5 fn', '/schedule on_area_loaded add tickingarea t fn', '/execute run ride @s stop_riding', '/execute if entity @s run locate biome plains',
+    '/fog @a push minecraft:fog_hell my_fog', '/fog @a remove my_fog', '/loot spawn ~ ~ ~ loot "entities/zombie"', '/loot replace entity @s slot.weapon.mainhand 0 loot x',
+    '/locate structure village', '/locate biome minecraft_plains', '/place structure mineshaft ~ ~ ~', '/spreadplayers 0 0 5 20 @a', '/spreadplayers ~ ~ 5 20 @a',
+    '/schedule on_area_loaded add 0 0 0 5 5 5 fn', '/schedule on_area_loaded add tickingarea t fn', '/execute run ride @s stop_riding', '/execute if entity @s run locate biome minecraft_plains',
     '/execute run function mypack/start', '/execute run camerashake add @a', '/execute run allowlist list',
   ];
   for (const c of ok) assert.deepEqual(lintCommands(c), [], c);
   const cases: [string, string][] = [
     ['/damage @a nine', 'nine'], ['/damage @a 5 magicc', 'magicc'], ['/damage', 'damage'], ['/execute run damage @a 5 fall entity', 'entity'],
-    ['/ride @s dance', 'dance'], ['/event @s x', '@s'], ['/fog @a add x y', 'add'], ['/locate nothing x', 'nothing'], ['/spreadplayers a b 5 20 @a', 'a'], ['/execute run nosuchcommand 1', 'nosuchcommand'],
+    ['/ride @s dance', 'dance'], ['/event @s x', '@s'], ['/fog @a add x y', 'add'], ['/locate nothing x', 'nothing'], ['/locate biome plains', 'plains'], ['/loot spawn ~ ~ ~ loot entities/cow', 'entities/cow'], ['/spreadplayers a b 5 20 @a', 'a'], ['/execute run nosuchcommand 1', 'nosuchcommand'],
   ];
   for (const [src, word] of cases) {
     const d = lintCommands(src);

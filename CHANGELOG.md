@@ -11,7 +11,16 @@
 - `weather` 写了时间时，到期后下雨变雷雨、雷雨变晴天、晴天变雷雨，原来一律变晴天；时间可以写 0，`clear` 的时间也生效。
 - 命令方块查询游戏规则、设置天气时，回执只进「上一个输出」，不进聊天栏。
 
-其他：
+### 按网易版实测修改（探测包 11）
+
+- 移动坐骑时，乘客跟着走。
+- `ride … evict_riders` 对没有乘客的坐骑也算成功；`summon_ride … no_ride_change` 遇到已经骑着的目标也算成功，并在回执里列出。
+- `spreadplayers` 放不下所有目标时失败，不会站在水上；位置对齐到方块中间。
+- 导出实体时，幼年动物的事件改成 `minecraft:entity_born`，原来的事件在游戏里大多无效。僵尸村民和僵尸猪灵会变成成年。
+- `loot` 的战利品表没加引号、`locate biome` 写 `plains` 这类名字时，会标出语法错误；命令方块不能用 `place`。
+- `ride`、`event`、`spreadplayers` 有了中文回执。
+
+### 其他
 
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。
 - `/gamerule` 不带参数时列出所有规则；新增规则 `locatorbar`。

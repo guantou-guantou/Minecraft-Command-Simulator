@@ -35,9 +35,10 @@ export interface EntityCommandResult {
   button: Vec3 | null;
 }
 
+/** Checked in game (probe pack 11, B); the camel was too tall for the test. No event is known that summons a baby zombie_villager or zombie_pigman. */
 const BABY_EVENTS: Record<string, string> = {
-  ...Object.fromEntries(['cow', 'pig', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'mooshroom', 'rabbit', 'goat', 'ocelot', 'cat', 'wolf', 'panda', 'polar_bear', 'turtle', 'camel', 'sniffer'].map((t) => [`minecraft:${t}`, 'minecraft:ageable_set_baby'])),
-  ...Object.fromEntries(['zombie', 'husk', 'drowned', 'zombie_villager', 'zombie_pigman', 'fox'].map((t) => [`minecraft:${t}`, 'minecraft:as_baby'])),
+  ...Object.fromEntries(['cow', 'pig', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'mooshroom', 'rabbit', 'goat', 'ocelot', 'cat', 'wolf', 'panda', 'polar_bear', 'turtle', 'camel', 'sniffer', 'fox'].map((t) => [`minecraft:${t}`, 'minecraft:entity_born'])),
+  ...Object.fromEntries(['zombie', 'husk', 'drowned'].map((t) => [`minecraft:${t}`, 'minecraft:as_baby'])),
 };
 
 const short = (id: string) => id.replace(/^minecraft:/, '');
