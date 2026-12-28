@@ -19,7 +19,7 @@ export interface TokenProblem {
   message: string;
 }
 
-/** Names the grammar takes as any word but the game refuses (probe pack 11, D17 and D26). */
+/** Names the grammar takes as any word but the game refuses (probe pack 11, D17 and D26; 11b, C01). */
 function diagnoseNames(words: string[]): TokenProblem | null {
   const at = words[0] === 'execute' ? words.indexOf('run') + 1 : 0;
   const name = words[at]?.replace(/^\//, '');
@@ -27,7 +27,8 @@ function diagnoseNames(words: string[]): TokenProblem | null {
     const i = words.indexOf('loot', at + 1) + 1;
     if (i && words[i]?.includes('/') && !words[i].startsWith('"')) return { index: i, message: `Unexpected "/" in ${words[i]}; put the loot table in quotes: "${words[i]}"` };
   }
-  if (name === 'locate' && words[at + 1] === 'biome' && !/^minecraft_|:/.test(words[at + 2])) return { index: at + 2, message: `Unexpected "${words[at + 2]}"; write minecraft_${words[at + 2]}` };
+  if (name === 'summon' && /^(minecraft:)?villager_v2$/.test(words[at + 1])) return { index: at + 1, message: `Unexpected "${words[at + 1]}"; write villager` };
+  if (name === 'locate' && words[at + 1] === 'biome' && !words[at + 2].includes(':')) return { index: at + 2, message: `Unexpected "${words[at + 2]}"; write minecraft:${words[at + 2]}` };
   return null;
 }
 

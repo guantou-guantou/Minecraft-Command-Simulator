@@ -14,6 +14,8 @@ const KNOWN_ENTITIES = new Set([...ENTITY_TYPES, ...EXTRA_ENTITY_TYPES].map((id)
 const SEATS: Record<string, number> = { boat: 2, chest_boat: 1, camel: 2, happy_ghast: 4 };
 /** Entities that never carry passengers. */
 const NO_RIDE = new Set(['player', 'leash_knot', 'lightning_bolt', 'fishing_hook']);
+/** Measured with summon_rider (probe pack 11, D08); start_riding is assumed to say the same. */
+const full = (rides: Entity[]) => `The following rides could not be ridden because they are full: ${names(rides)}`;
 const RIDE_RULES = ['no_ride_change', 'reassign_rides', 'skip_riders'];
 
 const shortType = (e: Entity) => e.type.replace(/^minecraft:/, '');
@@ -59,7 +61,11 @@ export function ride(cmd: Cmd): number {
   if (sub === 'start_riding') return startRiding(cmd, subjects, words);
   if (sub === 'stop_riding') {
     const done = subjects.filter((r) => dismount(env, r));
-    if (!done.length) throw failed('None of the targets is riding');
+    // The game leaves the last output of the block empty (probe pack 11, D07).
+    if (!done.length) {
+      trace(env, ctx, 'ride stop_riding: none of the targets is riding', 'failed');
+      return 0;
+    }
     for (const r of done) change(env, r, 'stopped riding');
     feedback(env, `The following riders have successfully stopped riding: ${names(done)}`);
     return done.length;
@@ -91,11 +97,11 @@ function startRiding(cmd: Cmd, riders: Entity[], words: string[]): number {
   const teleport = words[4] ?? 'teleport_rider';
   const fill = words[5] ?? 'until_full';
   if (NO_RIDE.has(shortType(v))) throw failed(`${label(v)} cannot be ridden`);
-  if (teleport === 'teleport_ride' && riders.length !== 1) throw failed('ride: teleport_ride needs exactly one rider');
+  if (teleport === 'teleport_ride' && riders.length !== 1) throw failed('Too many riders were specified. Only one is allowed at a time for teleport_ride.');
   const free = () => seatsOf(v) - ridersOf(env, v).length;
   const wanting = riders.filter((r) => r !== v && r.vehicle !== v.id && !loops(env, r, v));
   const chosen = fill === 'if_group_fits' ? (wanting.length <= free() ? wanting : []) : wanting.slice(0, Math.max(0, free()));
-  if (!chosen.length) throw failed(`${label(v)} has no room for the riders`);
+  if (!chosen.length) throw failed(fill === 'if_group_fits' ? 'The group of riders does not fit on the ride.' : full([v]));
   for (const r of chosen) {
     r.vehicle = v.id;
     if (teleport === 'teleport_ride') v.pos = [...r.pos];
@@ -108,14 +114,20 @@ function startRiding(cmd: Cmd, riders: Entity[], words: string[]): number {
 
 function summonRider(cmd: Cmd, rides: Entity[], words: string[]): number {
   const { env } = cmd;
-  let n = 0;
+  const done: Entity[] = [];
+  const taken: Entity[] = [];
   for (const v of rides) {
-    if (NO_RIDE.has(shortType(v)) || seatsOf(v) - ridersOf(env, v).length <= 0) continue;
+    if (NO_RIDE.has(shortType(v))) continue;
+    if (seatsOf(v) - ridersOf(env, v).length <= 0) {
+      taken.push(v);
+      continue;
+    }
     spawn(cmd, words[3], v, words[4], words[5]).vehicle = v.id;
-    n++;
+    done.push(v);
   }
-  if (!n) throw failed('No target can take another rider');
-  return n;
+  if (!done.length) throw failed(taken.length ? full(taken) : 'None of the targets can be ridden');
+  feedback(env, `The following rides have successfully summoned a rider: ${names(done)}`);
+  return done.length;
 }
 
 function summonRide(cmd: Cmd, riders: Entity[], words: string[]): number {
@@ -152,7 +164,7 @@ export function event(cmd: Cmd): number {
     trace(env, ctx, `event entity ${words[2]}: no entity matches`, 'no_targets');
     return 0;
   }
-  trace(env, ctx, `event ${unquote(words[3])} accepted for ${targets.length} entity(ies): entity events come from a behavior pack, so nothing is simulated`);
+  trace(env, ctx, `event ${unquote(words[3])} accepted for ${targets.length} entity(ies): entity events come from a behavior pack, so nothing is simulated; the game fails when the entity does not have this event`);
   feedback(env, `Successfully executed ${unquote(words[3])} on: ${targets.map((e) => e.type).join(', ')}`);
   return targets.length;
 }

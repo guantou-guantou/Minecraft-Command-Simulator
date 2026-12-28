@@ -4,6 +4,7 @@ import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { CommandError, ctxDim, feedback, label, shownName, typedFeedback, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
+import { groundUnder, isGround } from './collision.ts';
 import { AIR } from './world.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
@@ -310,16 +311,33 @@ function spreadCoord(text: string | undefined, base: number, what: string): numb
 const LIQUID = /^minecraft:(flowing_)?(water|lava)$/;
 const LAYOUTS = 100;
 
+/** Entities have no gravity here, so the fall after spreadplayers is one jump at the tick the ground is reached, unless something moved the entity before. */
+function land(env: Env, e: Entity): void {
+  const from = e.pos;
+  const ground = groundUnder(env.world, from, e.dim ?? 'overworld');
+  if (ground === null || ground >= from[1]) return;
+  let ticks = 0;
+  for (let y = from[1], v = 0; y > ground; ticks++) y -= v = (v + 0.08) * 0.98;
+  env.world.builds.push({
+    tick: env.tick + ticks,
+    run: () => {
+      if (e.pos === from && e.vehicle === undefined) e.pos = [from[0], ground, from[2]];
+    },
+  });
+}
+
 /**
- * Places the victims in block columns of the square around (x, z), standing on the highest block. The distance is kept before the
- * spots go to the middle of their block, so two victims can end up a little closer (probe pack 11, C07). Water is no place to stand
- * (C03), and when not everyone fits nobody moves (C08). The game puts them higher than this at first and lets them fall.
+ * Places the victims in block columns of the square around (x, z), one block above the cell over the highest solid block (leaves and
+ * carpet do not count), and lets them fall to the ground from there (probe pack 11b, B). The distance is kept before the spots go to the
+ * middle of their block, so two victims can end up a little closer (probe pack 11, C07). Water is no place to stand (C03), and when not
+ * everyone fits nobody moves (C08).
  */
 export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   const cx = spreadCoord(tokens[1]?.text, ctx.pos[0], 'x');
   const cz = spreadCoord(tokens[2]?.text, ctx.pos[2], 'z');
   const spread = num(tokens[3]?.text, 'spread distance', 0, 3e7);
-  const range = num(tokens[4]?.text, 'max range', spread + 1, 3e7);
+  const range = num(tokens[4]?.text, 'max range', 0, 3e7);
+  if (range < spread + 1) throw failed(`The number you have entered (${range.toFixed(2)}) is too small, it must be at least ${(spread + 1).toFixed(2)}`);
   if (!tokens[5]) throw syntax('Usage: spreadplayers <x> <z> <spreadDistance> <maxRange> <victim>');
   if (tokens[6]) throw syntax(`spreadplayers: unexpected argument "${tokens[6].text}"`);
   const victims = resolveTargets(tokens[5].text, ctx, env.world);
@@ -329,7 +347,7 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   }
   const w = env.world;
   const spots: [number, number][] = [];
-  /** Where to stand in the column, or null when a liquid is on top. */
+  /** The height the game puts a victim at in the column, or null when a liquid is on top. */
   const topY = (x: number, z: number, fallback: number): number | null => {
     for (let y = w.region.max[1]; y >= w.region.min[1]; y--) {
       let id: string;
@@ -338,16 +356,18 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
       } catch {
         return fallback;
       }
-      if (id !== AIR) return LIQUID.test(id) ? null : y + 1;
+      if (id !== AIR && LIQUID.test(id)) return null;
+      if (isGround(id)) return y + 2;
     }
     return fallback;
   };
+  const randomSpot = (): [number, number] => [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
   const layout = (): boolean => {
     spots.length = 0;
     for (const v of victims) {
       let placed = false;
       for (let attempt = 0; attempt < 50 && !placed; attempt++) {
-        const spot: [number, number] = [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
+        const spot = randomSpot();
         placed = spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread) && topY(spot[0], spot[1], v.pos[1]) !== null;
         if (placed) spots.push(spot);
       }
@@ -357,12 +377,19 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   };
   let fits = false;
   for (let n = 0; n < LAYOUTS && !fits; n++) fits = layout();
-  if (!fits) throw failed(`Could not spread ${victims.length} entities around ${Math.floor(cx)}, ${Math.floor(cz)}: too many for the space, or only liquids to stand on`);
+  const around = `${Math.floor(cx).toFixed(2)},${Math.floor(cz).toFixed(2)}`;
+  if (!fits) {
+    // The game ends with the smallest distance of its last try, a different number every time (probe pack 11, C03 and C08).
+    const last = victims.map(randomSpot);
+    const least = Math.min(...last.flatMap((a, i) => last.slice(i + 1).map((b) => Math.hypot(a[0] - b[0], a[1] - b[1]))), range);
+    throw failed(`Could not spread ${victims.length} players around ${around} (too many players for space - try using spread of at most ${least.toFixed(2)})`);
+  }
   victims.forEach((v, i) => {
     const [x, z] = spots[i];
     v.pos = [Math.floor(x) + 0.5, topY(x, z, v.pos[1])!, Math.floor(z) + 0.5];
     change(env, label(v), `spread to ${fmt(v.pos)}`);
+    land(env, v);
   });
-  feedback(env, `Successfully spread ${victims.length} players around ${Math.floor(cx).toFixed(2)},${Math.floor(cz).toFixed(2)}`);
+  feedback(env, `Successfully spread ${victims.length} players around ${around}`);
   return victims.length;
 }

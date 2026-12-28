@@ -20,7 +20,7 @@ const EFFECTS_ZH: Record<string, string> = {
   weakness: '虚弱', poison: '中毒', wither: '凋零', health_boost: '生命提升', absorption: '伤害吸收', saturation: '饱和', levitation: '飘浮', slow_falling: '缓降',
 };
 const effectZh = (shown: string) => EFFECTS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
-const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车', Boat: '船', 'Chest Boat': '运输船' };
+const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车', Boat: '船', 'Chest Boat': '运输船', Villager: '村民', 'Villager V2': '村民' };
 const entityZh = (shown: string) => (/^\d+ entities$/.test(shown) ? shown.replace(' entities', '个实体') : ENTITIES_ZH[shown] ?? shown);
 const namesZh = (shown: string) => shown.split(', ').map(entityZh).join(', ');
 const itemZh = (shown: string) => ITEMS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
@@ -48,8 +48,13 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^The following rides have successfully evicted their riders: (.+)$/, (_, who) => `以下坐骑已成功驱逐骑手:${namesZh(who)}`],
   [/^The following riders have successfully summoned a ride: (.+)$/, (_, who) => `以下骑手已成功召唤坐骑:${namesZh(who)}`],
   [/^Ride not summoned, because the following entities already have a ride: (.+)$/, (_, who) => `坐骑未召唤,由于以下实体已拥有坐骑:${namesZh(who)}`],
+  [/^The following rides have successfully summoned a rider: (.+)$/, (_, who) => `以下坐骑已成功召唤骑手:${namesZh(who)}`],
+  [/^The following rides could not be ridden because they are full: (.+)$/, (_, who) => `以下坐骑因被坐满而无法骑乘:${namesZh(who)}`],
+  [/^The group of riders does not fit on the ride\.$/, () => '这组骑手不适合骑乘。'],
+  [/^Too many riders were specified\. Only one is allowed at a time for teleport_ride\.$/, () => '指定的骑手太多。一次只允许一个用于teleport_ride。'],
   [/^Successfully executed (\S+) on: (.+)$/, (_, event, types) => `已成功执行${event}于:${types}`],
   [/^Successfully spread (\d+) players around (.+)$/, (_, n, at) => `已将${n}个玩家成功扩散至 ${at} 周围`],
+  [/^Could not spread (\d+) players around (.+) \(too many players for space - try using spread of at most (.+)\)$/, (_, n, at, max) => `无法将${n}个玩家扩散至 ${at} 周围(玩家数量过多 - 最大玩家数为 ${max})`],
   [/^Set game difficulty to (\w+)$/, (_, d) => `已将游戏难度设置为${d}`],
   [/^Set (.+)'s spawn point to \((.+)\)$/, (_, who, pos) => `已将${who}的出生点设置为${pos}`],
   [/^Set world spawn point to \((.+)\)$/, (_, pos) => `已将世界的出生点设置为${pos}`],
@@ -124,7 +129,7 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^(.+) does not support level (-?\d+)$/, (_, name, n) => `${ENCHANTS_ZH[name.toLowerCase().replace(/ /g, '_')] ?? name}不支持等级${n}`],
   [/^The number you have entered \((-?\d+)\) is too big, it must be at most (-?\d+)$/, (_, n, max) => `你输入的数字(${n})太大了，至多为${max}`],
   [/^Found (.+)$/, (_, who) => `发现${who.split(', ').map(entityZh).join(', ')}`],
-  [/^The number you have entered \((-?\d+)\) is too small, it must be at least (-?\d+)$/, (_, n, min) => `你输入的数字(${n})太小了，至少为${min}`],
+  [/^The number you have entered \((-?[\d.]+)\) is too small, it must be at least (-?[\d.]+)$/, (_, n, min) => `你输入的数字(${n})太小了，至少为${min}`],
   [/^No targets matched selector$/, () => '没有与选择器匹配的目标'],
   [/^Too many targets matched selector$/, () => '与选择器匹配的目标过多'],
   [/^Score (-?\d+) is in range (-?\d+) to (-?\d+)$/, (_, v, lo, hi) => `分数${v}在${lo}到${hi}范围内`],

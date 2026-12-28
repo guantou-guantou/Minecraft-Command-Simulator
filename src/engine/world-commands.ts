@@ -33,6 +33,7 @@ export function summon({ tokens, ctx, env }: Cmd): number {
   if (!typeTok) throw syntax('Usage: summon <entityType> [spawnPos] [yRot] [xRot] [event] [nameTag]');
   const type = normalizeId(typeTok.text);
   if (type === 'minecraft:player') throw failed('A player cannot be summoned');
+  if (type === 'minecraft:villager_v2') throw syntax(`Unexpected "${typeTok.text}"; write villager`);
   if (type.startsWith('minecraft:') && !KNOWN_ENTITIES.has(type.slice(10))) throw failed(`Unknown entity type \"${type.slice(10)}\"`);
   let pos: Vec3 = [...ctx.pos];
   let rot: [number, number] = [0, 0];

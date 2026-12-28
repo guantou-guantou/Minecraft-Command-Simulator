@@ -79,8 +79,8 @@ test('commands without an implementation are still syntax checked, also after ex
     '/execute as @e[type=tnt] at @s run damage @a[r=4] 9 entity_explosion', '/execute as @a run camera @s clear', '/camera @a fade time 1 2 3 color 0 0 0',
     '/ride @s start_riding @e[type=horse,c=1] teleport_rider if_group_fits', '/ride @e[type=horse] evict_riders', '/ride @s summon_ride horse reassign_rides', '/event entity @e[type=cow] minecraft:ageable_grow_up',
     '/fog @a push minecraft:fog_hell my_fog', '/fog @a remove my_fog', '/loot spawn ~ ~ ~ loot "entities/zombie"', '/loot replace entity @s slot.weapon.mainhand 0 loot x',
-    '/locate structure village', '/locate biome minecraft_plains', '/place structure mineshaft ~ ~ ~', '/spreadplayers 0 0 5 20 @a', '/spreadplayers ~ ~ 5 20 @a',
-    '/schedule on_area_loaded add 0 0 0 5 5 5 fn', '/schedule on_area_loaded add tickingarea t fn', '/execute run ride @s stop_riding', '/execute if entity @s run locate biome minecraft_plains',
+    '/locate structure village', '/locate biome minecraft:plains', '/place structure mineshaft ~ ~ ~', '/spreadplayers 0 0 5 20 @a', '/spreadplayers ~ ~ 5 20 @a',
+    '/schedule on_area_loaded add 0 0 0 5 5 5 fn', '/schedule on_area_loaded add tickingarea t fn', '/execute run ride @s stop_riding', '/execute if entity @s run locate biome minecraft:plains',
     '/execute run function mypack/start', '/execute run camerashake add @a', '/execute run allowlist list',
   ];
   for (const c of ok) assert.deepEqual(lintCommands(c), [], c);

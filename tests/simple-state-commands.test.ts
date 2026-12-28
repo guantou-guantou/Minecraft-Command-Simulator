@@ -58,12 +58,15 @@ test('spreadplayers puts the victims on the ground, inside the range and apart',
   assert.equal(zs.length, 3);
   for (const e of zs) {
     assert.ok(Math.abs(e.pos[0] - 10.5) <= 12 && Math.abs(e.pos[2] - 10.5) <= 12);
-    assert.equal(e.pos[1], 4);
+    assert.equal(e.pos[1], 5);
   }
   for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(zs[i].pos[0] - zs[j].pos[0], zs[i].pos[2] - zs[j].pos[2]) >= 4 - Math.SQRT2);
+  const placed = zs.map((e) => [...e.pos]);
+  sim.advance(10);
+  assert.ok(zs.every((e) => e.pos[1] === 4), 'they fell to the ground');
   const again = make();
   again.runCommand('/spreadplayers 10 10 4 12 @e[tag=z]', null, [0, 0, 0]);
-  assert.deepEqual(again.world.entities.filter((e) => e.tags.has('z')).map((e) => e.pos), zs.map((e) => e.pos));
+  assert.deepEqual(again.world.entities.filter((e) => e.tags.has('z')).map((e) => e.pos), placed);
   assert.equal(sim.runCommand('/spreadplayers 0 0 10 5 @a', null, [0, 0, 0]), false);
   assert.equal(sim.runCommand('/spreadplayers 0 0 4 12 @e[type=creeper]', null, [0, 0, 0]), false);
 });
