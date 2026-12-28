@@ -2,7 +2,7 @@ import { box, checkVolume, floorVec, fmt, isCoordToken, readCoords, sameBlock, s
 import { TIME_NAMES, dayNumber, daytime, setDaytime } from './clock.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, label, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
+import { CommandError, ctxDim, feedback, label, shownName, typedFeedback, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
 import { AIR } from './world.ts';
 
@@ -32,9 +32,10 @@ export function time({ tokens, env }: Cmd): number {
     const a = tokens[2]?.text;
     if (a === undefined) throw syntax('Usage: time set <ticks|day|noon|sunset|night|midnight|sunrise>');
     if (tokens[3]) throw syntax(`time set: unexpected argument "${tokens[3].text}"`);
-    const value = a in TIME_NAMES ? TIME_NAMES[a] : int(a, 'time', 0, 2147483647);
-    setDaytime(w, value);
-    chat(env, `Set the time to ${daytime(w)}`);
+    // A name moves the clock forward to that time of day; a number is the total tick count, so it also changes the day.
+    if (a in TIME_NAMES) setDaytime(w, TIME_NAMES[a]);
+    else w.time = int(a, 'time', 0, 2147483647);
+    chat(env, `Set the time to ${w.time}`);
     return 1;
   }
   if (sub === 'add') {
@@ -64,15 +65,15 @@ export function weather({ tokens, env }: Cmd): number {
   const w = env.world;
   if (a === 'query') {
     if (tokens[2]) throw syntax(`weather query: unexpected argument "${tokens[2].text}"`);
-    chat(env, `Weather is ${w.weather}`);
+    chat(env, `Weather state is: ${w.weather}`);
     return 1;
   }
   if (!a || !WEATHERS.includes(a as Weather)) throw syntax('Usage: weather clear|rain|thunder [duration] | weather query');
-  const duration = tokens[2] ? int(tokens[2].text, 'duration', 1, 1000000) : 0;
+  const duration = tokens[2] ? int(tokens[2].text, 'duration', 0, 1000000) : 0;
   if (tokens[3]) throw syntax(`weather: unexpected argument "${tokens[3].text}"`);
   w.weather = a as Weather;
-  w.weatherTicks = a === 'clear' ? 0 : duration;
-  chat(env, WEATHER_TEXT[a as Weather]);
+  w.weatherTicks = duration;
+  typedFeedback(env, WEATHER_TEXT[a as Weather]);
   return 1;
 }
 
@@ -85,15 +86,20 @@ export function difficulty({ tokens, env }: Cmd): number {
   if (!d) throw syntax('Usage: difficulty peaceful|easy|normal|hard (or 0 to 3)');
   if (tokens[2]) throw syntax(`difficulty: unexpected argument "${tokens[2].text}"`);
   env.world.difficulty = d;
-  chat(env, `Set game difficulty to ${d[0].toUpperCase()}${d.slice(1)}`);
+  chat(env, `Set game difficulty to ${d.toUpperCase()}`);
   return 1;
 }
 
+/**
+ * `daylock` and `alwaysday`: locking also moves the clock to noon (probe pack 10, B12 to B16). The day is a guess: the next noon, as
+ * `time set noon` does, which fits the total the game showed for a `time set day` some minutes later.
+ */
 export function daylock({ tokens, env }: Cmd): number {
   const a = tokens[1]?.text;
   if (a !== undefined && a !== 'true' && a !== 'false') throw syntax(`daylock: expected true or false, got "${a}"`);
   if (tokens[2]) throw syntax(`daylock: unexpected argument "${tokens[2].text}"`);
   const lock = a !== 'false';
+  if (lock) setDaytime(env.world, TIME_NAMES.noon);
   env.world.gamerules.dodaylightcycle = !lock;
   return 1;
 }
@@ -187,6 +193,7 @@ export function playsound(cmd: Cmd): number {
   }
   for (const p of targets) {
     change(env, label(p), `hears ${sound} (volume ${volume}, pitch ${pitch}${minVolume ? `, minimum ${minVolume}` : ''})${pos ? ` at ${fmt(pos)}` : ''}`);
+    feedback(env, `Played sound '${sound}' to ${shownName(p)}`);
   }
   trace(env, ctx, 'playsound: sounds are not played; the command is only recorded', 'unimplemented');
   return targets.length;
@@ -235,7 +242,7 @@ export function testforblocks({ tokens, ctx, env }: Cmd): number {
       }
     }
   }
-  trace(env, ctx, `${compared} blocks compared`, null);
+  feedback(env, `${compared} blocks compared`);
   return Math.max(1, compared);
 }
 

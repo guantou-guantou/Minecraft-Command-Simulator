@@ -8,13 +8,14 @@ const says = (sim: Simulation) => sim.events.flatMap((e) => (e.type === 'chat' &
 test('/list succeeds with no players declared', () => {
   const sim = new Simulation(parse('z = ent(type=zombie, pos=(3.5, 4.0, 0.5))\n'));
   assert.equal(sim.runCommand('/list', null, [0, 0, 0]), true);
-  assert.ok(sim.events.some((e) => e.type === 'chat' && /There are 0 players online/.test(e.text)));
+  assert.ok(sim.events.some((e) => e.type === 'chat' && /There are 0\/4 players online/.test(e.text)));
 });
 
 test('/list succeeds with players declared', () => {
   const sim = new Simulation(parse('A = ent(type=player, pos=(0.5, 4.0, 0.5), name=A)\n'));
   assert.equal(sim.runCommand('/list', null, [0, 0, 0]), true);
-  assert.ok(sim.events.some((e) => e.type === 'chat' && /There are 1 players online: A/.test(e.text)));
+  assert.ok(sim.events.some((e) => e.type === 'chat' && /There are 1\/4 players online:/.test(e.text)));
+  assert.ok(sim.events.some((e) => e.type === 'chat' && e.text === 'A'));
 });
 
 test('a conditional block after /list runs even without players', () => {

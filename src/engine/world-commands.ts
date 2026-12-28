@@ -221,6 +221,7 @@ export function testforblock({ tokens, ctx, env }: Cmd): number {
   const actual = env.world.getBlockData(p, ctxDim(ctx));
   const m = matchBlock(actual, want);
   trace(env, ctx, `testforblock ${fmt(p)}: ${fmtBlock(actual)}${m.ok ? ' matches' : ` does not match ${fmtBlock(want)}`}${m.note}`, m.ok ? null : 'failed');
+  if (m.ok) feedback(env, `Successfully found the block at ${p.join(', ')}.`);
   return m.ok ? 1 : 0;
 }
 
@@ -242,5 +243,6 @@ export function particle({ tokens, ctx, env }: Cmd): number {
   if (!tokens[1]) throw syntax('Usage: particle <effect> [position]');
   const pos = tokens[2] ? readCoords(tokens, 2, ctx).pos : ([...ctx.pos] as Vec3);
   env.emit({ type: 'effect', kind: 'particle', tick: env.tick, line: env.line, id: tokens[1].text, pos });
+  feedback(env, `Sent a request to create ${tokens[1].text} to all players.`);
   return 1;
 }

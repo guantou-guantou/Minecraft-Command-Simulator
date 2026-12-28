@@ -12,6 +12,14 @@ const ITEMS_ZH: Record<string, string> = {
 const ENCHANTS_ZH: Record<string, string> = {
   protection: '保护', fire_protection: '火焰保护', feather_falling: '摔落缓冲', blast_protection: '爆炸保护', projectile_protection: '弹射物保护', thorns: '荆棘', respiration: '水下呼吸', depth_strider: '深海探索者', aqua_affinity: '水下速掘', sharpness: '锋利', smite: '亡灵杀手', bane_of_arthropods: '节肢杀手', knockback: '击退', fire_aspect: '火焰附加', looting: '抢夺', efficiency: '效率', silk_touch: '精准采集', unbreaking: '耐久', fortune: '时运', power: '力量', punch: '冲击', flame: '火矢', infinity: '无限', luck_of_the_sea: '海之眷顾', lure: '饵钓', frost_walker: '冰霜行者', mending: '经验修补', binding: '绑定诅咒', vanishing: '消失诅咒', impaling: '穿刺', riptide: '激流', loyalty: '忠诚', channeling: '引雷', multishot: '多重射击', piercing: '穿透', quick_charge: '快速装填', soul_speed: '灵魂疾行', swift_sneak: '迅捷潜行', wind_burst: '风爆', density: '致密', breach: '破甲', lunge: '突进',
 };
+const WEATHER_ZH: Record<string, string> = { clear: '晴天', rain: '雨天', thunder: '雷雨' };
+/** Only 迅捷 is seen in the game's output; the others are the game's names for the effects. */
+const EFFECTS_ZH: Record<string, string> = {
+  speed: '迅捷', slowness: '缓慢', haste: '急迫', mining_fatigue: '挖掘疲劳', strength: '力量', jump_boost: '跳跃提升', nausea: '反胃', regeneration: '生命恢复',
+  resistance: '抗性提升', fire_resistance: '抗火', water_breathing: '水下呼吸', invisibility: '隐身', blindness: '失明', night_vision: '夜视', hunger: '饥饿',
+  weakness: '虚弱', poison: '中毒', wither: '凋零', health_boost: '生命提升', absorption: '伤害吸收', saturation: '饱和', levitation: '飘浮', slow_falling: '缓降',
+};
+const effectZh = (shown: string) => EFFECTS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
 const ENTITIES_ZH: Record<string, string> = { 'Armor Stand': '盔甲架', Minecart: '矿车' };
 const entityZh = (shown: string) => (/^\d+ entities$/.test(shown) ? shown.replace(' entities', '个实体') : ENTITIES_ZH[shown] ?? shown);
 const itemZh = (shown: string) => ITEMS_ZH[shown.toLowerCase().replace(/ /g, '_')] ?? shown;
@@ -26,6 +34,31 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Applied damage to (.+)$/, (_, who) => `已将伤害施加于${who}`],
   [/^Unable to apply damage to (.+)$/, (_, who) => `无法将伤害施加于${who}`],
   [/^The game time is (\d+)$/, (_, n) => `游戏时间为${n}`],
+  [/^Daytime is (\d+)$/, (_, n) => `当前时间为${n}`],
+  [/^Day is (\d+)$/, (_, n) => `天数为${n}`],
+  [/^Set the time to (\d+)$/, (_, n) => `已将时间设为${n}`],
+  [/^Added (-?\d+) to the time$/, (_, n) => `将时间调快了${n}`],
+  [/^Weather state is: (clear|rain|thunder)$/, (_, w) => `天气状态是:${WEATHER_ZH[w]}`],
+  [/^Changing to clear weather$/, () => '天气已设为晴天'],
+  [/^Set game difficulty to (\w+)$/, (_, d) => `已将游戏难度设置为${d}`],
+  [/^Set (.+)'s spawn point to \((.+)\)$/, (_, who, pos) => `已将${who}的出生点设置为${pos}`],
+  [/^Set world spawn point to \((.+)\)$/, (_, pos) => `已将世界的出生点设置为${pos}`],
+  [/^Cleared spawn point for (.+)$/, (_, who) => `已移除${who}的出生点`],
+  [/^Gave (.+) \* \d+ to (.+) for (\d+) seconds$/, (_, name, who, n) => `已将时长为${n}秒的${effectZh(name)}效果应用于${entityZh(who)}`],
+  [/^Took all effects from (.+)$/, (_, who) => `已移除${entityZh(who)}的所有效果`],
+  [/^Gave (\d+) experience to (.+)$/, (_, n, who) => `已给予${who} ${n}点经验`],
+  [/^Played sound '(.+?)' to (.+)$/, (_, sound, who) => `已将声音“${sound}”播放给${who}`],
+  [/^Stopped all sounds for (.+)$/, (_, who) => `已停止给${who}播放所有声音`],
+  [/^Sent a request to create (.+) to all players\.$/, (_, id) => `已将创建${id}的请求发送给所有玩家。`],
+  [/^Title command successfully executed$/, () => '标题命令执行成功'],
+  [/^Titleraw command successfully executed$/, () => 'Titleraw命令执行成功'],
+  [/^Added ticking area from (.+) to (.+)\.$/, (_, from, to) => `已添加${from}与${to}之间的常加载区域。`],
+  [/^(\d+)\/(\d+) ticking areas in use\.$/, (_, n, max) => `${n}/${max}个常加载区域正在使用。`],
+  [/^Successfully found the block at (.+)\.$/, (_, pos) => `已成功找到位于${pos}的方块。`],
+  [/^(\d+) blocks compared$/, (_, n) => `已比较${n}个方块`],
+  [/^There are (\d+)\/(\d+) players online:$/, (_, n, max) => `目前有${n}/${max}名玩家在线:`],
+  [/^<(\w+)>: (\d+) enabled \| (\d+) disabled$/, (_, perm, on, off) => `<${perm === 'jump' ? '跳跃' : perm}>:${on}个已启用 | ${off}个已禁用`],
+  [/^Stopped camera shake for the following players: (.+)$/, (_, who) => `已停止以下玩家的视角震动:${who}`],
   [/^Toggled downfall$/, () => '天气已切换'],
   [/^Function (.+) not found\.$/, (_, name) => `未找到${name}函数。`],
   [/^Target data:([\s\S]*)$/, (_, rest) => `目标数据:${rest}`],
@@ -89,7 +122,7 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Command permission level error: (\w+)\..*$/, (_, name) => `命令权限级别错误:${name}。`],
   [/^Gave (\d+) (.+) to (.+)$/, (_, n, item, who) => `已将${n}个${itemZh(item)}给予${who}`],
   [/^You were given (\d+) (.+)$/, (_, n, item) => `你已被给予${n}个${itemZh(item)}`],
-  [/^Unknown command: \/?(.+)$/, (_, name) => `未知的命令:${name}。请检查命令是否存在,以及您是否有权限使用它。`],
+  [/^Unknown command: \/?(.+)$/, (_, name) => `未知的命令:${name}。请检查命令是否存在,以及你对它是否拥有使用权限。`],
 ];
 
 export function gameText(text: string, lang: Lang): string {
