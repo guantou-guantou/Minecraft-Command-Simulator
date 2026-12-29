@@ -255,7 +255,8 @@ export function tag({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env 
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: label(e), what: `${action.text === 'add' ? 'added' : 'removed'} tag ${name.text}` });
     done.push(e);
   }
-  if (done.length && action.text === 'add') feedback(env, `Added tag '${name.text}' to ${done.length === 1 ? shownName(done[0]) : `${done.length} entities`}`);
+  const who = done.length === 1 ? shownName(done[0]) : `${done.length} entities`;
+  if (done.length) feedback(env, action.text === 'add' ? `Added tag '${name.text}' to ${who}` : `Removed tag '${name.text}' from ${who}`);
   return done.length;
 }
 

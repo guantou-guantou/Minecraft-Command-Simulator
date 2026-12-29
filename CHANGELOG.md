@@ -27,6 +27,10 @@
 - 同一刻里，延迟到期的连锁方块排在循环和脉冲方块后面执行。
 - 用 `setblock` 把等待中的连锁方块切成别的模式后，它不再执行。
 
+### 按网易版实测修改（探测包 13）
+
+- 命令方块执行 `tag … remove` 成功时，聊天栏打印「已移除…的标签“…”」，原来没有输出。
+
 ### 其他
 
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。

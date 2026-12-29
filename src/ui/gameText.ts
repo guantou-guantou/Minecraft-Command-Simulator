@@ -6,7 +6,7 @@ const ITEMS_ZH: Record<string, string> = {
   oak_planks: '橡木木板', apple: '苹果', golden_apple: '金苹果', bread: '面包', stick: '木棍', diamond_sword: '钻石剑', diamond_pickaxe: '钻石镐',
   iron_sword: '铁剑', bow: '弓', arrow: '箭', ender_pearl: '末影珍珠', command_block: '命令方块', redstone: '红石粉', torch: '火把', coal: '煤炭',
   chest: '箱子', crafting_table: '工作台', snowball: '雪球', egg: '鸡蛋', water_bucket: '水桶', lava_bucket: '熔岩桶', tnt: 'TNT', glass: '玻璃',
-  iron_boots: '铁靴子', iron_ore: '铁矿石', sand: '沙子', gravel: '沙砾', obsidian: '黑曜石', netherite_ingot: '下界合金锭', elytra: '鞘翅', shield: '盾牌', totem_of_undying: '不死图腾',
+  iron_helmet: '铁头盔', iron_boots: '铁靴子', iron_ore: '铁矿石', sand: '沙子', gravel: '沙砾', obsidian: '黑曜石', netherite_ingot: '下界合金锭', elytra: '鞘翅', shield: '盾牌', totem_of_undying: '不死图腾',
 };
 /** Only 锋利 is seen in the game's output; the others are the game's names for the enchantments. */
 const ENCHANTS_ZH: Record<string, string> = {
@@ -79,6 +79,7 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^Target data:([\s\S]*)$/, (_, rest) => `目标数据:${rest}`],
   [/^Game rule (\w+) has been updated to (.+)$/, (_, rule, value) => `游戏规则${rule}已更新为${value}`],
   [/^Added tag '(.+)' to (.+)$/, (_, tag, who) => `已为${entityZh(who)}添加了标签“${tag}”`],
+  [/^Removed tag '(.+)' from (.+)$/, (_, tag, who) => `已移除${entityZh(who)}的标签“${tag}”`],
   [/^Added new objective '(.+)' successfully$/, (_, name) => `已成功添加新记分项“${name}”`],
   [/^Removed objective '(.+)' successfully$/, (_, name) => `已成功移除记分项“${name}”`],
   [/^Set \[(.+)\] for (.+) to (-?\d+)$/, (_, objective, who, n) => `将${who.replace(/^(\d+) entities$/, '$1')}的[${objective}]设定为${n}`],
