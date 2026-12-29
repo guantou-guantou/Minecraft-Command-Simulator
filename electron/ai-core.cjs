@@ -21,22 +21,37 @@ function checkBaseUrl(baseUrl) {
   return u.toString();
 }
 
+/**
+ * Text of a service or of the network without the key. Every such text that ends up in an error goes through here.
+ * Some services (DeepSeek, OpenAI) quote the start or the end of the key themselves, as in ****abcd or sk-ab****abcd.
+ * The text is cut only afterwards, so no part of a key is left at the end.
+ */
+function redact(text, apiKey) {
+  let s = String(text);
+  for (const k of new Set([apiKey, String(apiKey ?? '').trim()])) if (k) s = s.split(k).join('***');
+  return s.replace(/[\w-]*\*{2,}[\w-]*/g, '***').slice(0, 500);
+}
+
+/** The message in an error answer, or undefined when it has none. The shapes differ between services. */
+function serverMessage(j) {
+  const m = j?.error?.message || j?.error || j?.message;
+  return typeof m === 'string' ? m : undefined;
+}
+
 /** What an error response says, without anything that could carry the key. */
 async function errorText(res, apiKey) {
   let body = '';
   try {
-    body = (await res.text()).slice(0, 500);
+    body = await res.text();
   } catch {
     // no body
   }
   try {
-    const j = JSON.parse(body);
-    body = j?.error?.message || j?.message || body;
+    body = serverMessage(JSON.parse(body)) || body;
   } catch {
     // not JSON
   }
-  // Some services (DeepSeek) quote the end of the key themselves, as in ****abcd.
-  const clean = (apiKey ? body.split(apiKey).join('***') : body).replace(/\*{2,}[\w-]+/g, '***');
+  const clean = redact(body, apiKey);
   return `HTTP ${res.status}${clean ? `: ${clean}` : ''}`;
 }
 
@@ -61,6 +76,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
   };
   touch();
   let connected = false;
+  const reported = (j) => new Error(redact(serverMessage(j) ?? 'The server reported an error', apiKey));
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -82,7 +98,14 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
       if (typeof piece === 'string' && piece) onThought(piece);
     };
     if (!type.includes('text/event-stream')) {
-      const j = await res.json();
+      const body = await res.text();
+      let j;
+      try {
+        j = JSON.parse(body);
+      } catch {
+        throw new Error('The server sent an answer that is not JSON');
+      }
+      if (j?.error) throw reported(j);
       think(j?.choices?.[0]?.message);
       push(j?.choices?.[0]?.message?.content ?? '');
       return text;
@@ -100,7 +123,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
       } catch {
         return;
       }
-      if (j?.error) throw new Error(j.error.message || 'The server reported an error');
+      if (j?.error) throw reported(j);
       think(j?.choices?.[0]?.delta);
       push(j?.choices?.[0]?.delta?.content ?? '');
     };
@@ -118,7 +141,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
     if (controller.signal.aborted && controller.signal.reason instanceof Error) throw controller.signal.reason;
     // fetch reports network trouble as a TypeError ("fetch failed", "terminated") and keeps the reason in `cause`.
     if (e instanceof TypeError) {
-      const why = e.cause?.code || e.cause?.message || e.message;
+      const why = redact(e.cause?.code || e.cause?.message || e.message, apiKey);
       throw new Error(connected ? `Connection lost: ${why}` : `Cannot reach ${new URL(url).host}: ${why}`);
     }
     throw e;

@@ -347,12 +347,13 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   }
   const w = env.world;
   const spots: [number, number][] = [];
-  /** The height the game puts a victim at in the column, or null when a liquid is on top. */
-  const topY = (x: number, z: number, fallback: number): number | null => {
+  /** The height the game puts a victim at in the column, in the dimension the victim is in, or null when a liquid is on top. */
+  const topY = (x: number, z: number, v: Entity): number | null => {
+    const fallback = v.pos[1];
     for (let y = w.region.max[1]; y >= w.region.min[1]; y--) {
       let id: string;
       try {
-        id = w.getBlock([Math.floor(x), y, Math.floor(z)]);
+        id = w.getBlock([Math.floor(x), y, Math.floor(z)], v.dim ?? 'overworld');
       } catch {
         return fallback;
       }
@@ -368,7 +369,7 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
       let placed = false;
       for (let attempt = 0; attempt < 50 && !placed; attempt++) {
         const spot = randomSpot();
-        placed = spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread) && topY(spot[0], spot[1], v.pos[1]) !== null;
+        placed = spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread) && topY(spot[0], spot[1], v) !== null;
         if (placed) spots.push(spot);
       }
       if (!placed) return false;
@@ -381,12 +382,16 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   if (!fits) {
     // The game ends with the smallest distance of its last try, a different number every time (probe pack 11, C03 and C08).
     const last = victims.map(randomSpot);
-    const least = Math.min(...last.flatMap((a, i) => last.slice(i + 1).map((b) => Math.hypot(a[0] - b[0], a[1] - b[1]))), range);
+    // A loop: the pairs of some hundred victims are too many for the arguments of one Math.min call.
+    let least = range;
+    for (let i = 0; i < last.length; i++) {
+      for (let k = i + 1; k < last.length; k++) least = Math.min(least, Math.hypot(last[i][0] - last[k][0], last[i][1] - last[k][1]));
+    }
     throw failed(`Could not spread ${victims.length} players around ${around} (too many players for space - try using spread of at most ${least.toFixed(2)})`);
   }
   victims.forEach((v, i) => {
     const [x, z] = spots[i];
-    v.pos = [Math.floor(x) + 0.5, topY(x, z, v.pos[1])!, Math.floor(z) + 0.5];
+    v.pos = [Math.floor(x) + 0.5, topY(x, z, v)!, Math.floor(z) + 0.5];
     change(env, label(v), `spread to ${fmt(v.pos)}`);
     land(env, v);
   });
