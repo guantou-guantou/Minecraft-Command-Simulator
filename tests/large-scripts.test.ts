@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { BdxCell } from '../src/bdx/bdx.ts';
 import { cellsToMcsim } from '../src/convert/to-mcsim.ts';
@@ -60,6 +61,23 @@ test('a command block inside fills names the first fill of its dimension, small 
     '5: Command block at (2, 64, 1) is inside the fill(...) on line 1',
   ]);
   assert.deepEqual(said(`fill(type=stone, from=(0, 60, 0), to=(9, 70, 9), dm=nether)\nfill(type=stone, from=(1, 64, 1), to=(1, 64, 1), dm=nether)\n${chain}`), []);
+});
+
+test('a fill past the safe integers is checked without counting through its cells', () => {
+  // In another process, because an endless loop here could not be stopped by a time limit of the test.
+  const script = (at: string, pos = '0,0,0') => `fill(type=stone, from=(${at}), to=(${at}))\nchain a(pos=(${pos})):\n    /say ok\n`;
+  const scripts = [script('1e16,0,0'), script('0,-1e16,0'), script('0,0,1e300'), script('9007199254740991,0,0'), script('1e16,0,0', '1e16,0,0')];
+  const code = `import { parse } from ${JSON.stringify(new URL('../src/language/parser.ts', import.meta.url).href)};
+    console.log(JSON.stringify(${JSON.stringify(scripts)}.map((s) => parse(s).diagnostics.map((d) => d.line + ': ' + d.message))));`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(run.error, undefined);
+  assert.equal(run.status, 0, run.stderr);
+  const outside = (at: string) => `1: fill(...) from (${at}) to (${at}) is outside the simulated region`;
+  const big = '10000000000000000, 0, 0';
+  assert.deepEqual(JSON.parse(run.stdout), [
+    [outside(big)], [outside('0, -10000000000000000, 0')], [outside('0, 0, 1e+300')], [outside('9007199254740991, 0, 0')],
+    [outside(big), `3: Command block at (${big}) is inside the fill(...) on line 1`, `3: Command block at (${big}) is outside the simulated region`],
+  ]);
 });
 
 const SCRIPT = `chain a:\n    /say hi\n${Array.from({ length: 6 }, (_, i) => `test t${i}:\n    run a\n    expect chat contains "${i === 3 ? 'no' : 'hi'}"\n`).join('')}`;

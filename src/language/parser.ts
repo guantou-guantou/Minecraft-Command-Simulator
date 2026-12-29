@@ -254,7 +254,9 @@ function fillsUnderChains(prog: Program, cell: (pos: Vec3, dm?: string) => strin
   for (const f of prog.fills) {
     const { from, to } = f;
     const hit = (k: string) => { if (!out.has(k)) out.set(k, f); };
-    if ((to[0] - from[0] + 1) * (to[1] - from[1] + 1) * (to[2] - from[2] + 1) <= nodes.size) {
+    // Past the safe integers x++ can stay at the same number for ever, so such a fill is only compared.
+    const countable = [...from, ...to].every(Number.isSafeInteger);
+    if (countable && (to[0] - from[0] + 1) * (to[1] - from[1] + 1) * (to[2] - from[2] + 1) <= nodes.size) {
       for (let x = from[0]; x <= to[0]; x++) for (let y = from[1]; y <= to[1]; y++) for (let z = from[2]; z <= to[2]; z++) {
         if (!hashes.has(hash(x, y, z))) continue;
         const k = cell([x, y, z], f.dm);
