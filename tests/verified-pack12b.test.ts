@@ -1,4 +1,4 @@
-// Found in the review of PR 7. What the simulator does until probe pack 12b was run in game; the original block is measured (pack 12, A05).
+// What the game printed for verification/probes/12b-pending.mcsim, twice the same (3.10.46 on iOS, 2026-12-29). Found in the review of PR 7.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { parse } from '../src/language/parser.ts';
 import { Simulation } from '../src/engine/simulation.ts';
 import { exportMcstructure, importMcstructure } from '../src/nbt/mcstructure.ts';
 
-test('a waiting chain block restored by structure load behaves like the original', () => {
+test('pack 12b: a waiting chain block restored by structure load behaves like the original', () => {
   const sim = new Simulation(parse(readFileSync(new URL('../verification/probes/12b-pending.mcsim', import.meta.url), 'utf8')));
   sim.advance(50);
   sim.activate('pending');

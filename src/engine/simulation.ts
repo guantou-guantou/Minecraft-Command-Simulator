@@ -362,8 +362,8 @@ export class Simulation {
     const data = this.blockAt(pos, dim)!;
     const active = (b: BlockData) => !!b.cb && b.cb.power === 'always_on' && COMMAND_BLOCK_MODE[b.id] !== undefined && b.id !== CHAIN_BLOCK;
     // The structure stores only the ticks left. A chain block can only wait because the block in front of it triggered it, so its run is
-    // `passed` like the original one: it takes the same place in its tick and is dropped when the block becomes another kind (inferred from
-    // the original block, probe pack 12, A05; pack 12b asks the game).
+    // `passed` like the original one: it takes the same place in its tick and is dropped when the block becomes another kind
+    // (verified in game, probe pack 12b, P02 and P03).
     const passed = data.id === CHAIN_BLOCK ? { passed: true } : {};
     const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim, ...passed }));
     if (!active(old) && !active(data)) return stored();
@@ -376,7 +376,7 @@ export class Simulation {
 
   /**
    * Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. Runs a block
-   * was waiting for as a chain block are not stored once it is another kind: the original would drop them (inferred, pack 12b, P05).
+   * was waiting for as a chain block are not stored once it is another kind: the original would drop them (verified in game, probe pack 12b, P05).
    */
   private waitingAt = (pos: Vec3, dim: Dimension): number[] => {
     const data = this.blockAt(pos, dim);
@@ -587,7 +587,7 @@ export class Simulation {
     const data = this.blockAt(pos, dim);
     const mode = data && COMMAND_BLOCK_MODE[data.id];
     if (!data || !mode) return;
-    // A waiting chain block that setblock turned into another kind forgets the runs it was waiting for (probe pack 12, A05).
+    // A waiting chain block that setblock turned into another kind forgets the runs it was waiting for (probe pack 12, A05). Only what it is when the delay ends counts: turned back in time, it runs (pack 12b, P04).
     if (passed && mode !== 'cha') return;
     const cb = cbOf(data);
     const rt = this.rt(pos, dim);
