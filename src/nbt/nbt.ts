@@ -10,7 +10,8 @@ export type Nbt =
   | { t: 'bytes'; v: number[] }
   | { t: 'ints'; v: number[] }
   | { t: 'longs'; v: bigint[] }
-  | { t: 'list'; of: TagId; v: Nbt[] }
+  /** `packed`: only from `readNbt(bytes, { packInts: true })`, for a long list of ints; `v` is empty then. */
+  | { t: 'list'; of: TagId; v: Nbt[]; packed?: Int32Array }
   | { t: 'compound'; v: Record<string, Nbt> };
 
 export type TagId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
@@ -99,12 +100,22 @@ export class NbtWriter {
 
 export class NbtError extends Error {}
 
+/** Lists of ints from this length on are packed when the reader is asked to. */
+const PACK_FROM = 1024;
+
+export interface ReadOptions {
+  /** Keeps long lists of ints as an Int32Array: an object per number costs gigabytes in a structure file of some 100 MB. */
+  packInts?: boolean;
+}
+
 class Reader {
   at = 0;
+  packInts: boolean;
   view: DataView;
   bytes: Uint8Array;
-  constructor(bytes: Uint8Array) {
+  constructor(bytes: Uint8Array, options: ReadOptions = {}) {
     this.bytes = bytes;
+    this.packInts = options.packInts === true;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
   need(n: number) {
@@ -161,6 +172,12 @@ class Reader {
     if (n < 0 || n > this.bytes.length) throw new NbtError(`Bad length ${n} at byte ${this.at}`);
     return n;
   }
+  ints(n: number): Int32Array {
+    this.need(n * 4);
+    const out = new Int32Array(n);
+    for (let i = 0; i < n; i++, this.at += 4) out[i] = this.view.getInt32(this.at, true);
+    return out;
+  }
   payload(id: number, depth: number): Nbt {
     if (depth > 512) throw new NbtError('NBT nested too deeply');
     switch (id) {
@@ -176,6 +193,7 @@ class Reader {
         const of = this.u8();
         const n = this.count();
         if (of === 0 && n > 0) throw new NbtError('List of end tags');
+        if (this.packInts && of === 3 && n >= PACK_FROM) return { t: 'list', of, v: [], packed: this.ints(n) };
         return { t: 'list', of: of as TagId, v: Array.from({ length: n }, () => this.payload(of, depth + 1)) };
       }
       case 10: {
@@ -196,8 +214,8 @@ class Reader {
 }
 
 /** Reads one named root tag from the start of `bytes` and tells how many bytes it took. */
-export function readNbtPrefix(bytes: Uint8Array): { name: string; value: Nbt; length: number } {
-  const r = new Reader(bytes);
+export function readNbtPrefix(bytes: Uint8Array, options?: ReadOptions): { name: string; value: Nbt; length: number } {
+  const r = new Reader(bytes, options);
   const id = r.u8();
   if (id !== 10) throw new NbtError(`Expected a compound at the root, found tag ${id}`);
   const name = r.str();
@@ -206,8 +224,8 @@ export function readNbtPrefix(bytes: Uint8Array): { name: string; value: Nbt; le
 }
 
 /** Reads one named root tag. */
-export function readNbt(bytes: Uint8Array): { name: string; value: Nbt } {
-  const { name, value } = readNbtPrefix(bytes);
+export function readNbt(bytes: Uint8Array, options?: ReadOptions): { name: string; value: Nbt } {
+  const { name, value } = readNbtPrefix(bytes, options);
   return { name, value };
 }
 

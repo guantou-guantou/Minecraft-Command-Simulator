@@ -17,7 +17,7 @@ function item(slot: number, name: string, count = 1, tag?: Nbt): Nbt {
   });
 }
 
-function chestWith(items: Nbt[]): Parameters<typeof planImport>[0][number] {
+function chestWith(items: Nbt[]): import('../src/bdx/bdx.ts').BdxCell {
   const block: BlockData = { id: 'minecraft:chest', states: {} };
   applyBlockEntity(block, compound({ id: string('Chest'), Items: list(10, items) }));
   return { pos: [0, 0, 0], block };

@@ -15,7 +15,7 @@ import { cellsToMcsim } from '../src/convert/to-mcsim.ts';
 
 const at: [number, number, number] = [0, 64, 0];
 test('真实结构与 BDX：条件状态进入命令方块计划', () => {
-  const { cells } = loadStructureFile('tests/fixtures/test_structure.mcstructure');
+  const cells = [...loadStructureFile('tests/fixtures/test_structure.mcstructure').cells];
   for (const input of [cells, bdxToCells(parseBdx(buildBdx(cells).content)).cells]) {
     const p = planImport(input, [], { at });
     assert.equal(p.commandBlocks[0].spec.conditional, true);
@@ -23,7 +23,7 @@ test('真实结构与 BDX：条件状态进入命令方块计划', () => {
 });
 
 test('真实箱子：先放方块再恢复物品，目标坐标包含偏移', () => {
-  const { cells } = loadStructureFile('tests/fixtures/test_structure.mcstructure');
+  const cells = [...loadStructureFile('tests/fixtures/test_structure.mcstructure').cells];
   const p = planImport(cells.filter(c => c.block.id === 'minecraft:chest'), [], { at });
   const commands = p.phases.flatMap(phase => phase.batches.flat());
   assert.match(commands[0], /^setblock /);

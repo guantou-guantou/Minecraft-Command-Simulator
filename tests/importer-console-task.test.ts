@@ -19,7 +19,7 @@ const chest = (): BdxCell => {
   return { pos: [0, 0, 0], block };
 };
 
-type BdxCell = Parameters<typeof planImport>[0][number];
+type BdxCell = import('../src/bdx/bdx.ts').BdxCell;
 
 test('nbtItems：带 display.Name 的箱子物品生成工作台任务，同时保留同箱普通物品', () => {
   const p = planImport([chest()], [], { at, nbtItems: true });

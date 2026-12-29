@@ -68,6 +68,29 @@ export const bdxBlockName = (id: string) => id.replace(/^minecraft:/, '');
 export const bdxStates = (states: BlockStates) => fmtStates(states) || '[]';
 
 /** The blocks of a structure as BDX cells (air is left out). */
+/** Cells to walk through as often as needed: an array, or something that makes each cell when it is asked for. */
+export interface CellList extends Iterable<BdxCell> {
+  readonly length: number;
+}
+
+/** The same cells as `templateCells`, made one by one: a structure file of some 100 MB has too many of them to keep. */
+export function lazyTemplateCells(t: StructureTemplate): CellList {
+  let length = 0;
+  for (const b of t.blocks) if (b.id !== AIR) length++;
+  return {
+    length,
+    *[Symbol.iterator]() {
+      const [sx, sy, sz] = t.size;
+      for (let x = 0, i = 0; x < sx; x++)
+        for (let y = 0; y < sy; y++)
+          for (let z = 0; z < sz; z++, i++) {
+            const block = t.blocks[i];
+            if (block.id !== AIR) yield { pos: [x, y, z], block };
+          }
+    },
+  };
+}
+
 export function templateCells(t: StructureTemplate): BdxCell[] {
   const cells: BdxCell[] = [];
   for (let x = 0; x < t.size[0]; x++)
