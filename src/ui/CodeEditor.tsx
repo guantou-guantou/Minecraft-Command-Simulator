@@ -86,13 +86,16 @@ const highlighter = ViewPlugin.fromClass(
       this.decorations = this.build(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged) this.decorations = this.build(u.view);
+      if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
     }
     build(view: EditorView): DecorationSet {
       const b = new RangeSetBuilder<Decoration>();
       const info = analysisOf(view.state);
-      for (let n = 1; n <= view.state.doc.lines; n++) {
-        const line = view.state.doc.line(n);
+      // Only the lines on screen: a long script has too many to colour again on every key.
+      const { doc } = view.state;
+      const last = doc.lineAt(view.viewport.to).number;
+      for (let n = doc.lineAt(view.viewport.from).number; n <= last; n++) {
+        const line = doc.line(n);
         for (const s of lineSpans(line.text, info[n - 1])) b.add(line.from + s.from, line.from + s.to, Decoration.mark({ class: s.cls }));
       }
       return b.finish();

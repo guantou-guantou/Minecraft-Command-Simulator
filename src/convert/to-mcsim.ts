@@ -262,6 +262,9 @@ export function cellsToMcsim(allCells: BdxCell[], entities: SavedEntity[], o: To
   for (const n of notes) lines.push(`# note: ${n}`);
   lines.push('');
   if (region && (region.min.some((v, i) => v !== DEFAULT_REGION.min[i]) || region.max.some((v, i) => v !== DEFAULT_REGION.max[i]))) lines.push(`region(from=${vec(region.min)}, to=${vec(region.max)})`, '');
-  for (const group of [blockLines, specialLines, chainLines, entityLines]) if (group.length) lines.push(...group, '');
+  for (const group of [blockLines, specialLines, chainLines, entityLines]) if (group.length) {
+    for (const l of group) lines.push(l);
+    lines.push('');
+  }
   return { text: `${lines.join('\n').trimEnd()}\n`, notes, stats };
 }
