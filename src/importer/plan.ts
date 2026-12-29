@@ -6,6 +6,7 @@
  * is reported per block. Command block settings are scheduled separately.
  */
 import type { BdxCell, CellList } from '../bdx/bdx.ts';
+import { summonType } from '../bdx/summon-type.ts';
 import type { BlockData } from '../engine/types.ts';
 import { fmtStates } from '../engine/world.ts';
 import type { SavedEntity } from '../engine/structure.ts';
@@ -792,7 +793,7 @@ export function planImport(cells: CellList, entities: SavedEntity[], o: PlanOpti
   if (o.entities !== false && entities.length) {
     for (const e of entities) {
       const pos: Vec3 = [e.pos[0] + ax, e.pos[1] + ay, e.pos[2] + az];
-      place.push(`summon ${e.type} ${fmtNum(pos[0])} ${fmtNum(pos[1])} ${fmtNum(pos[2])} ${fmtNum(e.rot[0])}`);
+      place.push(`summon ${summonType(e.type)} ${fmtNum(pos[0])} ${fmtNum(pos[1])} ${fmtNum(pos[2])} ${fmtNum(e.rot[0])}`);
       stats.entities++;
     }
   }

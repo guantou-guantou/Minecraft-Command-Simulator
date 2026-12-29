@@ -171,6 +171,27 @@ test('several blocks at one place (BDX): each kind is merged on its own, the lat
   assert.deepEqual(commands, ['fill 0 0 0 5 0 0 minecraft:stone', 'setblock 0 0 0 minecraft:dirt', 'setblock 2 0 0 minecraft:dirt']);
 });
 
+test('villagers of a .mcstructure are summoned by the name the game takes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mccs-villager-'));
+  try {
+    const entity = (type: string, x: number) => ({ type, name: '', pos: [x, 1, 2] as [number, number, number], rot: [90, 0] as [number, number], tags: [], items: {} });
+    const types = ['minecraft:villager_v2', 'minecraft:villager', 'minecraft:zombie_villager_v2', 'minecraft:pig'];
+    const file = join(dir, 'v.mcstructure');
+    writeFileSync(file, exportMcstructure({ ...sample(), entities: types.map(entity) }));
+    const { cells, entities } = loadStructureFile(file);
+    assert.deepEqual(entities.map((e) => e.type), types, 'the structure itself keeps the saved names');
+    const plan = planImport(cells, entities, { at: [100, 64, -20] });
+    const summons = plan.phases.flatMap((p) => p.batches.flat()).filter((c) => c.startsWith('summon '));
+    assert.deepEqual(summons, [
+      'summon minecraft:villager 100 65 -18 90', 'summon minecraft:villager 101 65 -18 90',
+      'summon minecraft:zombie_villager_v2 102 65 -18 90', 'summon minecraft:pig 103 65 -18 90',
+    ]);
+    assert.equal(plan.stats.entities, 4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a preview that ran out of memory says that the structure is too large', () => {
   const { previewFailure } = createRequire(import.meta.url)('../electron/importer-core.cjs') as { previewFailure(lines: string[]): string };
   assert.match(previewFailure(['FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory', ' 1: 0x57ddaac node::Abort()']), /结构太大/);
