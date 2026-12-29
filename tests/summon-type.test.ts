@@ -33,3 +33,35 @@ test('villagers of both type names at one place keep their own tags', () => {
 test('names that become the same in the commands count as the same name', () => {
   assert.deepEqual(summoned([saved('minecraft:cow', 'A', 'a"b'), saved('minecraft:cow', 'B', "a'b")]), ['minecraft:cow A', 'minecraft:cow B']);
 });
+
+// Second review of PR 7: the selector for an unnamed entity has no name filter, so it also matches named ones that came before.
+test('named and unnamed villagers at one place keep their own tags in every order', () => {
+  const named = (tag: string, name = 'Bob') => saved('minecraft:villager', tag, name);
+  const plain = (tag: string) => saved('minecraft:villager', tag);
+  const tags = (list: SavedEntity[]) => summoned(list).map((s) => s.split(' ')[1]);
+  assert.deepEqual(tags([named('A'), plain('B')]), ['A', 'B']);
+  assert.deepEqual(tags([plain('A'), named('B')]), ['A', 'B']);
+  assert.deepEqual(tags([named('A'), plain('B'), named('C')]), ['A', 'B', 'C']);
+  assert.deepEqual(tags([plain('A'), named('B'), plain('C')]), ['A', 'B', 'C']);
+  assert.deepEqual(tags([named('A'), named('B', 'Eve'), plain('C')]), ['A', 'B', 'C']);
+  // An empty name is written as no name.
+  assert.deepEqual(tags([named('A'), named('B', '')]), ['A', 'B']);
+});
+
+test('types with and without the minecraft: prefix at one place count as the same type', () => {
+  const types = ['villager', 'minecraft:villager', 'villager_v2', 'minecraft:villager_v2'];
+  for (const a of types) for (const b of types) {
+    assert.deepEqual(summoned([saved(a, 'A'), saved(b, 'B')]), ['minecraft:villager A', 'minecraft:villager B'], `${a} + ${b}`);
+    assert.deepEqual(summoned([saved(a, 'A', 'Bob'), saved(b, 'B')]), ['minecraft:villager A', 'minecraft:villager B'], `${a} named + ${b}`);
+  }
+  assert.deepEqual(summoned([saved('cow', 'A'), saved('minecraft:cow', 'B')]), ['minecraft:cow A', 'minecraft:cow B']);
+});
+
+test('a different type or a place out of reach needs no extra mark', () => {
+  const marks = (list: SavedEntity[]) => entityCommandCells(list, { start: [4, 1, 4], selfDestruct: false }).cells.some((c) => c.block.cb?.command.includes('add mcsim_old'));
+  const far = { ...saved('villager', 'B'), pos: [2.5, 1, 0.5] as SavedEntity['pos'] };
+  assert.equal(marks([saved('villager', 'A', 'Bob'), far]), false);
+  assert.equal(marks([saved('villager', 'A'), saved('minecraft:cow', 'B')]), false);
+  assert.equal(marks([saved('villager', 'A'), saved('villager', 'B', 'Bob')]), false);
+  assert.equal(marks([saved('villager', 'A', 'Bob'), saved('villager', 'B')]), true);
+});

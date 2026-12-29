@@ -73,11 +73,13 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     }
     return true;
   });
-  // Two entities clash when the commands cannot tell them apart, so the type and name are compared as the commands write them.
-  const close = (a: SavedEntity, b: SavedEntity) => summonType(a.type) === summonType(b.type) && nameArg(a.name ?? '') === nameArg(b.name ?? '') && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
+  const typeOf = (e: SavedEntity) => short(summonType(e.type));
+  // True when the selector written for `b` also matches `a`, which was summoned before it. Types and names are compared as the
+  // commands write them; without a name the selector has no name filter, so it matches entities of any name.
+  const close = (a: SavedEntity, b: SavedEntity) => typeOf(a) === typeOf(b) && (!b.name || nameArg(a.name ?? '') === nameArg(b.name)) && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
   let marked = false;
   usable.forEach((e, idx) => {
-    const type = short(summonType(e.type));
+    const type = typeOf(e);
     const baby = flag(e.raw, 'IsBaby');
     const babyEvent = baby ? BABY_EVENTS[e.type] : undefined;
     if (baby && !babyEvent) babyLost++;
