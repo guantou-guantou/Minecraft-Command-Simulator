@@ -91,6 +91,17 @@ test('a scene with only a main chain exports it, an empty one and an oversized o
   assert.doesNotThrow(() => exportScene(parse('block(type=stone, position=(0, 0, 0))\nblock(type=stone, position=(63, 0, 0))')));
 });
 
+test('a scene can be as large as the game saves: 64 x 384 x 64', () => {
+  const corners = (x: number, y: number, z: number) => `block(type=stone, position=(0, -64, 0))\nblock(type=stone, position=(${x}, ${y}, ${z}))`;
+  const { template } = exportScene(parse(corners(63, 319, 63)));
+  assert.deepEqual(template.size, [64, 384, 64]);
+  const back = importMcstructure(exportMcstructure(template));
+  assert.deepEqual(back.size, [64, 384, 64]);
+  assert.equal(back.blocks[cellIndex(back.size, 63, 383, 63)].id, 'minecraft:stone');
+  fails(corners(0, 320, 0), /1 x 385 x 1 blocks; a structure can be at most 64 x 384 x 64/);
+  fails(corners(0, 0, 64), /1 x 65 x 65/);
+});
+
 test('chains that do not fit inside the box are placed next to it, still inside the region', () => {
   const r = exportScene(parse(`
 region(from=(0,0,0), to=(30,5,30))
