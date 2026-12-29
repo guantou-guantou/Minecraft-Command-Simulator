@@ -10,7 +10,7 @@ export type Nbt =
   | { t: 'bytes'; v: number[] }
   | { t: 'ints'; v: number[] }
   | { t: 'longs'; v: bigint[] }
-  /** `packed`: only from `readNbt(bytes, { packInts: true })`, for a long list of ints; `v` is empty then. */
+  /** `packed`: only from `readNbt(bytes, { packIntsAt })`, for a long list of ints at that place; `v` is empty then, and `writeNbt` does not know it. */
   | { t: 'list'; of: TagId; v: Nbt[]; packed?: Int32Array }
   | { t: 'compound'; v: Record<string, Nbt> };
 
@@ -100,22 +100,24 @@ export class NbtWriter {
 
 export class NbtError extends Error {}
 
-/** Lists of ints from this length on are packed when the reader is asked to. */
+/** Lists of ints from this length on are packed at the place the reader is asked to. */
 const PACK_FROM = 1024;
 
 export interface ReadOptions {
-  /** Keeps long lists of ints as an Int32Array: an object per number costs gigabytes in a structure file of some 100 MB. */
-  packInts?: boolean;
+  /**
+   * Keeps the long lists of ints in the list at this path (compound keys from the root) as an Int32Array: an object
+   * per number costs gigabytes in a structure file of some 100 MB. Lists anywhere else, such as in the data of a
+   * block, are read as usual, because everything that reads or writes them expects their items in `v`.
+   */
+  packIntsAt?: readonly string[];
 }
 
 class Reader {
   at = 0;
-  packInts: boolean;
   view: DataView;
   bytes: Uint8Array;
-  constructor(bytes: Uint8Array, options: ReadOptions = {}) {
+  constructor(bytes: Uint8Array) {
     this.bytes = bytes;
-    this.packInts = options.packInts === true;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
   need(n: number) {
@@ -178,7 +180,8 @@ class Reader {
     for (let i = 0; i < n; i++, this.at += 4) out[i] = this.view.getInt32(this.at, true);
     return out;
   }
-  payload(id: number, depth: number): Nbt {
+  /** `pack`: the keys that still lead to the lists to pack; empty in the list that holds them, undefined off the path. */
+  payload(id: number, depth: number, pack?: readonly string[]): Nbt {
     if (depth > 512) throw new NbtError('NBT nested too deeply');
     switch (id) {
       case 1: return { t: 'byte', v: this.i8() };
@@ -193,8 +196,9 @@ class Reader {
         const of = this.u8();
         const n = this.count();
         if (of === 0 && n > 0) throw new NbtError('List of end tags');
-        if (this.packInts && of === 3 && n >= PACK_FROM) return { t: 'list', of, v: [], packed: this.ints(n) };
-        return { t: 'list', of: of as TagId, v: Array.from({ length: n }, () => this.payload(of, depth + 1)) };
+        const here = pack?.length === 0 ? pack : undefined;
+        if (here && of === 3 && n >= PACK_FROM) return { t: 'list', of, v: [], packed: this.ints(n) };
+        return { t: 'list', of: of as TagId, v: Array.from({ length: n }, () => this.payload(of, depth + 1, here)) };
       }
       case 10: {
         const v: Record<string, Nbt> = {};
@@ -202,7 +206,7 @@ class Reader {
           const t = this.u8();
           if (t === 0) break;
           const k = this.str();
-          v[k] = this.payload(t, depth + 1);
+          v[k] = this.payload(t, depth + 1, pack?.length && pack[0] === k ? pack.slice(1) : undefined);
         }
         return { t: 'compound', v };
       }
@@ -215,11 +219,11 @@ class Reader {
 
 /** Reads one named root tag from the start of `bytes` and tells how many bytes it took. */
 export function readNbtPrefix(bytes: Uint8Array, options?: ReadOptions): { name: string; value: Nbt; length: number } {
-  const r = new Reader(bytes, options);
+  const r = new Reader(bytes);
   const id = r.u8();
   if (id !== 10) throw new NbtError(`Expected a compound at the root, found tag ${id}`);
   const name = r.str();
-  const value = r.payload(id, 0);
+  const value = r.payload(id, 0, options?.packIntsAt);
   return { name, value, length: r.at };
 }
 

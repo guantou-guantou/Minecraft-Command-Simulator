@@ -11,7 +11,7 @@ import { fmtStates } from '../src/engine/world.ts';
 import { loadStructureFile } from '../src/importer/load.ts';
 import { planImport } from '../src/importer/plan.ts';
 import { exportMcstructure, importMcstructure } from '../src/nbt/mcstructure.ts';
-import { readNbt } from '../src/nbt/nbt.ts';
+import { compound, int, list as nbtList, readNbt, string, writeNbt, type Nbt } from '../src/nbt/nbt.ts';
 
 const random = (seed: number) => () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 const kinds: BlockData[] = [
@@ -27,6 +27,8 @@ function sample(): StructureTemplate {
   return { size, origin: [5, 6, 7], blocks, entities: [] };
 }
 
+const PACK = { packIntsAt: ['structure', 'block_indices'] };
+
 test('long lists of ints are packed only on request, with the same numbers', () => {
   const bytes = exportMcstructure(sample());
   const list = (r: ReturnType<typeof readNbt>) => {
@@ -37,10 +39,36 @@ test('long lists of ints are packed only on request, with the same numbers', () 
     return inner;
   };
   const plain = list(readNbt(bytes));
-  const packed = list(readNbt(bytes, { packInts: true }));
+  const packed = list(readNbt(bytes, PACK));
   assert.equal(plain.packed, undefined);
   assert.deepEqual([...packed.packed!], plain.v.map((n) => n.v));
-  assert.throws(() => readNbt(bytes.subarray(0, 4000), { packInts: true }), /Unexpected end of data|Bad length/);
+  assert.throws(() => readNbt(bytes.subarray(0, 4000), PACK), /Unexpected end of data|Bad length/);
+});
+
+test('only the lists at the asked place are packed, also when another place has the same key', () => {
+  const ints = nbtList(3, Array.from({ length: 2000 }, (_, i) => int(i - 1000)));
+  const layers = nbtList(9, [ints]);
+  const root = compound({ structure: compound({ block_indices: layers, more: compound({ structure: compound({ block_indices: layers }) }) }), block_indices: layers, list: ints });
+  const back = readNbt(writeNbt(root), PACK).value;
+  assert.ok(back.t === 'compound' && back.v.structure.t === 'compound');
+  const { block_indices: packed, more } = back.v.structure.v;
+  assert.ok(packed.t === 'list' && packed.v[0].t === 'list' && packed.v[0].packed?.length === 2000);
+  assert.deepEqual([more, back.v.block_indices, back.v.list], [compound({ structure: compound({ block_indices: layers }) }), layers, ints]);
+});
+
+test('long lists of ints in the data of blocks and entities survive import and export', () => {
+  const long = nbtList(3, Array.from({ length: 1024 }, (_, i) => int(i)));
+  const data = (id: string): Nbt => compound({ id: string(id), custom: long, deep: compound({ block_indices: nbtList(9, [long]) }) });
+  const t = sample();
+  t.blocks[50] = { id: 'minecraft:chest', states: {}, entityNbt: data('Chest') };
+  const once = importMcstructure(exportMcstructure(t));
+  const twice = importMcstructure(exportMcstructure(once));
+  for (const s of [once, twice]) {
+    const be = s.blocks[50].entityNbt;
+    assert.ok(be?.t === 'compound');
+    assert.deepEqual(be.v.custom, long);
+    assert.deepEqual(be.v.deep, compound({ block_indices: nbtList(9, [long]) }));
+  }
 });
 
 test('cells without data share their block, cells with data have their own', () => {
@@ -100,6 +128,39 @@ test('merged fills build exactly the cells, also across chunks, far apart and at
   assert.equal(built.size, cells.length);
   for (const c of cells) assert.equal(built.get(c.pos.join()), c.block.id);
   assert.ok(plan.stats.commands < cells.length);
+});
+
+/** The commands of a plan without batches. */
+const commandsOf = (cells: BdxCell[], fillChunk?: number | null) => planImport(cells, [], { at: [0, 0, 0], fillChunk }).phases.flatMap((p) => p.batches.flat());
+
+test('no block is lost in a box with more cells than numbers can tell apart', () => {
+  const cells: BdxCell[] = [[0, 0, 0], [9999999, 100, 10000000], [10000000, 100, 10000000]].map((p) => ({ pos: p as [number, number, number], block: kinds[0] }));
+  assert.deepEqual(commandsOf(cells, null).sort(), ['fill 9999999 100 10000000 10000000 100 10000000 minecraft:stone', 'setblock 0 0 0 minecraft:stone']);
+  const plan = planImport(cells, [], { at: [0, 0, 0] });
+  assert.equal(plan.stats.blocks, 3);
+  assert.deepEqual([...build(plan.phases.flatMap((p) => p.batches.flat())).keys()].sort(), cells.map((c) => c.pos.join()).sort());
+});
+
+test('blocks at the ends of the 32-bit range keep their place, kind and merging', () => {
+  // Here the chunks of 16 have no exact numbers either.
+  const end = 2 ** 31 - 40;
+  const cells: BdxCell[] = [];
+  for (const base of [[-end, -end, -end], [end, end, end], [end, -end, end], [end - 16, end, end]])
+    for (let x = 0; x < 5; x++) for (let z = 0; z < 4; z++) cells.push({ pos: [base[0] + x, base[1], base[2] + z], block: kinds[x === 4 ? 1 : 0] });
+  const commands = commandsOf(cells, null);
+  assert.equal(commands.length, 8);
+  const built = build(commands);
+  assert.equal(built.size, cells.length);
+  for (const c of cells) assert.equal(built.get(c.pos.join()), c.block.id);
+  const doubled = build(commandsOf([...cells, { pos: cells[0].pos, block: kinds[1] }], null));
+  assert.equal(doubled.size, cells.length);
+  assert.equal(doubled.get(cells[0].pos.join()), 'minecraft:dirt');
+});
+
+test('no block is lost when the target has decimals', () => {
+  const cells: BdxCell[] = Array.from({ length: 200 }, (_, i) => ({ pos: [i, 0, 0], block: kinds[0] }));
+  const plan = planImport(cells, [], { at: [0.1, 64, 0] });
+  assert.deepEqual(plan.phases.flatMap((p) => p.batches.flat()), cells.map((c) => `setblock ${c.pos[0] + 0.1} 64 0 minecraft:stone`));
 });
 
 test('several blocks at one place (BDX): each kind is merged on its own, the later kind stays', () => {

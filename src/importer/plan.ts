@@ -829,25 +829,32 @@ const extentOf = (cells: Iterable<BdxCell>) => {
 };
 
 const GRID = 16;
+/** From this many blocks on a chunk is one array of 16 KB; before that it is a small map, so that scattered blocks stay cheap. */
+const DENSE_FROM = 64;
 
 /** Which kind of block (from 1 on; 0 is free) stands in each cell of a box, in chunks of 16 so that far apart parts cost nothing. */
 class KindGrid {
-  private chunks = new Map<number, Uint32Array>();
-  private last = -1;
-  private data: Uint32Array | undefined;
+  private chunks = new Map<number | string, Uint32Array | Map<number, number>>();
+  private last: number | string = -1;
+  private data: Uint32Array | Map<number, number> | undefined;
   private from: Vec3;
   private to: Vec3;
   private nx: number;
   private nz: number;
+  /** Whether every chunk has an exact number of its own. In a box too large for that, chunks go by text. */
+  private numbered: boolean;
   constructor(bounds: { from: Vec3; to: Vec3 }) {
     this.from = bounds.from;
     this.to = bounds.to;
-    this.nx = Math.floor((bounds.to[0] - bounds.from[0]) / GRID) + 1;
-    this.nz = Math.floor((bounds.to[2] - bounds.from[2]) / GRID) + 1;
+    const [nx, ny, nz] = bounds.from.map((v, i) => Math.floor((bounds.to[i] - v) / GRID) + 1);
+    this.nx = nx;
+    this.nz = nz;
+    this.numbered = Number.isSafeInteger(nx * ny * nz);
   }
   /** Finds the chunk of a cell (relative to the lowest corner) and returns the index in it. */
   private seek(x: number, y: number, z: number): number {
-    const at = (Math.floor(y / GRID) * this.nz + Math.floor(z / GRID)) * this.nx + Math.floor(x / GRID);
+    const cx = Math.floor(x / GRID), cy = Math.floor(y / GRID), cz = Math.floor(z / GRID);
+    const at = this.numbered ? (cy * this.nz + cz) * this.nx + cx : `${cx},${cy},${cz}`;
     if (at !== this.last) {
       this.last = at;
       this.data = this.chunks.get(at);
@@ -857,12 +864,21 @@ class KindGrid {
   get(x: number, y: number, z: number): number {
     if (x < this.from[0] || y < this.from[1] || z < this.from[2] || x > this.to[0] || y > this.to[1] || z > this.to[2]) return 0;
     const i = this.seek(x - this.from[0], y - this.from[1], z - this.from[2]);
-    return this.data ? this.data[i] : 0;
+    if (!this.data) return 0;
+    return this.data instanceof Uint32Array ? this.data[i] : this.data.get(i) ?? 0;
   }
   set(x: number, y: number, z: number, kind: number): void {
     const i = this.seek(x - this.from[0], y - this.from[1], z - this.from[2]);
-    if (!this.data) this.chunks.set(this.last, (this.data = new Uint32Array(GRID ** 3)));
-    this.data[i] = kind;
+    if (!this.data) this.chunks.set(this.last, (this.data = new Map()));
+    if (this.data instanceof Uint32Array) {
+      this.data[i] = kind;
+      return;
+    }
+    this.data.set(i, kind);
+    if (this.data.size < DENSE_FROM) return;
+    const dense = new Uint32Array(GRID ** 3);
+    for (const [at, k] of this.data) dense[at] = k;
+    this.chunks.set(this.last, (this.data = dense));
   }
 }
 
@@ -872,6 +888,8 @@ class KindGrid {
  */
 function mergeBoxes(cells: CellList, fillLimit: number, fillChunk: number | null): Box[] {
   if (!cells.length) return [];
+  // The grid below counts in whole blocks. A place with decimals (from `--at 0.1 64 0`), or one past exact numbers, is not merged.
+  for (const c of cells) if (!c.pos.every(Number.isSafeInteger)) return [];
   const bounds = extentOf(cells);
   const kinds = new Map<string, number>();
   /** The kinds of the block objects seen so far. Cells of a .mcstructure share them; a BDX has one per cell, so the list is kept short. */
@@ -892,28 +910,28 @@ function mergeBoxes(cells: CellList, fillLimit: number, fillChunk: number | null
   };
   const width = bounds.to[0] - bounds.from[0] + 1;
   const depth = bounds.to[2] - bounds.from[2] + 1;
+  /** Whether every cell of the box has an exact number of its own; blocks far apart on all axes can make the box too large for that. */
+  const numbered = Number.isSafeInteger(width * depth * (bounds.to[1] - bounds.from[1] + 1));
   const out: Box[] = [];
   /** Merges cells that are at different places, or of one kind. Returns false (and adds nothing) when two kinds claim a cell. */
   const merge = (list: CellList): boolean => {
     const grid = new KindGrid(bounds);
     // Numbers sort much faster than positions, and give the same order: y, then z, then x.
-    const order = new Float64Array(list.length);
+    const order = new Float64Array(numbered ? list.length : 0);
+    const places: Vec3[] = [];
     let n = 0;
     for (const { pos: [x, y, z], block } of list) {
       const k = kind(block);
       const other = grid.get(x, y, z);
       if (other && other !== k) return false;
       grid.set(x, y, z, k);
-      order[n++] = ((y - bounds.from[1]) * depth + (z - bounds.from[2])) * width + (x - bounds.from[0]);
+      if (!numbered) places.push([x, y, z]);
+      else order[n++] = ((y - bounds.from[1]) * depth + (z - bounds.from[2])) * width + (x - bounds.from[0]);
     }
-    order.sort();
-    for (const at of order) {
-      const x = bounds.from[0] + (at % width);
-      const row = Math.floor(at / width);
-      const z = bounds.from[2] + (row % depth);
-      const y = bounds.from[1] + Math.floor(row / depth);
+    /** Adds the box that starts at a cell, unless an earlier box holds the cell. */
+    const grow = (x: number, y: number, z: number): void => {
       const k = grid.get(x, y, z);
-      if (!k) continue;
+      if (!k) return;
       let x2 = x;
       while (grid.get(x2 + 1, y, z) === k) x2++;
       const rowFree = (yy: number, zz: number) => {
@@ -932,7 +950,14 @@ function mergeBoxes(cells: CellList, fillLimit: number, fillChunk: number | null
         for (let c = z; c <= z2; c++)
           for (let a = x; a <= x2; a++) grid.set(a, b, c, 0);
       out.push({ from: [x, y, z], to: [x2, y2, z2], block: blocks[k - 1] });
+    };
+    order.sort();
+    for (const at of order) {
+      const row = Math.floor(at / width);
+      grow(bounds.from[0] + (at % width), bounds.from[1] + Math.floor(row / depth), bounds.from[2] + (row % depth));
     }
+    places.sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[0] - b[0]);
+    for (const [x, y, z] of places) grow(x, y, z);
     return true;
   };
   // A BDX can place several blocks at one spot; then every kind is merged on its own, in the order the kinds appear.

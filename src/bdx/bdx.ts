@@ -67,7 +67,6 @@ export const bdxBlockName = (id: string) => id.replace(/^minecraft:/, '');
 /** Block states in the command syntax, e.g. `["open_bit"=true,"direction"=2]`. */
 export const bdxStates = (states: BlockStates) => fmtStates(states) || '[]';
 
-/** The blocks of a structure as BDX cells (air is left out). */
 /** Cells to walk through as often as needed: an array, or something that makes each cell when it is asked for. */
 export interface CellList extends Iterable<BdxCell> {
   readonly length: number;
@@ -91,6 +90,7 @@ export function lazyTemplateCells(t: StructureTemplate): CellList {
   };
 }
 
+/** The blocks of a structure as BDX cells (air is left out). */
 export function templateCells(t: StructureTemplate): BdxCell[] {
   const cells: BdxCell[] = [];
   for (let x = 0; x < t.size[0]; x++)

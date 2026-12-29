@@ -152,7 +152,7 @@ export function applyBlockEntity(b: BlockData, be: Nbt): void {
 }
 /** Reads a .mcstructure file into a structure template. Throws NbtError for anything that is not a structure. */
 export function importMcstructure(bytes: Uint8Array): StructureTemplate {
-  const root = readNbt(bytes, { packInts: true }).value;
+  const root = readNbt(bytes, { packIntsAt: ['structure', 'block_indices'] }).value;
   const sizeL = field(root, 'size', 'list');
   const st = field(root, 'structure', 'compound');
   if (root.t !== 'compound' || !sizeL || sizeL.v.length !== 3 || !st) throw new NbtError('Not a .mcstructure file: size or structure is missing');
