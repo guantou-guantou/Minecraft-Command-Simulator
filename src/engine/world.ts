@@ -28,6 +28,14 @@ export class DimState {
   version = 0;
 }
 
+/** A copy that shares nothing with the block. Most blocks are only an id and states, and `structuredClone` is slow for them. */
+export function cloneBlock(b: BlockData): BlockData {
+  if (b.items || b.entityNbt) return structuredClone(b);
+  const out: BlockData = { id: b.id, states: { ...b.states } };
+  if (b.cb) out.cb = { ...b.cb, rotation: [...b.cb.rotation] };
+  return out;
+}
+
 export function fmtStates(s: BlockStates): string {
   const keys = Object.keys(s).sort();
   return keys.length ? `[${keys.map((k) => `"${k}"=${typeof s[k] === 'string' ? `"${s[k]}"` : s[k]}`).join(',')}]` : '';
@@ -153,7 +161,8 @@ export class World {
   }
 
   inRegion(p: Vec3): boolean {
-    return p.every((v, i) => v >= this.region.min[i] && v <= this.region.max[i]);
+    const { min, max } = this.region;
+    return p[0] >= min[0] && p[0] <= max[0] && p[1] >= min[1] && p[1] <= max[1] && p[2] >= min[2] && p[2] <= max[2];
   }
 
   private check(p: Vec3): void {
@@ -186,16 +195,17 @@ export class World {
   setBlockData(p: Vec3, data: BlockData, dim: Dimension = 'overworld'): void {
     this.check(p);
     const d = this.dimension(dim);
+    const cell = key(p);
     const chest = data.id === 'minecraft:chest' || data.id === 'minecraft:trapped_chest';
     if (chest || this.chestOrder.size) {
-      const at = `${dim}|${key(p)}`;
+      const at = `${dim}|${cell}`;
       if (!chest) this.chestOrder.delete(at);
-      else if (!this.chestOrder.has(at) || d.blocks.get(key(p))?.id !== data.id) this.chestOrder.set(at, ++this.chestCount);
+      else if (!this.chestOrder.has(at) || d.blocks.get(cell)?.id !== data.id) this.chestOrder.set(at, ++this.chestCount);
     }
-    d.writes.set(key(p), this.generation(p, dim) + 1);
+    d.writes.set(cell, (d.writes.get(cell) ?? 0) + 1);
     d.version++;
-    if (data.id === AIR) d.blocks.delete(key(p));
-    else d.blocks.set(key(p), structuredClone(data));
+    if (data.id === AIR) d.blocks.delete(cell);
+    else d.blocks.set(cell, cloneBlock(data));
   }
 }
 

@@ -32,45 +32,76 @@ export const string = (v: string): Nbt => ({ t: 'string', v });
 export const compound = (v: Record<string, Nbt>): Nbt => ({ t: 'compound', v });
 export const list = (of: TagId, v: Nbt[]): Nbt => ({ t: 'list', of, v });
 
+const utf8 = new TextEncoder();
+
 export class NbtWriter {
-  private chunks: Uint8Array[] = [];
-  private u8(n: number) {
-    this.chunks.push(Uint8Array.of(n & 0xff));
+  private bytes = new Uint8Array(1024);
+  private view = new DataView(this.bytes.buffer);
+  private at = 0;
+  /** Makes room for `n` more bytes and returns where they start. */
+  private take(n: number): number {
+    const at = this.at;
+    this.at += n;
+    if (this.at > this.bytes.length) {
+      const grown = new Uint8Array(Math.max(this.at, this.bytes.length * 2));
+      grown.set(this.bytes.subarray(0, at));
+      this.bytes = grown;
+      this.view = new DataView(grown.buffer);
+    }
+    return at;
   }
-  private view(size: number, fill: (v: DataView) => void) {
-    const b = new Uint8Array(size);
-    fill(new DataView(b.buffer));
-    this.chunks.push(b);
+  // `take` can replace the view, so it has to run before the view is read.
+  private u8(n: number) {
+    const at = this.take(1);
+    this.bytes[at] = n & 0xff;
+  }
+  private i32(n: number) {
+    const at = this.take(4);
+    this.view.setInt32(at, n, true);
+  }
+  private i64(n: bigint) {
+    const at = this.take(8);
+    this.view.setBigInt64(at, n, true);
   }
   private str(s: string) {
-    const b = new TextEncoder().encode(s);
-    this.view(2, (v) => v.setUint16(0, b.length, true));
-    this.chunks.push(b);
+    const b = utf8.encode(s);
+    const at = this.take(2 + b.length);
+    this.view.setUint16(at, b.length, true);
+    this.bytes.set(b, at + 2);
   }
   private payload(n: Nbt): void {
     switch (n.t) {
       case 'byte': return this.u8(n.v);
-      case 'short': return this.view(2, (v) => v.setInt16(0, n.v, true));
-      case 'int': return this.view(4, (v) => v.setInt32(0, n.v, true));
-      case 'long': return this.view(8, (v) => v.setBigInt64(0, n.v, true));
-      case 'float': return this.view(4, (v) => v.setFloat32(0, n.v, true));
-      case 'double': return this.view(8, (v) => v.setFloat64(0, n.v, true));
+      case 'short': {
+        const at = this.take(2);
+        return this.view.setInt16(at, n.v, true);
+      }
+      case 'int': return this.i32(n.v);
+      case 'long': return this.i64(n.v);
+      case 'float': {
+        const at = this.take(4);
+        return this.view.setFloat32(at, n.v, true);
+      }
+      case 'double': {
+        const at = this.take(8);
+        return this.view.setFloat64(at, n.v, true);
+      }
       case 'string': return this.str(n.v);
       case 'bytes':
-        this.view(4, (v) => v.setInt32(0, n.v.length, true));
+        this.i32(n.v.length);
         for (const b of n.v) this.u8(b);
         return;
       case 'ints':
-        this.view(4, (v) => v.setInt32(0, n.v.length, true));
-        for (const i of n.v) this.view(4, (v) => v.setInt32(0, i, true));
+        this.i32(n.v.length);
+        for (const i of n.v) this.i32(i);
         return;
       case 'longs':
-        this.view(4, (v) => v.setInt32(0, n.v.length, true));
-        for (const i of n.v) this.view(8, (v) => v.setBigInt64(0, i, true));
+        this.i32(n.v.length);
+        for (const i of n.v) this.i64(i);
         return;
       case 'list':
         this.u8(n.v.length ? tagId(n.v[0]) : n.of);
-        this.view(4, (v) => v.setInt32(0, n.v.length, true));
+        this.i32(n.v.length);
         for (const item of n.v) this.payload(item);
         return;
       case 'compound':
@@ -83,17 +114,11 @@ export class NbtWriter {
     }
   }
   write(root: Nbt, name = ''): Uint8Array {
-    this.chunks = [];
+    this.at = 0;
     this.u8(tagId(root));
     this.str(name);
     this.payload(root);
-    const out = new Uint8Array(this.chunks.reduce((s, c) => s + c.length, 0));
-    let at = 0;
-    for (const c of this.chunks) {
-      out.set(c, at);
-      at += c.length;
-    }
-    return out;
+    return this.bytes.slice(0, this.at);
   }
 }
 
