@@ -1,3 +1,4 @@
+import { summonType } from '../nbt/summon-type.ts';
 import { normalizeId, splitTop, unquote } from '../language/parser.ts';
 import { FAMILIES, HITBOX } from './entity-data.ts';
 import { hasItemFilter } from './inventory.ts';
@@ -10,7 +11,7 @@ const syntax = (m: string) => new CommandError('syntax_error', m);
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const isPlayer = (e: Entity) => e.type === 'minecraft:player';
 /** `type=villager` and `type=villager_v2` find the same entities (probe pack 11b, C05 and C06). */
-const sameKind = (type: string) => (type === 'minecraft:villager_v2' ? 'minecraft:villager' : type);
+const sameKind = summonType;
 
 function num(v: string, what: string): number {
   const n = Number(v);

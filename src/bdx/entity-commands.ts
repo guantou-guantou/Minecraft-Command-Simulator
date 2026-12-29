@@ -2,6 +2,7 @@ import type { SavedEntity } from '../engine/structure.ts';
 import type { BlockData } from '../engine/types.ts';
 import { DIR_ID, type Dir, type Vec3 } from '../language/types.ts';
 import type { Nbt } from '../nbt/nbt.ts';
+import { summonType } from '../nbt/summon-type.ts';
 import type { BdxCell } from './bdx.ts';
 
 /**
@@ -72,11 +73,11 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     }
     return true;
   });
-  const close = (a: SavedEntity, b: SavedEntity) => a.type === b.type && a.name === b.name && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
+  // Two entities clash when the commands cannot tell them apart, so the type and name are compared as the commands write them.
+  const close = (a: SavedEntity, b: SavedEntity) => summonType(a.type) === summonType(b.type) && nameArg(a.name ?? '') === nameArg(b.name ?? '') && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
   let marked = false;
   usable.forEach((e, idx) => {
-    // The game saves villagers as villager_v2 but only summons them by the old name (probe pack 11b, C).
-    const type = short(e.type).replace(/^villager_v2$/, 'villager');
+    const type = short(summonType(e.type));
     const baby = flag(e.raw, 'IsBaby');
     const babyEvent = baby ? BABY_EVENTS[e.type] : undefined;
     if (baby && !babyEvent) babyLost++;
