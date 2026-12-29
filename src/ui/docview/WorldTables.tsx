@@ -1,7 +1,9 @@
 import { clockText, dayNumber, daytime } from '../../engine/clock.ts';
 import type { Simulation } from '../../engine/simulation.ts';
+import type { BlockData } from '../../engine/types.ts';
 import { holderName } from '../../engine/scoreboard.ts';
 import { fmtBlock } from '../../engine/world.ts';
+import { useState } from 'react';
 import { useT } from '../I18n.tsx';
 import type { Selection } from '../Inspector.tsx';
 
@@ -51,13 +53,28 @@ export function EntityTable({ sim, sel, setSel }: Props) {
   );
 }
 
+/** Rows of the block list shown at first, and added each time more are asked for. */
+const BLOCK_ROWS = 500;
+
 export function BlockTable({ sim, sel, setSel }: Props) {
   const t = useT();
+  const [limit, setLimit] = useState(BLOCK_ROWS);
+  const rows: [string, BlockData][] = [];
+  let total = 0;
+  for (const [dm, d] of sim.world.dimensions) {
+    total += d.blocks.size;
+    if (rows.length >= limit) continue;
+    for (const [cell, v] of d.blocks) {
+      if (rows.length >= limit) break;
+      rows.push([dm === 'overworld' ? cell : `${dm}|${cell}`, v]);
+    }
+  }
   return (
+    <>
     <table>
       <thead><tr><th>{t('world.position')}</th><th>{t('world.type')}</th></tr></thead>
       <tbody>
-        {[...sim.world.dimensions].flatMap(([dm, d]) => [...d.blocks].map(([cell, v]) => [dm === 'overworld' ? cell : `${dm}|${cell}`, v] as const)).map(([k, v]) => (
+        {rows.map(([k, v]) => (
           <tr key={k} className={sel?.kind === 'block' && sel.key === k ? 'selrow' : ''} onClick={() => setSel({ kind: 'block', key: k })}>
             <td className="nowrap">{k.split('|').reverse().join(' ').split(',').join(', ')}</td>
             <td title={v.cb?.command ? `/${v.cb.command}` : undefined}>
@@ -68,6 +85,13 @@ export function BlockTable({ sim, sel, setSel }: Props) {
         ))}
       </tbody>
     </table>
+    {total > rows.length && (
+      <div className="nxrow">
+        <span className="muted">{t('world.blocksShown', { n: rows.length, total })}</span>
+        <button onClick={() => setLimit(limit + BLOCK_ROWS)}>{t('world.blocksMore', { n: Math.min(BLOCK_ROWS, total - rows.length) })}</button>
+      </div>
+    )}
+    </>
   );
 }
 
