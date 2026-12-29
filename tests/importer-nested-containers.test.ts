@@ -30,7 +30,7 @@ function nestedItem(slot: number, id: string, items: Nbt[], states: Record<strin
   });
 }
 
-function containerCell(id: string, items: Nbt[]): Parameters<typeof planImport>[0][number] {
+function containerCell(id: string, items: Nbt[]): import('../src/bdx/bdx.ts').BdxCell {
   const block: BlockData = { id, states: {} };
   applyBlockEntity(block, compound({ id: string('Chest'), Items: list(10, items) }));
   return { pos: [0, 0, 0], block };

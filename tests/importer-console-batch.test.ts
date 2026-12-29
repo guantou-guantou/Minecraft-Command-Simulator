@@ -13,7 +13,7 @@ import type { ConsoleContainerTask } from '../src/importer/console-task.ts';
 
 const at: [number, number, number] = [0, 64, 0];
 const tag = compound({ display: compound({ Name: string('批量命名') }) });
-const chestCell = (x: number): Parameters<typeof planImport>[0][number] => {
+const chestCell = (x: number): import('../src/bdx/bdx.ts').BdxCell => {
   const block: BlockData = { id: 'minecraft:chest', states: {} };
   applyBlockEntity(block, compound({
     id: string('Chest'),
@@ -23,7 +23,7 @@ const chestCell = (x: number): Parameters<typeof planImport>[0][number] => {
   }));
   return { pos: [x, 0, 0], block };
 };
-const signCell = (x: number, text: string): Parameters<typeof planImport>[0][number] => ({
+const signCell = (x: number, text: string): import('../src/bdx/bdx.ts').BdxCell => ({
   pos: [x, 0, 0],
   block: { id: 'minecraft:standing_sign', states: {}, entityNbt: buildSignNbt([91, 7, 3], text, '') },
 });

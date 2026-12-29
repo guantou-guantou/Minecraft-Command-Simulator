@@ -5,7 +5,8 @@
  * Ordinary container slots are restored after placement. Unsupported metadata
  * is reported per block. Command block settings are scheduled separately.
  */
-import type { BdxCell } from '../bdx/bdx.ts';
+import type { BdxCell, CellList } from '../bdx/bdx.ts';
+import { summonType } from '../nbt/summon-type.ts';
 import type { BlockData } from '../engine/types.ts';
 import { fmtStates } from '../engine/world.ts';
 import type { SavedEntity } from '../engine/structure.ts';
@@ -155,7 +156,6 @@ interface Box {
   block: BlockData;
 }
 
-const key3 = (p: Vec3) => `${p[0]},${p[1]},${p[2]}`;
 const fmtBlock = (b: BlockData) => `${b.id}${fmtStates(b.states)}`;
 
 const containerFields = new Set(['id', 'x', 'y', 'z', 'Items', 'Findable', 'IsIgnoreShuffle', 'IsOpened', 'isMovable']);
@@ -667,7 +667,16 @@ function commandBlockOf(c: BdxCell): CommandBlockPlan | null {
   };
 }
 
-export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOptions): ImportPlan {
+const isEmpty = (b: BlockData) => b.id === 'minecraft:air' || b.id === 'minecraft:structure_void';
+
+/** `command` and `content` blocks need more than a placement; the others are merged into boxes. */
+function routeOf(b: BlockData): 'command' | 'content' | 'plain' {
+  if (COMMAND_BLOCK_IDS[b.id] !== undefined && ((b as unknown as { cb?: unknown }).cb || b.entityNbt?.t === 'compound')) return 'command';
+  if (b.id === 'minecraft:structure_block' && b.entityNbt?.t === 'compound') return 'plain';
+  return hasContent(b) ? 'content' : 'plain';
+}
+
+export function planImport(cells: CellList, entities: SavedEntity[], o: PlanOptions): ImportPlan {
   const at = o.at;
   const [ax, ay, az] = at;
   const batchSize = Math.max(1, o.batchSize ?? DEFAULT_BATCH);
@@ -683,16 +692,17 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   const structureBlocks: StructureBlockTask[] = [];
   const stats = { blocks: 0, fills: 0, setblocks: 0, commands: 0, skippedAir: 0, entities: 0 };
 
-  const solid: BdxCell[] = [];
+  /** The cells at their place in the world, without the empty ones. Made again on every walk: a large file has millions, and they do not all fit in memory. */
+  const solid: Iterable<BdxCell> = {
+    *[Symbol.iterator]() {
+      for (const c of cells) if (!isEmpty(c.block)) yield { pos: [c.pos[0] + ax, c.pos[1] + ay, c.pos[2] + az], block: c.block };
+    },
+  };
   for (const c of cells) {
-    if (c.block.id === 'minecraft:air' || c.block.id === 'minecraft:structure_void') {
-      stats.skippedAir++;
-      continue;
-    }
-    solid.push({ pos: [c.pos[0] + ax, c.pos[1] + ay, c.pos[2] + az], block: c.block });
+    if (isEmpty(c.block)) stats.skippedAir++;
+    else stats.blocks++;
   }
-  stats.blocks = solid.length;
-  const bounds = solid.length ? extentOf(solid) : undefined;
+  const bounds = stats.blocks ? extentOf(solid) : undefined;
 
   const signMode = signModeOf(o.signMode);
   const signs: SignTask[] = [];
@@ -714,9 +724,8 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   }
 
   const prepare: string[] = [];
-  if (o.clear === 'box' && solid.length) {
-    const ext = extentOf(solid);
-    prepare.push(`fill ${ext.from.join(' ')} ${ext.to.join(' ')} air`);
+  if (o.clear === 'box' && bounds) {
+    prepare.push(`fill ${bounds.from.join(' ')} ${bounds.to.join(' ')} air`);
   }
   if (o.quietFeedback) prepare.push('gamerule sendcommandfeedback false');
   if (o.tickingArea) prepare.push(`tickingarea add circle ${ax} ${ay} ${az} 4 ${o.tickingArea}`);
@@ -725,12 +734,12 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   // 命令方块要单独处理：它们不带 entityNbt（内容在 BDX 的 cb 字段里），既不能并进 fill，
   // 也不能走"带 NBT 就降级"那条路。
   const items: string[] = [];
-  const plain: BdxCell[] = [];
+  let plainCount = 0;
   const withNbt: BdxCell[] = [];
   for (const c of solid) {
-    const cb = commandBlockOf(c);
-    if (cb) {
-      commandBlocks.push(cb);
+    const route = routeOf(c.block);
+    if (route === 'command') {
+      commandBlocks.push(commandBlockOf(c)!);
       place.push(setblock(c.pos, c.block));
       stats.setblocks++;
     } else if (c.block.id === 'minecraft:structure_block' && c.block.entityNbt?.t === 'compound') {
@@ -749,28 +758,29 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
           },
         },
       });
-      plain.push(c);
-    } else if (hasContent(c.block)) withNbt.push(c);
-    else plain.push(c);
+      plainCount++;
+    } else if (route === 'content') withNbt.push(c);
+    else plainCount++;
   }
+  const plain: CellList = {
+    length: plainCount,
+    *[Symbol.iterator]() {
+      for (const c of solid) if (routeOf(c.block) === 'plain') yield c;
+    },
+  };
   const boxes = o.fills === false ? [] : mergeBoxes(plain, fillLimit, o.fillChunk === undefined ? DEFAULT_TILE : o.fillChunk);
-  const boxCells = new Set<string>();
   for (const b of boxes) {
     if (b.from.every((v, i) => v === b.to[i])) {
       // A one-block box is a setblock; a fill for it just costs bytes.
       place.push(setblock(b.from, b.block));
       stats.setblocks++;
-      boxCells.add(key3(b.from));
       continue;
     }
     place.push(`fill ${b.from.join(' ')} ${b.to.join(' ')} ${fmtBlock(b.block)}`);
     stats.fills++;
-    for (let x = b.from[0]; x <= b.to[0]; x++)
-      for (let y = b.from[1]; y <= b.to[1]; y++)
-        for (let z = b.from[2]; z <= b.to[2]; z++) boxCells.add(`${x},${y},${z}`);
   }
-  for (const c of plain) {
-    if (boxes.length && boxCells.has(key3(c.pos))) continue;
+  // The boxes hold every plain block; without merging each one is placed on its own.
+  if (!boxes.length) for (const c of plain) {
     place.push(setblock(c.pos, c.block));
     stats.setblocks++;
   }
@@ -783,7 +793,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
   if (o.entities !== false && entities.length) {
     for (const e of entities) {
       const pos: Vec3 = [e.pos[0] + ax, e.pos[1] + ay, e.pos[2] + az];
-      place.push(`summon ${e.type} ${fmtNum(pos[0])} ${fmtNum(pos[1])} ${fmtNum(pos[2])} ${fmtNum(e.rot[0])}`);
+      place.push(`summon ${summonType(e.type)} ${fmtNum(pos[0])} ${fmtNum(pos[1])} ${fmtNum(pos[2])} ${fmtNum(e.rot[0])}`);
       stats.entities++;
     }
   }
@@ -808,7 +818,7 @@ export function planImport(cells: BdxCell[], entities: SavedEntity[], o: PlanOpt
 
 const setblock = (pos: Vec3, block: BlockData) => `setblock ${pos.join(' ')} ${fmtBlock(block)}`;
 
-const extentOf = (cells: BdxCell[]) => {
+const extentOf = (cells: Iterable<BdxCell>) => {
   const from: Vec3 = [Infinity, Infinity, Infinity];
   const to: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const c of cells)
@@ -819,41 +829,148 @@ const extentOf = (cells: BdxCell[]) => {
   return { from, to };
 };
 
+const GRID = 16;
+/** From this many blocks on a chunk is one array of 16 KB; before that it is a small map, so that scattered blocks stay cheap. */
+const DENSE_FROM = 64;
+
+/** Which kind of block (from 1 on; 0 is free) stands in each cell of a box, in chunks of 16 so that far apart parts cost nothing. */
+class KindGrid {
+  private chunks = new Map<number | string, Uint32Array | Map<number, number>>();
+  private last: number | string = -1;
+  private data: Uint32Array | Map<number, number> | undefined;
+  private from: Vec3;
+  private to: Vec3;
+  private nx: number;
+  private nz: number;
+  /** Whether every chunk has an exact number of its own. In a box too large for that, chunks go by text. */
+  private numbered: boolean;
+  constructor(bounds: { from: Vec3; to: Vec3 }) {
+    this.from = bounds.from;
+    this.to = bounds.to;
+    const [nx, ny, nz] = bounds.from.map((v, i) => Math.floor((bounds.to[i] - v) / GRID) + 1);
+    this.nx = nx;
+    this.nz = nz;
+    this.numbered = Number.isSafeInteger(nx * ny * nz);
+  }
+  /** Finds the chunk of a cell (relative to the lowest corner) and returns the index in it. */
+  private seek(x: number, y: number, z: number): number {
+    const cx = Math.floor(x / GRID), cy = Math.floor(y / GRID), cz = Math.floor(z / GRID);
+    const at = this.numbered ? (cy * this.nz + cz) * this.nx + cx : `${cx},${cy},${cz}`;
+    if (at !== this.last) {
+      this.last = at;
+      this.data = this.chunks.get(at);
+    }
+    return ((y % GRID) * GRID + (z % GRID)) * GRID + (x % GRID);
+  }
+  get(x: number, y: number, z: number): number {
+    if (x < this.from[0] || y < this.from[1] || z < this.from[2] || x > this.to[0] || y > this.to[1] || z > this.to[2]) return 0;
+    const i = this.seek(x - this.from[0], y - this.from[1], z - this.from[2]);
+    if (!this.data) return 0;
+    return this.data instanceof Uint32Array ? this.data[i] : this.data.get(i) ?? 0;
+  }
+  set(x: number, y: number, z: number, kind: number): void {
+    const i = this.seek(x - this.from[0], y - this.from[1], z - this.from[2]);
+    if (!this.data) this.chunks.set(this.last, (this.data = new Map()));
+    if (this.data instanceof Uint32Array) {
+      this.data[i] = kind;
+      return;
+    }
+    this.data.set(i, kind);
+    if (this.data.size < DENSE_FROM) return;
+    const dense = new Uint32Array(GRID ** 3);
+    for (const [at, k] of this.data) dense[at] = k;
+    this.chunks.set(this.last, (this.data = dense));
+  }
+}
+
 /**
  * Greedy box merging: runs along x, then grows along z while the x span stays filled,
  * then along y. Deterministic order, which the plan tests rely on.
  */
-function mergeBoxes(cells: BdxCell[], fillLimit: number, fillChunk: number | null): Box[] {
-  const groups = new Map<string, { block: BlockData; set: Set<string>; pos: Vec3[] }>();
-  for (const c of cells) {
-    const k = fmtBlock(c.block);
-    let g = groups.get(k);
-    if (!g) groups.set(k, (g = { block: c.block, set: new Set(), pos: [] }));
-    g.set.add(key3(c.pos));
-    g.pos.push(c.pos);
-  }
-  const out: Box[] = [];
-  for (const g of groups.values()) {
-    const used = new Set<string>();
-    const free = (x: number, y: number, z: number) => g.set.has(`${x},${y},${z}`) && !used.has(`${x},${y},${z}`);
-    for (const [x, y, z] of g.pos.slice().sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[0] - b[0])) {
-      if (!free(x, y, z)) continue;
-      let x2 = x;
-      while (free(x2 + 1, y, z)) x2++;
-      const rowWidth = x2 - x + 1;
-      let z2 = z;
-      while (Array.from({ length: rowWidth }, (_, i) => x + i).every((xx) => free(xx, y, z2 + 1))) z2++;
-      let y2 = y;
-      const layerFree = (yy: number) =>
-        Array.from({ length: z2 - z + 1 }, (_, j) => z + j).every((zz) =>
-          Array.from({ length: rowWidth }, (_, i) => x + i).every((xx) => free(xx, yy, zz)),
-        );
-      while (layerFree(y2 + 1)) y2++;
-      for (let a = x; a <= x2; a++)
-        for (let b = y; b <= y2; b++)
-          for (let c = z; c <= z2; c++) used.add(`${a},${b},${c}`);
-      out.push({ from: [x, y, z], to: [x2, y2, z2], block: g.block });
+function mergeBoxes(cells: CellList, fillLimit: number, fillChunk: number | null): Box[] {
+  if (!cells.length) return [];
+  // The grid below counts in whole blocks. A place with decimals (from `--at 0.1 64 0`), or one past exact numbers, is not merged.
+  for (const c of cells) if (!c.pos.every(Number.isSafeInteger)) return [];
+  const bounds = extentOf(cells);
+  const kinds = new Map<string, number>();
+  /** The kinds of the block objects seen so far. Cells of a .mcstructure share them; a BDX has one per cell, so the list is kept short. */
+  const kindOf = new Map<BlockData, number>();
+  const blocks: BlockData[] = [];
+  const kind = (b: BlockData): number => {
+    let k = kindOf.get(b);
+    if (k === undefined) {
+      const name = fmtBlock(b);
+      k = kinds.get(name);
+      if (k === undefined) {
+        k = blocks.push(b);
+        kinds.set(name, k);
+      }
+      if (kindOf.size < 10000) kindOf.set(b, k);
     }
+    return k;
+  };
+  const width = bounds.to[0] - bounds.from[0] + 1;
+  const depth = bounds.to[2] - bounds.from[2] + 1;
+  /** Whether every cell of the box has an exact number of its own; blocks far apart on all axes can make the box too large for that. */
+  const numbered = Number.isSafeInteger(width * depth * (bounds.to[1] - bounds.from[1] + 1));
+  const out: Box[] = [];
+  /** Merges cells that are at different places, or of one kind. Returns false (and adds nothing) when two kinds claim a cell. */
+  const merge = (list: CellList): boolean => {
+    const grid = new KindGrid(bounds);
+    // Numbers sort much faster than positions, and give the same order: y, then z, then x.
+    const order = new Float64Array(numbered ? list.length : 0);
+    const places: Vec3[] = [];
+    let n = 0;
+    for (const { pos: [x, y, z], block } of list) {
+      const k = kind(block);
+      const other = grid.get(x, y, z);
+      if (other && other !== k) return false;
+      grid.set(x, y, z, k);
+      if (!numbered) places.push([x, y, z]);
+      else order[n++] = ((y - bounds.from[1]) * depth + (z - bounds.from[2])) * width + (x - bounds.from[0]);
+    }
+    /** Adds the box that starts at a cell, unless an earlier box holds the cell. */
+    const grow = (x: number, y: number, z: number): void => {
+      const k = grid.get(x, y, z);
+      if (!k) return;
+      let x2 = x;
+      while (grid.get(x2 + 1, y, z) === k) x2++;
+      const rowFree = (yy: number, zz: number) => {
+        for (let xx = x; xx <= x2; xx++) if (grid.get(xx, yy, zz) !== k) return false;
+        return true;
+      };
+      let z2 = z;
+      while (rowFree(y, z2 + 1)) z2++;
+      const layerFree = (yy: number) => {
+        for (let zz = z; zz <= z2; zz++) if (!rowFree(yy, zz)) return false;
+        return true;
+      };
+      let y2 = y;
+      while (layerFree(y2 + 1)) y2++;
+      for (let b = y; b <= y2; b++)
+        for (let c = z; c <= z2; c++)
+          for (let a = x; a <= x2; a++) grid.set(a, b, c, 0);
+      out.push({ from: [x, y, z], to: [x2, y2, z2], block: blocks[k - 1] });
+    };
+    order.sort();
+    for (const at of order) {
+      const row = Math.floor(at / width);
+      grow(bounds.from[0] + (at % width), bounds.from[1] + Math.floor(row / depth), bounds.from[2] + (row % depth));
+    }
+    places.sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[0] - b[0]);
+    for (const [x, y, z] of places) grow(x, y, z);
+    return true;
+  };
+  // A BDX can place several blocks at one spot; then every kind is merged on its own, in the order the kinds appear.
+  if (!merge(cells)) {
+    const groups = new Map<number, BdxCell[]>();
+    for (const c of cells) {
+      const k = kind(c.block);
+      const g = groups.get(k);
+      if (g) g.push(c);
+      else groups.set(k, [c]);
+    }
+    for (const g of groups.values()) merge(g);
   }
   // The game rejects a fill larger than its volume limit; the shape is already merged there,
   // so splitting is only needed for very large slabs.

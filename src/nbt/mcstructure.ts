@@ -152,7 +152,7 @@ export function applyBlockEntity(b: BlockData, be: Nbt): void {
 }
 /** Reads a .mcstructure file into a structure template. Throws NbtError for anything that is not a structure. */
 export function importMcstructure(bytes: Uint8Array): StructureTemplate {
-  const root = readNbt(bytes).value;
+  const root = readNbt(bytes, { packIntsAt: ['structure', 'block_indices'] }).value;
   const sizeL = field(root, 'size', 'list');
   const st = field(root, 'structure', 'compound');
   if (root.t !== 'compound' || !sizeL || sizeL.v.length !== 3 || !st) throw new NbtError('Not a .mcstructure file: size or structure is missing');
@@ -164,20 +164,33 @@ export function importMcstructure(bytes: Uint8Array): StructureTemplate {
   const layer0 = listOf(st, 'block_indices')[0];
   if (!dflt || !layer0 || layer0.t !== 'list') throw new NbtError('Not a .mcstructure file: block_indices or palette is missing');
   const total = size[0] * size[1] * size[2];
-  if (layer0.v.length !== total) throw new NbtError(`Block count ${layer0.v.length} does not match size ${size.join('x')}`);
+  const indices = layer0.packed ?? layer0.v.map((idx) => (idx.t === 'int' ? idx.v : -1));
+  if (indices.length !== total) throw new NbtError(`Block count ${indices.length} does not match size ${size.join('x')}`);
   const positionData = field(dflt, 'block_position_data', 'compound')?.v ?? {};
   const waiting = Object.entries(positionData).flatMap(([cell, data]) => listOf(data, 'tick_queue_data').map((w) => ({ cell: Number(cell), delay: Math.max(0, num(w, 'tick_delay')) })));
-  const blocks: BlockData[] = layer0.v.map((idx, i) => {
-    const k = idx.t === 'int' ? idx.v : -1;
+  // Cells without data of their own share one object per palette entry: a file of some 100 MB has tens of millions of cells.
+  const air: BlockData = { id: AIR, states: {} };
+  const shared = new Map<number, BlockData>();
+  const paletteBlock = (k: number): BlockData => {
+    const known = shared.get(k);
+    if (known) return known;
     const entry = pal[k];
-    if (!entry) return { id: AIR, states: {} };
+    if (!entry) return air;
     const states: BlockStates = {};
     for (const [sk, sv] of Object.entries(field(entry, 'states', 'compound')?.v ?? {})) states[sk] = stateValue(sv);
     const b: BlockData = { id: str(entry, 'name'), states };
-    const be = field(field(positionData[String(i)], 'block_entity_data', 'compound'), 'id', 'string') ? field(positionData[String(i)], 'block_entity_data', 'compound') : undefined;
-    if (be) applyBlockEntity(b, be);
+    shared.set(k, b);
     return b;
-  });
+  };
+  const blocks: BlockData[] = new Array(total);
+  for (let i = 0; i < total; i++) blocks[i] = paletteBlock(indices[i]);
+  for (const [cell, data] of Object.entries(positionData)) {
+    const be = field(data, 'block_entity_data', 'compound');
+    const i = Number(cell);
+    if (!field(be, 'id', 'string') || !(i >= 0 && i < total) || !pal[indices[i]]) continue;
+    blocks[i] = { ...blocks[i], states: { ...blocks[i].states } };
+    applyBlockEntity(blocks[i], be!);
+  }
   const entities: SavedEntity[] = listOf(st, 'entities').map((e) => {
     const pos = listOf(e, 'Pos').map((n) => (n.t === 'float' || n.t === 'double' ? n.v : 0));
     const rot = listOf(e, 'Rotation').map((n) => (n.t === 'float' ? n.v : 0));

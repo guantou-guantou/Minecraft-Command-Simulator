@@ -8,8 +8,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { bdxToCells, parseBdx, templateCells } from '../bdx/bdx.ts';
-import type { BdxCell } from '../bdx/bdx.ts';
+import { bdxToCells, lazyTemplateCells, parseBdx } from '../bdx/bdx.ts';
+import type { CellList } from '../bdx/bdx.ts';
 import type { SavedEntity } from '../engine/structure.ts';
 import { importMcstructure } from '../nbt/mcstructure.ts';
 import { exportSceneBlocks } from '../engine/scene-export.ts';
@@ -19,7 +19,7 @@ import { resolveProject } from '../project/project.ts';
 export interface LoadedStructure {
   name: string;
   format: 'bdx' | 'mcstructure' | 'mcsim';
-  cells: BdxCell[];
+  cells: CellList;
   entities: SavedEntity[];
   warnings: string[];
 }
@@ -77,7 +77,8 @@ function loadMcsimFile(filePath: string, name: string): LoadedStructure {
 export function loadStructureFile(path: string): LoadedStructure {
   const name = path.replace(/^.*[\\/]/, '');
   if (/\.mcsim$/i.test(name)) return loadMcsimFile(path, name);
-  const bytes = new Uint8Array(readFileSync(path));
+  const file = readFileSync(path);
+  const bytes = new Uint8Array(file.buffer, file.byteOffset, file.length);
   if (looksLikeBdx(bytes)) {
     const parsed = parseBdx(unwrapBdx(bytes));
     const { cells, warnings } = bdxToCells(parsed);
@@ -86,7 +87,7 @@ export function loadStructureFile(path: string): LoadedStructure {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('.mcworld（zip 存档）还没有实现，目前只支持 .bdx、.mcstructure 和 .mcsim');
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) throw new Error('.schematic / .schem（gzip 压缩的 NBT）还没有实现，目前只支持 .bdx、.mcstructure 和 .mcsim');
   const template = importMcstructure(bytes);
-  return { name, format: 'mcstructure', cells: templateCells(template), entities: template.entities, warnings: [] };
+  return { name, format: 'mcstructure', cells: lazyTemplateCells(template), entities: template.entities, warnings: [] };
 }
 
 export function looksLikeBdx(bytes: Uint8Array): boolean {
