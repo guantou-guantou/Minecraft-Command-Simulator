@@ -31,6 +31,11 @@
 
 - 命令方块执行 `tag … remove` 成功时，聊天栏打印「已移除…的标签“…”」，原来没有输出。
 
+### 按网易版实测修改（探测包 14）
+
+- EX 版 FMBE（3D 方块）的预览和游戏一致：方块中心在狐狸的 y 上，原来高了半格；`extend_xrot=-90` 朝 y+、0 朝 z+，原来相反；`extend_scale` 会生效两次，写 2 时默认朝向是 4 格高。
+- EX 版的旋转按前置自己的顺序计算（绕 Z、X、Y），原来用了普通版的顺序。这一条按公式推断，没有在游戏里测。
+
 ### 其他
 
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。

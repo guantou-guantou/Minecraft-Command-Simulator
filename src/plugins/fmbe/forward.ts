@@ -10,7 +10,7 @@ import { restGeometry } from '../../render/entities.ts';
 import { blockBatches, geometryBatches, spriteBatches, type Batches } from '../../render/mesh.ts';
 import { translucentAlpha } from '../../render/shapes.ts';
 import { prerequisiteCommands } from './core.ts';
-import { effectiveVars, hasStandardOutputs, modelMatrix } from './render.ts';
+import { centerHeight, effectiveVars, hasStandardOutputs, isAdvanced, isAdvancedFlat, modelMatrix } from './render.ts';
 
 export const FOX = 'minecraft:fox';
 export const HELD_BONE = 'held_item';
@@ -82,9 +82,10 @@ export function foxRig(pack: PackData): FoxRig | { error: string } {
  * rotation, position of a unit block centred on the fox's x and z, resting on its y). In game (user, 2026-12) xpos, zpos,
  * xbasepos, xrot and scale (horizontally and vertically) behave exactly like this: the block turns and shrinks about its own
  * centre. The model computed from the fox geometry of the vanilla pack differs from it by 0.2 to 0.4 block for rotation, scale
- * and base position, so it is used for the fox and for prerequisites of other makers only.
+ * and base position, so it is used for the fox and for prerequisites of other makers only. The Advanced prerequisite for 3D blocks
+ * uses the formula too (seen in game, pack 14).
  */
-export const formulaMatrix = (e: Pick<Entity, 'pos' | 'molang'>): Mat4 => mulAll(translate([e.pos[0], e.pos[1] + 0.5, e.pos[2]]), modelMatrix(effectiveVars(e.molang)));
+export const formulaMatrix = (e: Pick<Entity, 'pos' | 'molang'>): Mat4 => mulAll(translate([e.pos[0], e.pos[1] + centerHeight(e.molang), e.pos[2]]), modelMatrix(effectiveVars(e.molang)));
 
 export const HELD_SLOT = 'slot.weapon.mainhand:0';
 
@@ -94,7 +95,7 @@ export function foxBatches(rig: FoxRig, pack: PackData, e: Entity, out: Batches 
   if (showFox) geometryBatches(turned ? rig.geo : rig.restGeo, bones, world, rig.texture, rig.hidden, out);
   const id = e.items[HELD_SLOT]?.id;
   if (!id) return { item: 'empty', missing };
-  const m = hasStandardOutputs(e.molang) ? formulaMatrix(e) : mul(held, rig.itemOffset);
+  const m = hasStandardOutputs(e.molang) || (isAdvanced(e.molang) && !isAdvancedFlat(e.molang)) ? formulaMatrix(e) : mul(held, rig.itemOffset);
   const faces = pack.blockFaces(id);
   if (faces) {
     blockBatches(m, faces, out, undefined, translucentAlpha(id));

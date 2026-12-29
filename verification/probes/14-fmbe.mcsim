@@ -107,12 +107,12 @@ chain order(pos=(0, 1, 2), facing=east):
     /say ==== A 组结束 ====
 
 # ---------- 按钮 2：B 组：EX 版 FMBE 的拉伸 ----------
-fill(type=white_wool, from=(2, 0, 20), to=(4, 0, 22))
-fill(type=white_wool, from=(7, 0, 20), to=(9, 0, 22))
-fill(type=white_wool, from=(12, 0, 20), to=(14, 0, 22))
-fill(type=white_wool, from=(17, 0, 20), to=(19, 0, 22))
-fill(type=white_wool, from=(22, 0, 20), to=(24, 0, 22))
-fill(type=white_wool, from=(27, 0, 20), to=(29, 0, 22))
+fill(type=glass, from=(2, 0, 20), to=(4, 0, 22))
+fill(type=glass, from=(7, 0, 20), to=(9, 0, 22))
+fill(type=glass, from=(12, 0, 20), to=(14, 0, 22))
+fill(type=glass, from=(17, 0, 20), to=(19, 0, 22))
+fill(type=glass, from=(22, 0, 20), to=(24, 0, 22))
+fill(type=glass, from=(27, 0, 20), to=(29, 0, 22))
 block(type=stone_button, pos=(0, 2, 16), states=["facing_direction"=1])
 chain extend(pos=(0, 1, 16), facing=east):
     cb(mode=imp, power=needs_redstone)
