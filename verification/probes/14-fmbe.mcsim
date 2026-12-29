@@ -1,7 +1,7 @@
 # 游戏内核对 · 探测包 14：FMBE（动画的求值顺序、EX 版的拉伸）
 #
 # 可以粘贴到任何地方（只用相对坐标）。结果要看画面，不看聊天栏：每组截图。运行和填写方法见同名 .md 文件。
-# 从北往南 3 个按钮：A 求值顺序、B EX 版拉伸、清理。
+# 从 z- 往 z+ 有 3 个按钮：A 求值顺序、B EX 版拉伸、清理。
 
 region(from=(-16, -64, -16), to=(66, 319, 61))
 fill(type=stone, from=(-1, 0, -1), to=(36, 0, 31))
@@ -166,7 +166,7 @@ chain extend(pos=(0, 1, 16), facing=east):
     /playanimation @e[type=fox,name="e4"] animation.player.attack.positions none 0 "v.extend_scale=2;v.extend_xrot=0;" wiki:setvariable
     /playanimation @e[type=fox,name="e5"] animation.player.attack.positions none 0 "v.extend_scale=2;v.extend_yrot=90;" wiki:setvariable
     /playanimation @e[type=fox,name="e6"] animation.player.attack.positions none 0 "v.extend_scale=0.5;v.extend_xrot=45;" wiki:setvariable
-    /tellraw @a {"rawtext":[{"text":"B 组：从西往东 1 不拉伸；2 extend_scale=2，朝向默认；3 extend_scale=2，extend_xrot=45；4 extend_scale=2，extend_xrot=0；5 extend_scale=2，extend_yrot=90；6 extend_scale=0.5，extend_xrot=45"}]}
+    /tellraw @a {"rawtext":[{"text":"B 组：从 x- 往 x+ 1 不拉伸；2 extend_scale=2，朝向默认；3 extend_scale=2，extend_xrot=45；4 extend_scale=2，extend_xrot=0；5 extend_scale=2，extend_yrot=90；6 extend_scale=0.5，extend_xrot=45"}]}
     /gamerule commandblockoutput true
     /say ==== B 组结束 ====
 
