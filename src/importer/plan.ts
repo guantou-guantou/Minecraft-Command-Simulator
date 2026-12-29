@@ -6,7 +6,7 @@
  * is reported per block. Command block settings are scheduled separately.
  */
 import type { BdxCell, CellList } from '../bdx/bdx.ts';
-import { summonType } from '../bdx/summon-type.ts';
+import { summonType } from '../nbt/summon-type.ts';
 import type { BlockData } from '../engine/types.ts';
 import { fmtStates } from '../engine/world.ts';
 import type { SavedEntity } from '../engine/structure.ts';
