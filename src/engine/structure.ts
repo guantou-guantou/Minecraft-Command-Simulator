@@ -35,6 +35,8 @@ const VOID = 'minecraft:structure_void';
 /** The lowest and highest block of the world; they do not depend on the simulated region. */
 export const WORLD_BOTTOM = -64;
 export const WORLD_TOP = 319;
+/** The largest structure (x, y, z) the game saves, with a structure block or `structure save` (probe pack 06, H07). Imported files may be larger. */
+export const MAX_STRUCTURE: Vec3 = [64, 384, 64];
 
 /** Structures live in a namespace; the game stores `house` as `mystructure:house` and accepts either spelling. */
 export const DEFAULT_NAMESPACE = 'mystructure';
