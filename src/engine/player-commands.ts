@@ -2,7 +2,7 @@ import { floorVec, isCoordToken, readCoords, syntax, tooBig, tooSmall, trace } f
 import type { Vec3 } from '../language/types.ts';
 import { ENCHANT_DATA, ENCHANT_NAMES, canEnchant, conflictWith, enchantById } from './enchant-data.ts';
 import { keyFor } from './inventory.ts';
-import { captureStructure, normalizeStructureName, placeStructure, turnedSize, WORLD_BOTTOM, WORLD_TOP, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
+import { captureStructure, MAX_STRUCTURE, normalizeStructureName, placeStructure, turnedSize, WORLD_BOTTOM, WORLD_TOP, type Mirror, type PlaceOptions, type Rotation } from './structure.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { CommandError, ctxDim, feedback, label, refuse, shownName, type Entity, type Env } from './types.ts';
@@ -236,9 +236,6 @@ export function title(cmd: Cmd): number {
 const MIRRORS = ['x', 'z', 'none', 'xz'];
 
 const ROT_Q: Record<string, Rotation> = { '0_degrees': 0, '90_degrees': 1, '180_degrees': 2, '270_degrees': 3 };
-
-/** The largest structure `structure save` accepts (probe pack 06, H07). Imported files may be larger. */
-const MAX_STRUCTURE = [64, 384, 64];
 
 export function structure(cmd: Cmd): number {
   const { tokens, ctx, env } = cmd;

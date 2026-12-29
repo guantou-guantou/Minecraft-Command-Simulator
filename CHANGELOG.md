@@ -47,6 +47,7 @@
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。
 - `/gamerule` 不带参数时列出所有规则；新增规则 `locatorbar`。
 - 常加载区域最多 10 个。
+- 导出 `.mcstructure` 的高度上限从 64 格改为 384 格，和游戏结构方块的 64×384×64 一致；长和宽仍是 64 格。导出整个场景、项目生成和 VS Code 扩展都适用。
 
 ## 0.13.0（2026-12-26）
 

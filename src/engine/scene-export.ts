@@ -1,12 +1,9 @@
 import type { Dimension } from '../language/dimension.ts';
 import { DEFAULT_REGION, DIR_ID, type Chain, type Program, type Vec3 } from '../language/types.ts';
 import { extent3 } from './extent.ts';
-import { captureStructure, type SavedEntity, type StructureTemplate } from './structure.ts';
+import { captureStructure, MAX_STRUCTURE, type SavedEntity, type StructureTemplate } from './structure.ts';
 import type { BlockData } from './types.ts';
 import { AIR, COMMAND_BLOCK_ID, buildWorld, type World } from './world.ts';
-
-/** The game's structure block cannot hold more than this many blocks along one side. */
-export const MAX_STRUCTURE_SIDE = 64;
 
 export class SceneExportError extends Error {
   line: number | null;
@@ -134,10 +131,10 @@ export function exportScene(full: Program, dim: Dimension = 'overworld'): SceneE
   if (!box || (![...world.blocks.values()].some((b) => b.id !== AIR) && !world.entities.some((e) => e.type !== 'minecraft:player'))) throw new SceneExportError('There is nothing to export');
   const tooBig = (b: Box) => {
     const size = [0, 1, 2].map((i) => b.max[i] - b.min[i] + 1);
-    return size.some((s) => s > MAX_STRUCTURE_SIDE) ? size : null;
+    return size.some((s, i) => s > MAX_STRUCTURE[i]) ? size : null;
   };
   const size = tooBig(box);
-  if (size) throw new SceneExportError(`The scene is ${size.join(' x ')} blocks; a structure can be at most ${MAX_STRUCTURE_SIDE} blocks along each side`);
+  if (size) throw new SceneExportError(`The scene is ${size.join(' x ')} blocks; a structure can be at most ${MAX_STRUCTURE.join(' x ')} (x, y, z)`);
   const template = captureStructure(world, box.min, box.max, true, true);
   return { template, placed, skippedPlayers: world.entities.filter((e) => e.type === 'minecraft:player').length, otherDimensions: others };
 }
