@@ -35,16 +35,18 @@ async function errorText(res, apiKey) {
   } catch {
     // not JSON
   }
-  const clean = apiKey ? body.split(apiKey).join('***') : body;
+  // Some services (DeepSeek) quote the end of the key themselves, as in ****abcd.
+  const clean = (apiKey ? body.split(apiKey).join('***') : body).replace(/\*{2,}[\w-]+/g, '***');
   return `HTTP ${res.status}${clean ? `: ${clean}` : ''}`;
 }
 
 /**
- * Sends a chat request with `stream: true` and calls `onDelta(text)` for every piece of the reply.
+ * Sends a chat request with `stream: true` and calls `onDelta(text)` for every piece of the reply, and `onThought(text)` for the
+ * reasoning some models send before it (`reasoning_content`, or `reasoning` with other services).
  * Resolves to the whole text. Rejects on a network error, an error status, silence for `idleMs`, or when `signal` aborts.
  * A server that ignores `stream` and answers with plain JSON is handled too.
  */
-async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = () => {}, idleMs = IDLE_MS, maxTokens }) {
+async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = () => {}, onThought = () => {}, idleMs = IDLE_MS, maxTokens }) {
   const url = endpoint(checkBaseUrl(baseUrl));
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -58,6 +60,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
     idle = setTimeout(() => controller.abort(new Error(`No answer for ${Math.round(idleMs / 1000)} seconds`)), idleMs);
   };
   touch();
+  let connected = false;
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -65,6 +68,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
       body: JSON.stringify({ model, messages, stream: true, ...(maxTokens ? { max_tokens: maxTokens } : {}) }),
       signal: controller.signal,
     });
+    connected = true;
     if (!res.ok) throw new Error(await errorText(res, apiKey));
     const type = res.headers.get('content-type') || '';
     let text = '';
@@ -73,8 +77,13 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
       text += piece;
       onDelta(piece);
     };
+    const think = (m) => {
+      const piece = m?.reasoning_content ?? m?.reasoning;
+      if (typeof piece === 'string' && piece) onThought(piece);
+    };
     if (!type.includes('text/event-stream')) {
       const j = await res.json();
+      think(j?.choices?.[0]?.message);
       push(j?.choices?.[0]?.message?.content ?? '');
       return text;
     }
@@ -92,6 +101,7 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
         return;
       }
       if (j?.error) throw new Error(j.error.message || 'The server reported an error');
+      think(j?.choices?.[0]?.delta);
       push(j?.choices?.[0]?.delta?.content ?? '');
     };
     for await (const chunk of res.body) {
@@ -106,6 +116,11 @@ async function streamChat({ baseUrl, apiKey, model, messages, signal, onDelta = 
   } catch (e) {
     if (signal?.aborted) throw Object.assign(new Error('Cancelled'), { cancelled: true });
     if (controller.signal.aborted && controller.signal.reason instanceof Error) throw controller.signal.reason;
+    // fetch reports network trouble as a TypeError ("fetch failed", "terminated") and keeps the reason in `cause`.
+    if (e instanceof TypeError) {
+      const why = e.cause?.code || e.cause?.message || e.message;
+      throw new Error(connected ? `Connection lost: ${why}` : `Cannot reach ${new URL(url).host}: ${why}`);
+    }
     throw e;
   } finally {
     clearTimeout(idle);

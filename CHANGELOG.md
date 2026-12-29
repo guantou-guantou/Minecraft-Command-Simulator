@@ -36,6 +36,12 @@
 - EX 版 FMBE（3D 方块）的预览和游戏一致：方块中心在狐狸的 y 上，原来高了半格；`extend_xrot=-90` 朝 y+、0 朝 z+，原来相反；`extend_scale` 会生效两次，写 2 时默认朝向是 4 格高。
 - EX 版的旋转按前置自己的顺序计算（绕 Z、X、Y），原来用了普通版的顺序。这一条按公式推断，没有在游戏里测。
 
+### AI 助手
+
+- 会先思考的模型（例如 DeepSeek），思考过程边收边显示，原来回答开始前没有任何动静。
+- 接口出错时先显示一句中文说明，再显示原文；断网时不再只有 `fetch failed`。
+- 标签和窗口标题上的未保存标记只表示脚本。原来没保存的 AI 对话也算进去，保存脚本后标记不消失；对话没有保存现在只在 AI 页显示，关闭时仍会询问。
+
 ### 其他
 
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。

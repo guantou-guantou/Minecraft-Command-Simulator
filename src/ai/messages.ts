@@ -45,7 +45,7 @@ export interface RequestOptions {
 /** The messages of one request: the system prompt, the conversation so far and the new question. */
 export function buildRequest(history: ChatMessage[], next: ChatMessage, opts: RequestOptions): AiMessage[] {
   const system = buildSystemPrompt(opts.language, { script: opts.script, diagnostics: opts.diagnostics });
-  return [{ role: 'system', content: system }, ...[...history, next].map((m): AiMessage => ({ role: m.role, content: m.role === 'user' ? userContent(m) : m.content }))];
+  return [{ role: 'system', content: system }, ...[...history.filter((m) => m.role === 'user' || m.content), next].map((m): AiMessage => ({ role: m.role, content: m.role === 'user' ? userContent(m) : m.content }))];
 }
 
 export const CHAT_VERSION = 1;

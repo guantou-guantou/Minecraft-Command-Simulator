@@ -141,7 +141,7 @@ test('cycling includes Welcome and closing it returns to the previous script', (
 test('closing scripts keeps Welcome only when open and never hides unsaved conversations', () => {
   const s = showWelcome(setChat(initialDocs(''), 1, [{ role: 'user', content: 'hello' }]));
   assert.equal(activeDoc(s), undefined);
-  assert.deepEqual(dirtyLabel(s), { dirty: true, name: 'Untitled-1.mcsim' });
+  assert.deepEqual(dirtyLabel(s), { dirty: true, name: 'Untitled-1.mcsim', chat: true });
   const remaining = closeDoc(activate(s, 1), 1);
   assert.ok(remaining.welcome);
   assert.equal(remaining.activeId, null);

@@ -134,12 +134,13 @@ export function moveDoc(s: Docs, id: number, toIndex: number): Docs {
   return { ...s, docs };
 }
 
-/** The label the window uses when asking about unsaved changes. */
-export function dirtyLabel(s: Docs): { dirty: boolean; name: string } {
+/** The label the window uses when asking about unsaved changes; `chat` when only conversations are unsaved, not scripts. */
+export function dirtyLabel(s: Docs): { dirty: boolean; name: string; chat?: true } {
   const dirty = s.docs.filter(isUnsaved);
-  if (dirty.length > 1) return { dirty: true, name: `${dirty.length} documents` };
+  const chat = dirty.length && !dirty.some(isDirty) ? { chat: true as const } : {};
+  if (dirty.length > 1) return { dirty: true, name: `${dirty.length} documents`, ...chat };
   const shown = dirty[0] ?? activeDoc(s);
-  return { dirty: dirty.length === 1, name: shown ? docName(shown) : '' };
+  return { dirty: dirty.length === 1, name: shown ? docName(shown) : '', ...chat };
 }
 
 /** Replaces the conversation of a tab; path and saved change only when the conversation was just saved or opened. */

@@ -177,6 +177,8 @@ tr { vertical-align: top; }
 .md .mdlink { text-decoration: underline; text-decoration-style: dotted; cursor: help; }
 .md .mdtable { border-collapse: collapse; margin: 4px 0; display: block; overflow-x: auto; }
 .md .mdtable th, .md .mdtable td { border: 1px solid rgba(127, 127, 127, 0.5); padding: 2px 6px; }
+/* An error has a plain sentence and the original message on lines of their own. */
+.aipane .nxstatus { white-space: pre-line; }
 .aithought { margin: 2px 0; opacity: 0.85; }
 .aithought summary { cursor: pointer; font-size: 12px; }
 .aitool { margin: 3px 0; padding: 2px 6px; border-left: 3px solid rgba(127, 127, 127, 0.6); font-size: 12px; }

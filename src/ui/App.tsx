@@ -11,7 +11,7 @@ import {
 import { parseChat, serializeChat, type ChatMessage } from '../ai/messages.ts';
 import { DEFAULT_LAYOUT, loadLayout, saveLayout, withEditor, type Layout } from './layout.ts';
 import { useCompact, useVisibleHeight } from './compact.ts';
-import { useLang } from './I18n.tsx';
+import { useLang, useT } from './I18n.tsx';
 import { loadWelcome, WelcomePreference } from './Settings.tsx';
 import { StartPage, EmptyWorkspace } from './StartPage.tsx';
 import { useWorkspace } from './project.ts';
@@ -32,6 +32,7 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
   const [show, setShow] = useState(loadWelcome);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const [, setLang] = useLang();
+  const t = useT();
   const compact = useCompact();
   const keyboard = useVisibleHeight(compact);
   const sRef = useRef(s);
@@ -52,8 +53,10 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
 
   useEffect(() => {
     const label = dirtyLabel(s);
-    void d.setState(workspace.hasDraft ? {dirty:true, name:label.dirty ? label.name + ' + mcsim.json' : 'mcsim.json'} : label);
-  }, [s, d, workspace.hasDraft]);
+    const name = label.chat ? t('ai.chatOf', { name: label.name }) : label.name;
+    const doc = activeDoc(s);
+    void d.setState(workspace.hasDraft ? {dirty:true, name:label.dirty ? name + ' + mcsim.json' : 'mcsim.json'} : { ...label, name, ...(label.chat ? { title: doc ? docName(doc) : '' } : {}) });
+  }, [s, d, workspace.hasDraft, t]);
 
   // A script opened from the side panel (a project file, a converted structure) should be what a phone shows.
   useEffect(() => {
@@ -104,7 +107,7 @@ function Workspace({ d, host }: { d: Platform; host: PluginHost }) {
     if (id === null) return setS(closeWelcome);
     const doc = sRef.current.docs.find((x) => x.id === id);
     if (!doc) return;
-    if (isUnsaved(doc) && !(await d.confirmDiscard(docName(doc)))) return;
+    if (isUnsaved(doc) && !(await d.confirmDiscard(isDirty(doc) ? docName(doc) : t('ai.chatOf', { name: docName(doc) })))) return;
     if (group?.members.length === 1 && group.members[0].id === id && workspace.hasDraft) {
       if (!await workspace.canLeave()) return;
       workspace.discard();

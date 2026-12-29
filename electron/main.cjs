@@ -470,7 +470,7 @@ function registerIpc() {
     aiRuns.set(id, controller);
     const test = !!opts?.test;
     aiCore
-      .streamChat({ baseUrl: settings.baseUrl, apiKey, model: settings.model.trim(), messages, signal: controller.signal, maxTokens: test ? 8 : undefined, onDelta: (text) => aiSend({ id, type: 'delta', text }) })
+      .streamChat({ baseUrl: settings.baseUrl, apiKey, model: settings.model.trim(), messages, signal: controller.signal, maxTokens: test ? 8 : undefined, onDelta: (text) => aiSend({ id, type: 'delta', text }), onThought: (text) => aiSend({ id, type: 'thought', text }) })
       .then((text) => aiSend({ id, type: 'done', text }))
       .catch((e) => aiSend({ id, type: e.cancelled ? 'cancelled' : 'error', text: String(e.message || e) }))
       .finally(() => aiRuns.delete(id));
@@ -718,8 +718,8 @@ function registerIpc() {
     return r === 0;
   });
   ipcMain.handle('app:set-state', (_e, s) => {
-    if (s && typeof s.name === 'string') state = { dirty: !!s.dirty, name: s.name };
-    if (win && !win.isDestroyed()) win.setTitle(windowTitle(state.name, state.dirty));
+    if (s && typeof s.name === 'string') state = { dirty: !!s.dirty, name: s.name, title: typeof s.title === 'string' ? s.title : s.name, chat: !!s.chat };
+    if (win && !win.isDestroyed()) win.setTitle(windowTitle(state.title, state.dirty && !state.chat));
   });
   ipcMain.handle('app:set-language', (_e, l) => {
     if (l === 'en' || l === 'zh') {
