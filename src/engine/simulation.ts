@@ -361,7 +361,11 @@ export class Simulation {
   private cloned = (pos: Vec3, old: BlockData, dim: Dimension, waiting: number[] = []): void => {
     const data = this.blockAt(pos, dim)!;
     const active = (b: BlockData) => !!b.cb && b.cb.power === 'always_on' && COMMAND_BLOCK_MODE[b.id] !== undefined && b.id !== CHAIN_BLOCK;
-    const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim }));
+    // The structure stores only the ticks left. A chain block can only wait because the block in front of it triggered it, so its run is
+    // `passed` like the original one: it takes the same place in its tick and is dropped when the block becomes another kind (inferred from
+    // the original block, probe pack 12, A05; pack 12b asks the game).
+    const passed = data.id === CHAIN_BLOCK ? { passed: true } : {};
+    const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim, ...passed }));
     if (!active(old) && !active(data)) return stored();
     const cell = ck(pos, dim);
     this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
@@ -370,12 +374,15 @@ export class Simulation {
     stored();
   };
 
-  /** Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. */
+  /**
+   * Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. Runs a block
+   * was waiting for as a chain block are not stored once it is another kind: the original would drop them (inferred, pack 12b, P05).
+   */
   private waitingAt = (pos: Vec3, dim: Dimension): number[] => {
     const data = this.blockAt(pos, dim);
     if (!data || (data.id !== CHAIN_BLOCK && cbOf(data).power !== 'always_on')) return [];
     const cell = ck(pos, dim);
-    return this.queue.flatMap((j) => ('pos' in j && ck(j.pos, j.dim) === cell ? [Math.max(0, j.tick - this.tick)] : []));
+    return this.queue.flatMap((j) => ('pos' in j && ck(j.pos, j.dim) === cell && !(j.passed && data.id !== CHAIN_BLOCK) ? [Math.max(0, j.tick - this.tick)] : []));
   };
 
   private cancelVirtual(chain: Chain): void {
