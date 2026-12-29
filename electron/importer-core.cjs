@@ -436,7 +436,12 @@ const buildConfig = ({ key, device, login, serverNumber, serverId, serverPasswor
   ...(displayName ? { displayName } : {}),
 });
 
+/** Why a preview ended without a plan. `lines` is what the child printed last: V8 says there when it ran out of memory. */
+const previewFailure = (lines) => lines.some((l) => /heap out of memory|Allocation failed/i.test(l))
+  ? '结构太大，检查时内存不够。请把结构拆成几个较小的文件，再分别导入'
+  : `检查中途退出，没有结果${lines.length ? `：${lines[lines.length - 1]}` : ''}`;
+
 /** 跑一个短命的子命令（目前只有 `sms`），事件同样按 JSON 行回。 */
 const runCommand = (options) => run({ ...options, command: options.command || 'sms' });
 
-module.exports = { cliPath, keyFile, extractLinkKey, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, buildConfig, normalizeImporterYaml, parseImporterYaml, loadImporterYaml };
+module.exports = { cliPath, keyFile, extractLinkKey, saveLinkKey, loadLinkKey, saveDevice, loadDevice, loadKeyPem, saveKeyPem, riskRemainingMs, clearRisk, setEnabled, acceptConsent, hasConsent, requireConsent, CONSENT_VERSION, status, saveCredentials, loadCredentials, clearCredentials, saveSession, loadSession, clearSession, run, runCommand, previewFailure, buildConfig, normalizeImporterYaml, parseImporterYaml, loadImporterYaml };

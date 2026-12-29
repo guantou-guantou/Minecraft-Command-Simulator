@@ -27,14 +27,14 @@ test('loadStructureFile directly imports the starting scene of a .mcsim script',
     const loaded = loadStructureFile(file);
     assert.equal(loaded.format, 'mcsim');
     assert.equal(loaded.name, 'sample.mcsim');
-    assert.equal(loaded.cells.filter((c) => c.block.id === 'minecraft:glass').length, 4);
-    const chest = loaded.cells.find((c) => c.block.id === 'minecraft:chest');
+    assert.equal([...loaded.cells].filter((c) => c.block.id === 'minecraft:glass').length, 4);
+    const chest = [...loaded.cells].find((c) => c.block.id === 'minecraft:chest');
     assert.ok(chest);
     assert.equal(chest.block.items?.['slot.container:2']?.id, 'minecraft:apple');
     assert.equal(chest.block.items?.['slot.container:2']?.count, 2);
     assert.equal(loaded.entities.length, 1);
     assert.equal(loaded.entities[0].type, 'minecraft:armor_stand');
-    assert.ok(loaded.cells.some((c) => (c.block.cb?.command ?? '').includes('say hi')));
+    assert.ok([...loaded.cells].some((c) => (c.block.cb?.command ?? '').includes('say hi')));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -50,7 +50,7 @@ test('a .mcsim selected inside a project resolves includes against the nearest m
     fs.writeFileSync(main, 'include "../shared.mcsim"\nblock(type=glass, pos=(1, 64, 0))\n');
     const loaded = loadStructureFile(main);
     assert.equal(loaded.format, 'mcsim');
-    assert.deepEqual(loaded.cells.map((c) => c.block.id).sort(), ['minecraft:glass', 'minecraft:stone']);
+    assert.deepEqual([...loaded.cells].map((c) => c.block.id).sort(), ['minecraft:glass', 'minecraft:stone']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

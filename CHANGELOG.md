@@ -47,6 +47,8 @@
 - `effect`、`xp`、`playsound`、`stopsound`、`particle`、`title`、`titleraw`、`tickingarea`、`testforblock`、`testforblocks`、`inputpermission query`、`camerashake stop` 补上回执；时间、天气、难度、出生点等回执有了中文原文。
 - `/gamerule` 不带参数时列出所有规则；新增规则 `locatorbar`。
 - 常加载区域最多 10 个。
+- 修复几百 MB 的 `.mcstructure` 在导入前检查时报“预览没有结果”：原因是内存耗尽。现在读取和合并方块只用原来几分之一的内存，速度也更快，导入时同样生效。仍然放不下时，会直接说明结构太大。
+- 导入带村民的结构时，改用游戏能召唤的名称 `villager`。结构里保存的是 `villager_v2`，直接召唤会报语法错误，村民不会出现。
 - 导出 `.mcstructure` 的高度上限从 64 格改为 384 格，和游戏结构方块的 64×384×64 一致；长和宽仍是 64 格。导出整个场景、项目生成和 VS Code 扩展都适用。
 
 ### 大脚本和大结构

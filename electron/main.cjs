@@ -563,6 +563,7 @@ function registerIpc() {
   ipcMain.handle('importer:preview', (_e, req) => new Promise((resolve, reject) => {
     if (!req?.file || !Array.isArray(req?.at)) return reject(new Error('缺少结构文件或目标坐标'));
     let done = false;
+    const lines = [];
     const finish = (fn, value) => {
       if (done) return;
       done = true;
@@ -573,8 +574,9 @@ function registerIpc() {
       onEvent: (event) => {
         if (event?.type === 'plan') finish(resolve, event.summary);
         else if (event?.type === 'error') finish(reject, new Error(event.message));
+        else if (event?.type === 'log') lines.push(event.message);
       },
-      onExit: () => finish(reject, new Error('预览没有结果')),
+      onExit: () => finish(reject, new Error(importerCore.previewFailure(lines))),
     });
     child.stdin.write(`${JSON.stringify({ previewOnly: true, import: { file: req.file, at: req.at, ...(req.signMode ? { signMode: req.signMode } : {}) } })}\n`);
     child.stdin.end();

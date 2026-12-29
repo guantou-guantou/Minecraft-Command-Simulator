@@ -14,7 +14,7 @@ function item(slot: number, name: string, count = 1, tag?: Nbt): Nbt {
 }
 const swordTag = compound({ ench: list(10, [compound({ id: short(9), lvl: short(5) })]) });
 
-function containerCell(id: string, items: Nbt[], extra: Record<string, Nbt> = {}): Parameters<typeof planImport>[0][number] {
+function containerCell(id: string, items: Nbt[], extra: Record<string, Nbt> = {}): import('../src/bdx/bdx.ts').BdxCell {
   const block: BlockData = { id, states: {} };
   applyBlockEntity(block, compound({ id: string(id), Items: list(10, items), ...extra }));
   return { pos: [0, 0, 0], block };
