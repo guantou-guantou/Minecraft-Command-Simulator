@@ -242,10 +242,34 @@ function parseCb(args: Record<string, string>): { spec: Partial<CommandBlockSpec
 const key3 = (p: Vec3) => p.join(',');
 const inRegion = (p: Vec3, r: { min: Vec3; max: Vec3 }) => p.every((v, i) => v >= r.min[i] && v <= r.max[i]);
 
+/** The first fill(...) that covers each command block of the chains, by cell. Small fills look up their cells, large ones are compared with the blocks. */
+function fillsUnderChains(prog: Program, cell: (pos: Vec3, dm?: string) => string): Map<string, Program['fills'][number]> {
+  const nodes = new Map<string, { pos: Vec3; dm: string }>();
+  for (const c of prog.chains) for (const n of c.nodes) if (n.pos) nodes.set(cell(n.pos, c.dm), { pos: n.pos, dm: c.dm ?? 'overworld' });
+  const out = new Map<string, Program['fills'][number]>();
+  if (!nodes.size) return out;
+  // Numbers rule out nearly every cell without making its text key.
+  const hash = (x: number, y: number, z: number) => Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+  const hashes = new Set([...nodes.values()].map((n) => hash(...n.pos)));
+  for (const f of prog.fills) {
+    const { from, to } = f;
+    const hit = (k: string) => { if (!out.has(k)) out.set(k, f); };
+    if ((to[0] - from[0] + 1) * (to[1] - from[1] + 1) * (to[2] - from[2] + 1) <= nodes.size) {
+      for (let x = from[0]; x <= to[0]; x++) for (let y = from[1]; y <= to[1]; y++) for (let z = from[2]; z <= to[2]; z++) {
+        if (!hashes.has(hash(x, y, z))) continue;
+        const k = cell([x, y, z], f.dm);
+        if (nodes.has(k)) hit(k);
+      }
+    } else for (const [k, n] of nodes) if (n.dm === (f.dm ?? 'overworld') && n.pos.every((v, i) => v >= from[i] && v <= to[i])) hit(k);
+  }
+  return out;
+}
+
 function validateLayout(prog: Program, diag: (line: number, message: string) => void): void {
   const region = prog.region ?? DEFAULT_REGION;
   const taken = new Map<string, string>();
   const cell = (pos: Vec3, dm = 'overworld') => dm + '|' + key3(pos);
+  const covering = fillsUnderChains(prog, cell);
   for (const b of prog.blocks) {
     if (!inRegion(b.position, region)) diag(b.line, `block(...) at (${b.position.join(', ')}) is outside the simulated region`);
     taken.set(cell(b.position, b.dm), `block(...) declared on line ${b.line}`);
@@ -256,7 +280,7 @@ function validateLayout(prog: Program, diag: (line: number, message: string) => 
   for (const c of prog.chains) {
     for (const n of c.nodes) {
       if (!n.pos) continue;
-      const fill = prog.fills.find((f) => (f.dm ?? 'overworld') === (c.dm ?? 'overworld') && n.pos!.every((v, i) => v >= f.from[i] && v <= f.to[i]));
+      const fill = covering.get(cell(n.pos, c.dm));
       if (fill) diag(n.line, `Command block at (${n.pos.join(', ')}) is inside the fill(...) on line ${fill.line}`);
       if (!inRegion(n.pos, region)) diag(n.line, `Command block at (${n.pos.join(', ')}) is outside the simulated region`);
       const other = taken.get(cell(n.pos, c.dm));
@@ -625,10 +649,12 @@ export function parse(input: string, fileBoundaries?: ReadonlySet<number>): Prog
   flushPending();
   resolvePlaceholders(prog, diag);
   validateLayout(prog, diag);
+  const blockAt = new Map<string, Program['blocks'][number]>();
+  if (prog.items.length) for (const b of prog.blocks) if (!blockAt.has(key3(b.position))) blockAt.set(key3(b.position), b);
   for (const it of prog.items) {
     if (!('pos' in it.target)) continue;
-    const pos = it.target.pos.join(',');
-    const b = prog.blocks.find((x) => x.position.join(',') === pos);
+    const pos = key3(it.target.pos);
+    const b = blockAt.get(pos);
     const problem = b ? containerProblem(b.type, it.index) : `no block(...) is declared at (${pos})`;
     if (problem) diag(it.line, `item: ${problem}`);
   }

@@ -94,6 +94,30 @@ export function runTest(program: Program, t: TestCase, makeSim: (p: Program) => 
   }  return { name: t.name, line: t.line, passed: failures.length === 0, failures, checks };
 }
 
+/**
+ * Runs the named tests one after another and hands the thread back every `slice` milliseconds, so an interface keeps answering.
+ * `progress` gets the results so far; when it returns false the run ends early. A single test is never cut in two.
+ */
+export async function runTestsInSteps(
+  program: Program, makeSim: (p: Program) => Simulation, only: ReadonlySet<string>, progress: (results: TestResult[]) => boolean, slice = 50,
+): Promise<TestResult[]> {
+  const out: TestResult[] = [];
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await pause();
+  let since = performance.now();
+  for (const t of program.tests) {
+    if (!only.has(t.name)) continue;
+    if (performance.now() - since >= slice) {
+      if (!progress([...out])) return out;
+      await pause();
+      since = performance.now();
+    }
+    out.push(runTest(program, t, makeSim));
+  }
+  progress([...out]);
+  return out;
+}
+
 /** Runs the tests of the script; `only` limits it to the named ones (in script order). */
 export function runTests(program: Program, makeSim: (p: Program) => Simulation = (p) => new Simulation(p), only?: ReadonlySet<string>): TestResult[] {
   return program.tests.filter((t) => !only || only.has(t.name)).map((t) => runTest(program, t, makeSim));

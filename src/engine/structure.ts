@@ -4,7 +4,7 @@ import type { Inventory } from '../language/items.ts';
 import type { Nbt } from '../nbt/nbt.ts';
 import { HITBOX } from './entity-data.ts';
 import { clampPitch, wrapYaw } from './geometry.ts';
-import { AIR, type World } from './world.ts';
+import { AIR, cloneBlock, type World } from './world.ts';
 import { CommandError, type BlockData } from './types.ts';
 
 export interface SavedEntity {
@@ -73,7 +73,7 @@ export function captureStructure(
           blocks.push({ id: VOID, states: {} });
           continue;
         }
-        const data = p[1] === inWorld(p[1]) ? structuredClone(world.getBlockData(p, dim)) : { id: AIR, states: {} };
+        const data = p[1] === inWorld(p[1]) ? cloneBlock(world.getBlockData(p, dim)) : { id: AIR, states: {} };
         if (data.cb) for (const delay of waitingAt?.(p, dim) ?? []) waiting.push({ cell: blocks.length, delay });
         blocks.push(data);
       }
@@ -250,7 +250,7 @@ export function placeStructure(world: World, tpl: StructureTemplate, at: Vec3, o
             [w, d] = [d, w];
           }
           const index = cellIndex(tpl.size, x, y, z);
-          const cell = structuredClone(tpl.blocks[index]);
+          const cell = cloneBlock(tpl.blocks[index]);
           if (cell.id === VOID) continue;
           cell.states = turnStates(cell.states, o.rotation, o.mirror, cell.id);
           if (cell.cb && !cell.cb.line) cell.cb.line = line;
