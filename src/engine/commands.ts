@@ -11,6 +11,7 @@ import { scoreCondition } from './scoreboard.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
 import { coordinateScale, DIMENSION_LIST_TEXT, parseDimension } from '../language/dimension.ts';
 import { CommandError, ctxDim, feedback, label, refuse, shownName, type Ctx, type Entity, type Env } from './types.ts';
+import type { World } from './world.ts';
 
 import { AIR, COMMAND_BLOCK_MODE, fmtBlock } from './world.ts';
 
@@ -20,6 +21,8 @@ export function executeCommand(src: string, ctx: Ctx, env: Env): number {
   const name = tokens[0].text.toLowerCase();
   const spec = env.commands.get(name);
   if (spec) return spec.run({ src, tokens, ctx, env });
+  // Command blocks may not run it (probe pack 11, D28 and D30).
+  if (name === 'place' && env.source === 'block') throw new CommandError('failed', 'Command permission level error: place. Command blocks cannot run it');
   if (KNOWN_COMMANDS.has(name)) throw new CommandError('unimplemented', `/${name} is a Bedrock command that is not implemented yet`);
   throw syntax(`Unknown command: /${name}`);
 }
@@ -252,13 +255,25 @@ export function tag({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env 
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: label(e), what: `${action.text === 'add' ? 'added' : 'removed'} tag ${name.text}` });
     done.push(e);
   }
-  if (done.length && action.text === 'add') feedback(env, `Added tag '${name.text}' to ${done.length === 1 ? shownName(done[0]) : `${done.length} entities`}`);
+  const who = done.length === 1 ? shownName(done[0]) : `${done.length} entities`;
+  if (done.length) feedback(env, action.text === 'add' ? `Added tag '${name.text}' to ${who}` : `Removed tag '${name.text}' from ${who}`);
   return done.length;
 }
 
 /** Texts of the game; the Chinese ones are in src/ui/gameText.ts (probe pack 03). */
 const NO_TARGETS = 'No targets matched selector';
 const TOO_MANY = 'Too many targets matched selector';
+
+/** Riders stay on their ride when it is teleported (probe pack 11, D01 and D02). */
+function carryRiders(world: World, ride: Entity, seen = new Set<Entity>([ride])): void {
+  for (const r of world.entities) {
+    if (r.vehicle !== ride.id || seen.has(r)) continue;
+    seen.add(r);
+    r.pos = [...ride.pos];
+    r.dim = ride.dim;
+    carryRiders(world, r, seen);
+  }
+}
 
 export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }): number {
   const needExecutor = () => {
@@ -351,6 +366,7 @@ export function tp({ tokens, ctx, env }: { tokens: Token[]; ctx: Ctx; env: Env }
       }
     }
     moved.push(v);
+    carryRiders(env.world, v);
     env.emit({
       type: 'change', tick: env.tick, line: env.line, target: label(v),
       what: `moved ${oldPos} -> ${fmt(v.pos)}, rotation ${oldRot} -> ${fmt(v.rot)}${oldDim !== v.dim ? `; dimension ${oldDim} -> ${v.dim}` : ''}`,

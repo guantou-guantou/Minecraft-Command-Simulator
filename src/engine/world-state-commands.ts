@@ -2,8 +2,9 @@ import { box, checkVolume, floorVec, fmt, isCoordToken, readCoords, sameBlock, s
 import { TIME_NAMES, dayNumber, daytime, setDaytime } from './clock.ts';
 import type { Cmd } from './registry.ts';
 import { expandSelectors, resolveTargets } from './selector.ts';
-import { CommandError, ctxDim, label, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
+import { CommandError, ctxDim, feedback, label, shownName, typedFeedback, type Difficulty, type Entity, type Env, type Weather } from './types.ts';
 import type { Vec3 } from '../language/types.ts';
+import { groundUnder, isGround } from './collision.ts';
 import { AIR } from './world.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
@@ -32,9 +33,10 @@ export function time({ tokens, env }: Cmd): number {
     const a = tokens[2]?.text;
     if (a === undefined) throw syntax('Usage: time set <ticks|day|noon|sunset|night|midnight|sunrise>');
     if (tokens[3]) throw syntax(`time set: unexpected argument "${tokens[3].text}"`);
-    const value = a in TIME_NAMES ? TIME_NAMES[a] : int(a, 'time', 0, 2147483647);
-    setDaytime(w, value);
-    chat(env, `Set the time to ${daytime(w)}`);
+    // A name moves the clock forward to that time of day; a number is the total tick count, so it also changes the day.
+    if (a in TIME_NAMES) setDaytime(w, TIME_NAMES[a]);
+    else w.time = int(a, 'time', 0, 2147483647);
+    chat(env, `Set the time to ${w.time}`);
     return 1;
   }
   if (sub === 'add') {
@@ -64,15 +66,15 @@ export function weather({ tokens, env }: Cmd): number {
   const w = env.world;
   if (a === 'query') {
     if (tokens[2]) throw syntax(`weather query: unexpected argument "${tokens[2].text}"`);
-    chat(env, `Weather is ${w.weather}`);
+    chat(env, `Weather state is: ${w.weather}`);
     return 1;
   }
   if (!a || !WEATHERS.includes(a as Weather)) throw syntax('Usage: weather clear|rain|thunder [duration] | weather query');
-  const duration = tokens[2] ? int(tokens[2].text, 'duration', 1, 1000000) : 0;
+  const duration = tokens[2] ? int(tokens[2].text, 'duration', 0, 1000000) : 0;
   if (tokens[3]) throw syntax(`weather: unexpected argument "${tokens[3].text}"`);
   w.weather = a as Weather;
-  w.weatherTicks = a === 'clear' ? 0 : duration;
-  chat(env, WEATHER_TEXT[a as Weather]);
+  w.weatherTicks = duration;
+  typedFeedback(env, WEATHER_TEXT[a as Weather]);
   return 1;
 }
 
@@ -85,15 +87,20 @@ export function difficulty({ tokens, env }: Cmd): number {
   if (!d) throw syntax('Usage: difficulty peaceful|easy|normal|hard (or 0 to 3)');
   if (tokens[2]) throw syntax(`difficulty: unexpected argument "${tokens[2].text}"`);
   env.world.difficulty = d;
-  chat(env, `Set game difficulty to ${d[0].toUpperCase()}${d.slice(1)}`);
+  chat(env, `Set game difficulty to ${d.toUpperCase()}`);
   return 1;
 }
 
+/**
+ * `daylock` and `alwaysday`: locking also moves the clock to noon (probe pack 10, B12 to B16):
+ * the next noon, as `time set noon` does (the retest of the pack).
+ */
 export function daylock({ tokens, env }: Cmd): number {
   const a = tokens[1]?.text;
   if (a !== undefined && a !== 'true' && a !== 'false') throw syntax(`daylock: expected true or false, got "${a}"`);
   if (tokens[2]) throw syntax(`daylock: unexpected argument "${tokens[2].text}"`);
   const lock = a !== 'false';
+  if (lock) setDaytime(env.world, TIME_NAMES.noon);
   env.world.gamerules.dodaylightcycle = !lock;
   return 1;
 }
@@ -187,6 +194,7 @@ export function playsound(cmd: Cmd): number {
   }
   for (const p of targets) {
     change(env, label(p), `hears ${sound} (volume ${volume}, pitch ${pitch}${minVolume ? `, minimum ${minVolume}` : ''})${pos ? ` at ${fmt(pos)}` : ''}`);
+    feedback(env, `Played sound '${sound}' to ${shownName(p)}`);
   }
   trace(env, ctx, 'playsound: sounds are not played; the command is only recorded', 'unimplemented');
   return targets.length;
@@ -235,7 +243,7 @@ export function testforblocks({ tokens, ctx, env }: Cmd): number {
       }
     }
   }
-  trace(env, ctx, `${compared} blocks compared`, null);
+  feedback(env, `${compared} blocks compared`);
   return Math.max(1, compared);
 }
 
@@ -257,7 +265,6 @@ export function me({ src, tokens, ctx, env }: Cmd): number {
   return 1;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** JSON the way the game prints querytarget: four spaces per level and a space on both sides of the colon. */
 function gameJson(v: unknown, indent = 0): string {
@@ -301,12 +308,36 @@ function spreadCoord(text: string | undefined, base: number, what: string): numb
   return /[.eE]/.test(text) ? n : n + 0.5;
 }
 
-/** Places the victims at random spots of the square around (x, z), at least spreadDistance apart when that fits, standing on the highest block of the column. */
+const LIQUID = /^minecraft:(flowing_)?(water|lava)$/;
+const LAYOUTS = 100;
+
+/** Entities have no gravity here, so the fall after spreadplayers is one jump at the tick the ground is reached, unless something moved the entity before. */
+function land(env: Env, e: Entity): void {
+  const from = e.pos;
+  const ground = groundUnder(env.world, from, e.dim ?? 'overworld');
+  if (ground === null || ground >= from[1]) return;
+  let ticks = 0;
+  for (let y = from[1], v = 0; y > ground; ticks++) y -= v = (v + 0.08) * 0.98;
+  env.world.builds.push({
+    tick: env.tick + ticks,
+    run: () => {
+      if (e.pos === from && e.vehicle === undefined) e.pos = [from[0], ground, from[2]];
+    },
+  });
+}
+
+/**
+ * Places the victims in block columns of the square around (x, z), one block above the cell over the highest solid block (leaves and
+ * carpet do not count), and lets them fall to the ground from there (probe pack 11b, B). The distance is kept before the spots go to the
+ * middle of their block, so two victims can end up a little closer (probe pack 11, C07). Water is no place to stand (C03), and when not
+ * everyone fits nobody moves (C08).
+ */
 export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   const cx = spreadCoord(tokens[1]?.text, ctx.pos[0], 'x');
   const cz = spreadCoord(tokens[2]?.text, ctx.pos[2], 'z');
   const spread = num(tokens[3]?.text, 'spread distance', 0, 3e7);
-  const range = num(tokens[4]?.text, 'max range', spread + 1, 3e7);
+  const range = num(tokens[4]?.text, 'max range', 0, 3e7);
+  if (range < spread + 1) throw failed(`The number you have entered (${range.toFixed(2)}) is too small, it must be at least ${(spread + 1).toFixed(2)}`);
   if (!tokens[5]) throw syntax('Usage: spreadplayers <x> <z> <spreadDistance> <maxRange> <victim>');
   if (tokens[6]) throw syntax(`spreadplayers: unexpected argument "${tokens[6].text}"`);
   const victims = resolveTargets(tokens[5].text, ctx, env.world);
@@ -316,28 +347,54 @@ export function spreadplayers({ tokens, ctx, env }: Cmd): number {
   }
   const w = env.world;
   const spots: [number, number][] = [];
-  const topY = (x: number, z: number, fallback: number) => {
+  /** The height the game puts a victim at in the column, in the dimension the victim is in, or null when a liquid is on top. */
+  const topY = (x: number, z: number, v: Entity): number | null => {
+    const fallback = v.pos[1];
     for (let y = w.region.max[1]; y >= w.region.min[1]; y--) {
       let id: string;
       try {
-        id = w.getBlock([Math.floor(x), y, Math.floor(z)]);
+        id = w.getBlock([Math.floor(x), y, Math.floor(z)], v.dim ?? 'overworld');
       } catch {
         return fallback;
       }
-      if (id !== AIR) return y + 1;
+      if (id !== AIR && LIQUID.test(id)) return null;
+      if (isGround(id)) return y + 2;
     }
     return fallback;
   };
-  for (const v of victims) {
-    let spot: [number, number] = [cx, cz];
-    for (let attempt = 0; attempt < 50; attempt++) {
-      spot = [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
-      if (spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread)) break;
+  const randomSpot = (): [number, number] => [cx + (w.random() * 2 - 1) * range, cz + (w.random() * 2 - 1) * range];
+  const layout = (): boolean => {
+    spots.length = 0;
+    for (const v of victims) {
+      let placed = false;
+      for (let attempt = 0; attempt < 50 && !placed; attempt++) {
+        const spot = randomSpot();
+        placed = spots.every((s) => Math.hypot(s[0] - spot[0], s[1] - spot[1]) >= spread) && topY(spot[0], spot[1], v) !== null;
+        if (placed) spots.push(spot);
+      }
+      if (!placed) return false;
     }
-    spots.push(spot);
-    v.pos = [round2(spot[0]), topY(spot[0], spot[1], v.pos[1]), round2(spot[1])];
-    change(env, label(v), `spread to ${fmt(v.pos)}`);
+    return true;
+  };
+  let fits = false;
+  for (let n = 0; n < LAYOUTS && !fits; n++) fits = layout();
+  const around = `${Math.floor(cx).toFixed(2)},${Math.floor(cz).toFixed(2)}`;
+  if (!fits) {
+    // The game ends with the smallest distance of its last try, a different number every time (probe pack 11, C03 and C08).
+    const last = victims.map(randomSpot);
+    // A loop: the pairs of some hundred victims are too many for the arguments of one Math.min call.
+    let least = range;
+    for (let i = 0; i < last.length; i++) {
+      for (let k = i + 1; k < last.length; k++) least = Math.min(least, Math.hypot(last[i][0] - last[k][0], last[i][1] - last[k][1]));
+    }
+    throw failed(`Could not spread ${victims.length} players around ${around} (too many players for space - try using spread of at most ${least.toFixed(2)})`);
   }
-  chat(env, `Spread ${victims.length} player(s) around ${round2(cx)}, ${round2(cz)} (${round2(spread)} blocks apart on average)`);
+  victims.forEach((v, i) => {
+    const [x, z] = spots[i];
+    v.pos = [Math.floor(x) + 0.5, topY(x, z, v)!, Math.floor(z) + 0.5];
+    change(env, label(v), `spread to ${fmt(v.pos)}`);
+    land(env, v);
+  });
+  feedback(env, `Successfully spread ${victims.length} players around ${around}`);
   return victims.length;
 }

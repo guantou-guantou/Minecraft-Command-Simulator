@@ -123,8 +123,7 @@ test('pack 06 F and 06b L: the animation', () => {
   const f = texts(run(PACK, 'animate')).filter((l) => /刻/.test(l));
   const counts = [[1, 0], [11, 1], [21, 2], [31, 3], [39, 4], [43, 5], [60, 5]];
   assert.deepEqual(f, ['F01', 'F02'].flatMap((id) => counts.map(([t, n]) => `${id} 第 ${t} 刻：${n} 格`)));
-  // The chain that counts ran before the loading chain in the game and runs after it here (the open order of chains in one tick), so it counts one more.
-  const l = texts(run(PACK_B, 'animate', 230)).map((s) => s.replace(/=(\d+)/g, (_, n) => `=${Number(n) - 1}`));
+  const l = texts(run(PACK_B, 'animate', 230));
   assert.deepEqual(l, [
     'L 基准：第 1 刻放下',
     'L1 逐格 8 秒：西北下=20 西南下=40 西北上=100 西南上=120 ', 'L1 逐格 8 秒：东北下=60 东南下=80 东北上=140 东南上=160 ',

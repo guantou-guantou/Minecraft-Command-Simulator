@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const ai = createRequire(import.meta.url)('../electron/ai-core.cjs') as {
   endpoint(u: string): string;
   checkBaseUrl(u: string): string;
-  streamChat(o: { baseUrl: string; apiKey: string; model: string; messages: unknown[]; signal?: AbortSignal; onDelta?: (t: string) => void; idleMs?: number }): Promise<string>;
+  streamChat(o: { baseUrl: string; apiKey: string; model: string; messages: unknown[]; signal?: AbortSignal; onDelta?: (t: string) => void; onThought?: (t: string) => void; idleMs?: number }): Promise<string>;
   loadSettings(fs: unknown, file: string, crypto: unknown): { settings: Record<string, unknown>; apiKey: string; hasStoredKey: boolean };
   saveSettings(fs: unknown, file: string, crypto: unknown, write: (fs: unknown, file: string, text: string) => void, change: Record<string, unknown>): void;
 };
@@ -82,6 +82,69 @@ test('cancelling stops the request, and silence ends it with a message', async (
   } finally {
     s.close();
   }
+});
+
+test('the reasoning that comes before the answer is passed on separately', async () => {
+  for (const field of ['reasoning_content', 'reasoning']) {
+    const s = await serve((_req, _body, res) => {
+      sse(res);
+      for (const d of [{ role: 'assistant', content: null, [field]: 'Let me ' }, { content: null, [field]: 'think' }, { content: 'Hi', [field]: null }]) res.write(`data: ${JSON.stringify({ choices: [{ delta: d }] })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+    const got: string[] = [];
+    const text = await ai.streamChat({ baseUrl: s.url, apiKey: 'k', model: 'm', messages: [], onDelta: (t) => got.push(`text:${t}`), onThought: (t) => got.push(`thought:${t}`) });
+    s.close();
+    assert.equal(text, 'Hi');
+    assert.deepEqual(got, ['thought:Let me ', 'thought:think', 'text:Hi'], field);
+  }
+});
+
+test('an error never repeats the end of the key that the service quotes', async () => {
+  const s = await serve((_req, _body, res) => {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Authentication Fails, Your api key: ****ab12 is invalid' } }));
+  });
+  await assert.rejects(ai.streamChat({ baseUrl: s.url, apiKey: 'sk-secretab12', model: 'm', messages: [] }), { message: 'HTTP 401: Authentication Fails, Your api key: *** is invalid' });
+  s.close();
+});
+
+test('no kind of error carries the key: HTTP, in the stream, plain JSON, or a key that cannot be sent', async () => {
+  const key = 'sk-secret-0123456789ab12';
+  const message = `Bad key ${key}, also written ****ab12 and sk-sec****ab12`;
+  const clean = 'Bad key ***, also written *** and ***';
+  const ask = async (handler: Parameters<typeof serve>[0], apiKey = key) => {
+    const s = await serve(handler);
+    try {
+      return await ai.streamChat({ baseUrl: s.url, apiKey, model: 'm', messages: [] }).then(() => 'no error', (e: Error) => e.message);
+    } finally {
+      s.close();
+    }
+  };
+  const json = (status: number, body: unknown) => (_q: unknown, _b: string, res: http.ServerResponse) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+  const stream = (body: unknown) => (_q: unknown, _b: string, res: http.ServerResponse) => { sse(res); res.end(`${delta('a')}data: ${JSON.stringify(body)}\n\n`); };
+  assert.equal(await ask(json(401, { error: { message } })), `HTTP 401: ${clean}`);
+  assert.equal(await ask(stream({ error: { message } })), clean);
+  assert.equal(await ask(stream({ error: message })), clean);
+  assert.equal(await ask(stream({ error: {} })), 'The server reported an error');
+  assert.equal(await ask(json(200, { error: { message } })), clean);
+  // A long body is cut only after the key is gone, so no part of it is left at the end.
+  for (const pad of [480, 490]) assert.ok(!(await ask(json(500, `${'x'.repeat(pad)}${key}`))).includes('sk-'), String(pad));
+  assert.ok(!(await ask(json(200, `${key} is not JSON`))).includes('sk-'));
+  assert.ok(!(await ask(json(200, {}), `${key}\nX`)).includes('sk-'));
+});
+
+test('network trouble says whether the service was reached', async () => {
+  const s = await serve((_req, _body, res) => {
+    sse(res);
+    res.write(delta('a'));
+    setTimeout(() => res.destroy(), 20);
+  });
+  const got: string[] = [];
+  await assert.rejects(ai.streamChat({ baseUrl: s.url, apiKey: 'k', model: 'm', messages: [], onDelta: (t) => got.push(t) }), /^Error: Connection lost: /);
+  assert.deepEqual(got, ['a']);
+  s.close();
+  await new Promise((r) => setTimeout(r, 50));
+  await assert.rejects(ai.streamChat({ baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm', messages: [] }), /^Error: Cannot reach 127\.0\.0\.1:9: /);
 });
 
 test('only https, or http to this computer, is accepted as the address', () => {

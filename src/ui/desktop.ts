@@ -140,7 +140,8 @@ export type { AiMessage };
 
 export interface AiEvent {
   id: string;
-  type: 'delta' | 'done' | 'error' | 'cancelled';
+  /** `thought` is a piece of the reasoning some models send before the answer. */
+  type: 'delta' | 'thought' | 'done' | 'error' | 'cancelled';
   text: string;
 }
 
@@ -266,7 +267,8 @@ export interface DesktopApi {
   /** A warning box with the given buttons; resolves to the index of the one pressed (the last one is also what closing the box does). */
   choose(message: string, buttons: string[]): Promise<number>;
   confirmDiscard(name: string): Promise<boolean>;
-  setState(state: { dirty: boolean; name: string }): Promise<void>;
+  /** `name` is what closing asks about. With `chat` only conversations are unsaved, so the title shows `title` without a mark. */
+  setState(state: { dirty: boolean; name: string; chat?: boolean; title?: string }): Promise<void>;
   forceClose(): Promise<void>;
   setLanguage(lang: string): Promise<void>;
   onMenu(cb: (action: string) => void): () => void;

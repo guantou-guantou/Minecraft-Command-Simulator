@@ -3,7 +3,7 @@ import { syntax, trace } from './args.ts';
 import { evaluate, fmtValue, MolangError, parseMolang, type MolangCtx, type Script } from './molang.ts';
 import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, label, type Entity, type SimEvent } from './types.ts';
+import { CommandError, feedback, label, shownName, type Entity, type SimEvent } from './types.ts';
 
 export interface PlayAnimationArgs {
   target: string;
@@ -98,6 +98,7 @@ export function stopsound({ tokens, ctx, env }: Cmd): number {
     trace(env, ctx, `stopsound ${tokens[1].text}: no player matches`, 'no_targets');
     return 0;
   }
+  for (const p of players) feedback(env, tokens[2] ? `Stopped sound '${tokens[2].text}' for ${shownName(p)}` : `Stopped all sounds for ${shownName(p)}`);
   return players.length;
 }
 

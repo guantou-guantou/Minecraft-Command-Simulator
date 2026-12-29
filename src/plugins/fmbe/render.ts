@@ -22,21 +22,36 @@ export const rotX = (a: number): Mat => { const c = Math.cos(a * DEG), s = Math.
 export const rotY = (a: number): Mat => { const c = Math.cos(a * DEG), s = Math.sin(a * DEG); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; };
 export const rotZ = (a: number): Mat => { const c = Math.cos(a * DEG), s = Math.sin(a * DEG); return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
 
+type Vars = Record<string, number | string | null>;
+
+/** Whether an Advanced (EX) prerequisite runs on the entity: it leaves its matrix in v.F.p0 to p8. */
+export const isAdvanced = (vars: Vars): boolean => typeof vars['f.p5'] === 'number' || typeof vars.extend_scale === 'number';
+
+/** The 2D block and item versions of the Advanced FMBE turn the item by 25 degrees and keep that angle in v.F.co and v.F.si; the 3D block version does not. */
+export const isAdvancedFlat = (vars: Vars): boolean => typeof vars['f.co'] === 'number';
+
 /**
- * The stretch of the Advanced FMBE: extend_scale along the direction given by extend_xrot and extend_yrot (the unit direction
- * is the up axis turned by those angles, the same column the prerequisite builds as v.F.e1, e4, e7), applied before the rotations.
- * The direction and the amount are worked out from the prerequisite's formulas and were not compared with the game.
+ * How far the centre of the untransformed block is above the entity: the Basic Edition rests the block on the entity's y, the
+ * Advanced one (3D blocks, seen in game, pack 14) puts the centre of the block there. The 2D block and item versions are taken to do the same.
  */
-export function extensionMatrix(vars: Record<string, number | string | null>): Mat {
+export const centerHeight = (vars: Vars): number => (isAdvanced(vars) ? 0 : 0.5);
+
+/**
+ * The stretch of the Advanced FMBE, applied before the rotations. v.extend_scale works twice (v.swelling_scale2 scales two bones):
+ * first along the block's own y axis, then along the direction a player with the rotation (extend_yrot, extend_xrot) looks in,
+ * the third column v.F.e2, e5, e8 of the prerequisite. So at the default -90 (straight up) extend_scale=2 makes a 3D block 4 blocks
+ * high, and at 0 it is 2 high and 2 long along z. Seen in game with 3D blocks (pack 14, extend_yrot only at extend_xrot=-90);
+ * the 2D block and item versions have v.F.co and stretch their own z axis instead, which follows from their formulas only.
+ */
+export function extensionMatrix(vars: Vars): Mat {
   const g = (k: string, d: number) => (typeof vars[k] === 'number' ? (vars[k] as number) : d);
   const ext = g('extend_scale', 1);
   const xr = g('extend_xrot', -90) * DEG;
   const yr = g('extend_yrot', 0) * DEG;
-  const e0 = Math.cos(yr);
-  const e5 = -Math.sin(xr);
-  const d = [e5 * Math.sin(yr), Math.cos(xr), -e5 * e0];
+  const d = [-Math.cos(xr) * Math.sin(yr), -Math.sin(xr), Math.cos(xr) * Math.cos(yr)];
   const k = ext - 1;
-  return [1 + k * d[0] * d[0], k * d[0] * d[1], k * d[0] * d[2], 0, k * d[1] * d[0], 1 + k * d[1] * d[1], k * d[1] * d[2], 0, k * d[2] * d[0], k * d[2] * d[1], 1 + k * d[2] * d[2], 0, 0, 0, 0, 1];
+  const along = [1 + k * d[0] * d[0], k * d[0] * d[1], k * d[0] * d[2], 0, k * d[1] * d[0], 1 + k * d[1] * d[1], k * d[1] * d[2], 0, k * d[2] * d[0], k * d[2] * d[1], 1 + k * d[2] * d[2], 0, 0, 0, 0, 1];
+  return mulMat(along, isAdvancedFlat(vars) ? scaleM(1, 1, ext) : scaleM(1, ext, 1));
 }
 
 export const FMBE_DEFAULTS: Record<string, number> = {
@@ -45,7 +60,7 @@ export const FMBE_DEFAULTS: Record<string, number> = {
 
 /**
  * Model matrix of the Basic Edition FMBE, in the order the prerequisite applies its variables: base position, then scale,
- * then X, Z and Y rotation, then position. Positions are in 1/16 block; the unit cube is centred on the entity's x and z and sits on its y (the caller adds 0.5 to y; seen in game) when
+ * then X, Z and Y rotation, then position. Positions are in 1/16 block; the unit cube is centred on the entity's x and z and sits on its y (the caller adds centerHeight to y; seen in game) when
  * everything is zero.
  */
 export function modelMatrix(vars: Record<string, number | string | null>): Mat {
@@ -53,8 +68,10 @@ export function modelMatrix(vars: Record<string, number | string | null>): Mat {
   let m = trans(v('xbasepos') / 16, v('ybasepos') / 16, v('zbasepos') / 16);
   m = mulMat(scaleM(v('scale') * v('xzscale'), v('scale') * v('yscale'), v('scale') * v('xzscale')), m);
   m = mulMat(extensionMatrix(vars), m);
-  m = mulMat(rotX(v('xrot')), m);
-  m = mulMat(rotZ(v('zrot')), m);
+  // The Advanced prerequisite multiplies its rotations in the order Z, X, Y (v.F.r0 to r8), the Basic one X, Z, Y.
+  const [first, second] = isAdvanced(vars) ? [rotZ(v('zrot')), rotX(v('xrot'))] : [rotX(v('xrot')), rotZ(v('zrot'))];
+  m = mulMat(first, m);
+  m = mulMat(second, m);
   m = mulMat(rotY(v('yrot')), m);
   return mulMat(trans(v('xpos') / 16, v('ypos') / 16, v('zpos') / 16), m);
 }

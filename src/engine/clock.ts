@@ -1,17 +1,28 @@
+import type { Weather } from './types.ts';
 import type { World } from './world.ts';
 
 export const DAY_TICKS = 24000;
 
-/** Tick of the day each name stands for (taken from the Bedrock wiki; not verified on the NetEase edition). */
+/** Tick of the day each name stands for (probe pack 10, group B). */
 export const TIME_NAMES: Record<string, number> = { day: 1000, noon: 6000, sunset: 12000, night: 13000, midnight: 18000, sunrise: 23000 };
 
 export const daytime = (w: World) => w.time % DAY_TICKS;
 export const dayNumber = (w: World) => Math.floor(w.time / DAY_TICKS);
 
-/** Moves the time of day to `value` (0 to 23999) inside the day the world is in now. */
+/**
+ * `time set <name>`: the clock only moves forward, to the next time the day reaches `value` (probe pack 10, B01 to B08).
+ * When it is that very tick already the clock stays (the retest of the pack).
+ */
 export function setDaytime(w: World, value: number): void {
-  w.time = dayNumber(w) * DAY_TICKS + (((value % DAY_TICKS) + DAY_TICKS) % DAY_TICKS);
+  const today = dayNumber(w) * DAY_TICKS + value;
+  w.time = today >= w.time ? today : today + DAY_TICKS;
 }
+
+/**
+ * What the weather turns into when its duration runs out (probe pack 10, C01 to C04). It looks like the game keeps one flag for
+ * rain and one for thunder and turns both over: rain becomes thunder, thunder becomes clear, clear becomes thunder.
+ */
+const WEATHER_AFTER: Record<Weather, Weather> = { rain: 'thunder', thunder: 'clear', clear: 'thunder' };
 
 /** 0 ticks is 06:00, as in the game. */
 export function clockText(ticks: number): string {
@@ -23,5 +34,5 @@ export function clockText(ticks: number): string {
 export function tickWorld(w: World): void {
   w.gameTime++;
   if (w.gamerules.dodaylightcycle !== false) w.time++;
-  if (w.weatherTicks > 0 && --w.weatherTicks === 0) w.weather = 'clear';
+  if (w.weatherTicks > 0 && --w.weatherTicks === 0) w.weather = WEATHER_AFTER[w.weather];
 }

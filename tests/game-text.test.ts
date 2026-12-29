@@ -14,7 +14,8 @@ test('game output follows the interface language, English stays as it is', () =>
   assert.equal(zh('You were given 1 Air'), '你已被给予1个空气');
   assert.equal(zh('Gave 3 Some Odd Item to A'), '已将3个Some Odd Item给予A');
   assert.match(zh('Target data:[\n    {\n        "dimension" : 0\n    }\n]'), /^目标数据:\[\n/);
-  assert.equal(zh('Set the time to 1000'), 'Set the time to 1000');
+  assert.equal(zh('Set the time to 1000'), '已将时间设为1000');
+  assert.equal(zh('A message without an entry'), 'A message without an entry');
 });
 
 test('the grey [!: output] form of command blocks and players is translated inside', () => {

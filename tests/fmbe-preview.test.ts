@@ -36,9 +36,9 @@ test('renaming the custom variables of a prerequisite does not change the previe
 
 test('extend_scale stretches the preview block along the direction of extend_xrot and extend_yrot', () => {
   const m = modelMatrix({ extend_scale: 2 });
-  assert.deepEqual([m[0], m[5], m[10]].map((v) => Math.round(v * 1e9) / 1e9), [1, 1, 2]);
+  assert.deepEqual([m[0], m[5], m[10]].map((v) => Math.round(v * 1e9) / 1e9), [1, 4, 1]);
   const up = modelMatrix({ extend_scale: 3, extend_xrot: 0 });
-  assert.deepEqual([up[0], up[5], up[10]].map((v) => Math.round(v * 1e9) / 1e9), [1, 3, 1]);
+  assert.deepEqual([up[0], up[5], up[10]].map((v) => Math.round(v * 1e9) / 1e9), [1, 3, 3]);
   const plain = modelMatrix({});
   assert.ok(close(modelMatrix({ extend_scale: 1, extend_xrot: 45 }), plain));
 });

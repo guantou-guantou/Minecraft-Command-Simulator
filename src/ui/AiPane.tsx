@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkChange, diffLines, splitReply, type ChangeCheck } from '../ai/blocks.ts';
 import { buildRequest, type ChatMessage, type Quote } from '../ai/messages.ts';
+import { explainError } from '../ai/errors.ts';
 import { buildSystemPrompt } from '../ai/prompt.ts';
 import { desktop, type AiSettings } from './desktop.ts';
 import { isChatDirty, type ChatState } from './docs.ts';
@@ -65,7 +66,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [input, setInput] = useState('');
   const [quotes, setQuotes] = useState<Quote[]>([]);
-  const [stream, setStream] = useState<{ id: string; text: string } | null>(null);
+  const [stream, setStream] = useState<{ id: string; text: string; thought: string } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [acpTurn, setAcpTurn] = useState<Turn | null>(null);
   const [perm, setPerm] = useState<{ req: PermissionRequest; resolve(r: { optionId: string } | 'cancelled'): void } | null>(null);
@@ -97,26 +98,29 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
         if (e.id === testId) {
           live.current.testId = '';
           if (e.type === 'done') setNote({ ok: true, text: t('ai.testOk') });
-          else if (e.type === 'error') setNote({ ok: false, text: e.text });
+          else if (e.type === 'error') setNote({ ok: false, text: explainError(e.text, lang) });
           return;
         }
         if (!cur || e.id !== cur.id) return;
-        if (e.type === 'delta') setStream({ id: cur.id, text: cur.text + e.text });
+        // Several pieces can arrive before the next drawing, so the ref is changed at once.
+        const put = (s: typeof cur | null) => { live.current.stream = s; setStream(s); };
+        if (e.type === 'delta') put({ ...cur, text: cur.text + e.text });
+        else if (e.type === 'thought') put({ ...cur, thought: cur.thought + e.text });
         else {
           const text = e.type === 'done' ? e.text : cur.text;
-          if (text) api.set([...api.chat.messages, { role: 'assistant', content: e.type === 'cancelled' ? `${text}\n\n${t('ai.stopped')}` : text }]);
-          if (e.type === 'error') setNote({ ok: false, text: e.text });
-          setStream(null);
+          if (text || cur.thought) api.set([...api.chat.messages, { role: 'assistant', content: e.type === 'cancelled' ? `${text}\n\n${t('ai.stopped')}`.trim() : text, ...(cur.thought ? { thought: cur.thought } : {}) }]);
+          if (e.type === 'error') setNote({ ok: false, text: explainError(e.text, lang) });
+          put(null);
         }
     });
     return () => {
       off?.();
     };
-  }, [t]);
+  }, [t, lang]);
   useEffect(() => {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chatApi.chat.messages.length, stream?.text, acpTurn]);
+  }, [chatApi.chat.messages.length, stream?.text, stream?.thought, acpTurn]);
   useEffect(() => listenAcp(docId, () => setMetaRev((n) => n + 1)), [docId]);
   useEffect(() => {
     return () => {
@@ -219,7 +223,7 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     chatApi.set([...chatApi.chat.messages, userMsg]);
     setInput('');
     setQuotes([]);
-    setStream({ id: 'acp', text: '' });
+    setStream({ id: 'acp', text: '', thought: '' });
     setAcpTurn(emptyTurn());
     let conn = AcpConnection.find(docId);
     if (conn && conn.key !== AcpConnection.configKey(cfg)) {
@@ -278,8 +282,8 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
     const messages = request(next);
     const id = `chat-${Date.now()}`;
     chatApi.set([...chatApi.chat.messages, next]);
-    live.current.stream = { id, text: '' };
-    setStream({ id, text: '' });
+    live.current.stream = { id, text: '', thought: '' };
+    setStream({ id, text: '', thought: '' });
     setInput('');
     setQuotes([]);
     const r = await desktop?.aiChat(id, messages);
@@ -324,10 +328,11 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
   };
   const dirty = isChatDirty({ chat: chatApi.chat } as never);
 
-  const renderMessage = (m: ChatMessage, key: string) => (
+  /** While the answer has not begun, the reasoning is shown open. */
+  const renderMessage = (m: ChatMessage, key: string, open = false) => (
     <div key={key} className={`aimsg ${m.role}`}>
       <div className="aiwho">{m.role === 'user' ? t('ai.you') : t('ai.assistant')}</div>
-      {m.thought && <details className="aithought"><summary>{t('ai.thought')}</summary><div className="aitext">{m.thought}</div></details>}
+      {m.thought && <details key={open ? 'open' : 'done'} className="aithought" open={open}><summary>{t('ai.thought')}</summary><div className="aitext">{m.thought}</div></details>}
       {m.tools?.map((c) => <div key={c.id} className="aitool" title={c.detail ?? ''}><span>{STATUS_MARK[c.status] ?? '·'}</span> <b>{c.title}</b> <span className="muted">{c.kind}</span>{c.detail && <div className="aitooldetail">{short(c.detail)}</div>}</div>)}
       {m.quotes?.map((q, i) => (
         <button key={i} className="aiquote" onClick={() => host.goto(q.fromLine)} title={q.text}>{t('ai.lines', { from: q.fromLine, to: q.toLine })}: {short(q.text)}</button>
@@ -410,8 +415,8 @@ export function AiPane({ host, chatApi, docId, docName }: { host: AiHost; chatAp
       {!showSettings && settings && !settings.enabled && <div className="muted">{t('ai.off')}</div>}
       <div className="ailist" ref={listRef} onScroll={() => { const el = listRef.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {chatApi.chat.messages.map((m, i) => renderMessage(m, `m${i}`))}
-        {stream && !acpTurn && renderMessage({ role: 'assistant', content: stream.text || '...' }, 'stream')}
-        {acpTurn && renderMessage({ role: 'assistant', content: acpTurn.text || '...', ...(acpTurn.thought ? { thought: acpTurn.thought } : {}), ...(acpTurn.tools.length ? { tools: acpTurn.tools } : {}) }, 'acp')}
+        {stream && !acpTurn && renderMessage({ role: 'assistant', content: stream.text || '...', ...(stream.thought ? { thought: stream.thought } : {}) }, 'stream', !stream.text)}
+        {acpTurn && renderMessage({ role: 'assistant', content: acpTurn.text || '...', ...(acpTurn.thought ? { thought: acpTurn.thought } : {}), ...(acpTurn.tools.length ? { tools: acpTurn.tools } : {}) }, 'acp', !acpTurn.text)}
         {acpTurn && acpTurn.plan.length > 0 && <div className="aiplan"><b>{t('ai.plan')}</b>{acpTurn.plan.map((p, i) => <div key={i}>{STATUS_MARK[p.status] ?? '·'} {p.content}</div>)}</div>}
       </div>
       {perm && (

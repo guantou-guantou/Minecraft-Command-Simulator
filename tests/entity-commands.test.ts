@@ -91,7 +91,7 @@ test('common babies get their spawn event; unknown ones and dropped items are re
     stand([4.5, 0, 0.5], { tags: ['x'], items: { 'slot.weapon.mainhand:0': item('minecraft:diamond_sword', 1, { 'minecraft:enchantments': { sharpness: 3 } }) } }),
   ], { start: [0, 0, 3], selfDestruct: false });
   const cmds = r.cells.flatMap((c) => (c.block.cb ? [c.block.cb.command] : []));
-  assert.match(cmds[0], /^summon cow ~\S* ~\S* ~\S* 0 0 minecraft:ageable_set_baby$/);
+  assert.match(cmds[0], /^summon cow ~\S* ~\S* ~\S* 0 0 minecraft:entity_born$/);
   assert.match(cmds[1], /minecraft:as_baby "Z"$/);
   assert.match(cmds[2], /^summon axolotl /);
   assert.ok(!/minecraft:/.test(cmds[2].replace('minecraft:entity_spawned', '')));

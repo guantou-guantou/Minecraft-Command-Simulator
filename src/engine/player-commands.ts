@@ -140,6 +140,10 @@ export function inputpermission(cmd: Cmd): number {
     trace(env, ctx, `${label(p)}: ${perm} is ${now}`, null);
     if (!state || now === state) match++;
   }
+  if (!state) {
+    const on = targets.filter((p) => (p.inputs[perm] ?? 'enabled') === 'enabled').length;
+    feedback(env, `<${perm}>: ${on} enabled | ${targets.length - on} disabled`);
+  }
   if (!match) trace(env, ctx, 'inputpermission query: no player has that state', 'condition_false');
   return match;
 }
@@ -158,10 +162,14 @@ export function kick(cmd: Cmd): number {
   return targets.length;
 }
 
+/** The player limit a local world shows (probe pack 10, D21). */
+const MAX_PLAYERS = 4;
+
 export function list({ tokens, env }: Cmd): number {
   if (tokens[1]) throw syntax(`list: unexpected argument "${tokens[1].text}"`);
   const names = env.world.entities.filter(isPlayer).map((p) => p.name ?? label(p));
-  chat(env, `There are ${names.length} players online: ${names.join(', ')}`);
+  chat(env, `There are ${names.length}/${Math.max(MAX_PLAYERS, names.length)} players online:`);
+  if (names.length) chat(env, names.join(', '));
   return Math.max(1, names.length);
 }
 
@@ -194,6 +202,9 @@ export function xp(cmd: Cmd): number {
   for (const p of targets) {
     addXp(p, amount, levels);
     change(env, p, `experience ${amount >= 0 ? '+' : ''}${amount}${levels ? ' levels' : ' points'}; now level ${p.xpLevel} + ${p.xpPoints} points`);
+    // 0 levels print the same as 0 points (probe pack 10, D10); the texts for other level counts were not seen in the game.
+    if (levels && amount) feedback(env, amount > 0 ? `Gave ${amount} levels to ${shownName(p)}` : `Took ${-amount} levels from ${shownName(p)}`);
+    else feedback(env, `Gave ${amount} experience to ${shownName(p)}`);
   }
   return targets.length;
 }
@@ -218,6 +229,7 @@ export function title(cmd: Cmd): number {
   const targets = players(tokens[1].text, cmd);
   if (!targets.length) return noPlayers(cmd, 'title', tokens[1].text);
   for (const p of targets) env.emit({ type: 'screen', tick: env.tick, line: env.line, to: p.name ?? label(p), slot: slot as 'title', text });
+  feedback(env, 'Title command successfully executed');
   return targets.length;
 }
 
@@ -316,11 +328,15 @@ export function structure(cmd: Cmd): number {
 
 const NAME_OK = (n: string) => n.length > 0;
 
+/** The limit the game names in the output (probe pack 10, D16 to D18). */
+const MAX_TICKING_AREAS = 10;
+
 export function tickingarea(cmd: Cmd): number {
   const { tokens, ctx, env } = cmd;
   const world = env.world;
   const sub = tokens[1]?.text;
   const areas = world.tickingAreas;
+  const inUse = () => `${areas.length}/${MAX_TICKING_AREAS} ticking areas in use.`;
   const inside = (a: { kind: string; from: Vec3; to: Vec3; radius: number }, p: Vec3) => {
     if (a.kind === 'circle') return Math.hypot(p[0] - a.from[0], p[2] - a.from[2]) <= a.radius * 16;
     return [0, 1, 2].every((k) => p[k] >= Math.min(a.from[k], a.to[k]) && p[k] <= Math.max(a.from[k], a.to[k]));
@@ -354,8 +370,16 @@ export function tickingarea(cmd: Cmd): number {
     const preload = tokens[i] ? bool(tokens[i++].text, 'preload') : false;
     if (tokens[i]) throw syntax(`tickingarea add: unexpected argument "${tokens[i].text}"`);
     if (areas.some((x) => x.name === name)) throw failed(`tickingarea add: an area named "${name}" already exists`);
+    if (areas.length >= MAX_TICKING_AREAS) throw failed(`tickingarea add: all ${MAX_TICKING_AREAS} ticking areas are in use`);
     areas.push({ name, kind: circle ? 'circle' : 'box', from: floorVec(a.pos), to: floorVec(to), radius, preload });
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: 'ticking areas', what: `added "${name}"` });
+    // The game shows the whole chunks and 0 as the height (probe pack 10, D16); what a circle prints was not seen.
+    if (!circle) {
+      const lo = [0, 2].map((k) => Math.floor(Math.min(a.pos[k], to[k]) / 16) * 16);
+      const hi = [0, 2].map((k) => Math.floor(Math.max(a.pos[k], to[k]) / 16) * 16 + 15);
+      feedback(env, `Added ticking area from ${lo[0]}, 0, ${lo[1]} to ${hi[0]}, 0, ${hi[1]}.`);
+    }
+    feedback(env, inUse());
     return 1;
   }
   if (sub === 'remove') {
@@ -363,6 +387,7 @@ export function tickingarea(cmd: Cmd): number {
     if (!idx.length) throw failed(`tickingarea remove: no ticking area at ${what}`);
     for (const k of [...idx].reverse()) areas.splice(k, 1);
     env.emit({ type: 'change', tick: env.tick, line: env.line, target: 'ticking areas', what: `removed ${idx.length} area(s) at ${what}` });
+    feedback(env, inUse());
     return idx.length;
   }
   if (sub === 'remove_all') {
@@ -374,7 +399,8 @@ export function tickingarea(cmd: Cmd): number {
   }
   if (sub === 'list') {
     if (tokens[2] && tokens[2].text !== 'all-dimensions') throw syntax(`tickingarea list: expected all-dimensions, got "${tokens[2].text}"`);
-    chat(env, areas.length ? `Ticking areas: ${areas.map((a) => `${a.name} (${a.kind === 'circle' ? `circle r=${a.radius} at ${a.from.join(' ')}` : `${a.from.join(' ')} to ${a.to.join(' ')}`}${a.preload ? ', preload' : ''})`).join('; ')}` : 'There are no ticking areas');
+    if (areas.length) trace(env, ctx, `Ticking areas: ${areas.map((a) => `${a.name} (${a.kind === 'circle' ? `circle r=${a.radius} at ${a.from.join(' ')}` : `${a.from.join(' ')} to ${a.to.join(' ')}`}${a.preload ? ', preload' : ''})`).join('; ')}`);
+    feedback(env, areas.length ? inUse() : 'There are no ticking areas');
     return Math.max(1, areas.length);
   }
   if (sub === 'preload') {

@@ -1,0 +1,133 @@
+# 游戏内核对 · 探测包 12b：等待中的连锁方块被改成别的模式
+#
+# 可以粘贴到任何地方（只用相对坐标）。填写方法见同名 .md 文件。
+# 从 z- 往 z+ 有 2 个按钮：A 等待中的执行、清理。
+# 模板放在平台 x+ 一侧，脚下没有金块或钻石块，所以平时不计数。按 A 时才复制到中间开始计时。
+
+region(from=(-16, -64, -16), to=(76, 319, 40))
+fill(type=stone, from=(-1, 0, -1), to=(60, 0, 20))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：等待中的执行 ----------
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain pending(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /fill ~-3 ~ ~3 ~6 ~ ~11 air
+    /scoreboard players set o1 vp_n 0
+    /scoreboard players set c1 vp_n 0
+    /scoreboard players set o2 vp_n 0
+    /scoreboard players set c2 vp_n 0
+    /scoreboard players set o3 vp_n 0
+    /scoreboard players set c3 vp_n 0
+    /scoreboard players set o4 vp_n 0
+    /scoreboard players set c4 vp_n 0
+    /scoreboard players set o5 vp_n 0
+    /scoreboard players set c5 vp_n 0
+    cb(delay=5)
+    /clone ~4 ~ ~3 ~7 ~ ~3 ~-14 ~ ~3
+    /clone ~3 ~ ~5 ~6 ~ ~5 ~-15 ~ ~5
+    /clone ~2 ~ ~7 ~5 ~ ~7 ~-16 ~ ~7
+    /clone ~1 ~ ~9 ~4 ~ ~9 ~-17 ~ ~9
+    /clone ~ ~ ~11 ~3 ~ ~11 ~-18 ~ ~11
+    cb(delay=5)
+    /setblock ~-18 ~ ~11 command_block ["facing_direction"=5]
+    cb(delay=5)
+    /structure save vp12_p1 ~-19 ~ ~3 ~-17 ~ ~3
+    /structure save vp12_p2 ~-20 ~ ~5 ~-18 ~ ~5
+    /structure save vp12_p3 ~-21 ~ ~7 ~-19 ~ ~7
+    /structure save vp12_p4 ~-22 ~ ~9 ~-20 ~ ~9
+    /structure save vp12_p5 ~-23 ~ ~11 ~-21 ~ ~11
+    cb(delay=5)
+    /structure load vp12_p1 ~-18 ~ ~3
+    /structure load vp12_p2 ~-19 ~ ~5
+    /structure load vp12_p3 ~-20 ~ ~7
+    /structure load vp12_p4 ~-21 ~ ~9
+    /structure load vp12_p5 ~-22 ~ ~11
+    cb(delay=5)
+    /setblock ~-29 ~ ~5 command_block ["facing_direction"=5]
+    /setblock ~-24 ~ ~5 command_block ["facing_direction"=5]
+    /setblock ~-31 ~ ~7 repeating_command_block ["facing_direction"=5]
+    /setblock ~-26 ~ ~7 repeating_command_block ["facing_direction"=5]
+    /setblock ~-33 ~ ~9 command_block ["facing_direction"=5]
+    /setblock ~-28 ~ ~9 command_block ["facing_direction"=5]
+    cb(delay=5)
+    /setblock ~-35 ~ ~9 chain_command_block ["facing_direction"=5]
+    /setblock ~-30 ~ ~9 chain_command_block ["facing_direction"=5]
+    cb(delay=80)
+    /say 等待中
+    /tellraw @a {"rawtext":[{"text":"P01 不切换：原方块 "},{"score":{"name":"o1","objective":"vp_n"}},{"text":" 次，副本 "},{"score":{"name":"c1","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"P02 等待时都改成脉冲：原方块 "},{"score":{"name":"o2","objective":"vp_n"}},{"text":" 次，副本 "},{"score":{"name":"c2","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"P03 等待时都改成循环：原方块 "},{"score":{"name":"o3","objective":"vp_n"}},{"text":" 次，副本 "},{"score":{"name":"c3","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"P04 改成脉冲，5 刻后改回连锁：原方块 "},{"score":{"name":"o4","objective":"vp_n"}},{"text":" 次，副本 "},{"score":{"name":"c4","objective":"vp_n"}},{"text":" 次"}]}
+    /tellraw @a {"rawtext":[{"text":"P05 先改成脉冲，再保存和载入：原方块 "},{"score":{"name":"o5","objective":"vp_n"}},{"text":" 次，副本 "},{"score":{"name":"c5","objective":"vp_n"}},{"text":" 次"}]}
+    /fill ~-44 ~ ~3 ~-35 ~ ~11 air
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# 模板：第 1 个触发，第 2 个等 40 刻，后两个看脚下的方块，给原方块或副本计数。
+chain T1(pos=(20, 1, 5), facing=east):
+    cb(mode=imp, power=always_on)
+    /testfor @s
+    cb(delay=40)
+    /testfor @s
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add o1 vp_n 1
+    /execute if block ~ ~-1 ~ diamond_block run scoreboard players add c1 vp_n 1
+fill(type=gold_block, from=(4, 0, 5), to=(5, 0, 5))
+fill(type=diamond_block, from=(10, 0, 5), to=(11, 0, 5))
+chain T2(pos=(20, 1, 7), facing=east):
+    cb(mode=imp, power=always_on)
+    /testfor @s
+    cb(delay=40)
+    /testfor @s
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add o2 vp_n 1
+    /execute if block ~ ~-1 ~ diamond_block run scoreboard players add c2 vp_n 1
+fill(type=gold_block, from=(4, 0, 7), to=(5, 0, 7))
+fill(type=diamond_block, from=(10, 0, 7), to=(11, 0, 7))
+chain T3(pos=(20, 1, 9), facing=east):
+    cb(mode=imp, power=always_on)
+    /testfor @s
+    cb(delay=40)
+    /testfor @s
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add o3 vp_n 1
+    /execute if block ~ ~-1 ~ diamond_block run scoreboard players add c3 vp_n 1
+fill(type=gold_block, from=(4, 0, 9), to=(5, 0, 9))
+fill(type=diamond_block, from=(10, 0, 9), to=(11, 0, 9))
+chain T4(pos=(20, 1, 11), facing=east):
+    cb(mode=imp, power=always_on)
+    /testfor @s
+    cb(delay=40)
+    /testfor @s
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add o4 vp_n 1
+    /execute if block ~ ~-1 ~ diamond_block run scoreboard players add c4 vp_n 1
+fill(type=gold_block, from=(4, 0, 11), to=(5, 0, 11))
+fill(type=diamond_block, from=(10, 0, 11), to=(11, 0, 11))
+chain T5(pos=(20, 1, 13), facing=east):
+    cb(mode=imp, power=always_on)
+    /testfor @s
+    cb(delay=40)
+    /testfor @s
+    /execute if block ~ ~-1 ~ gold_block run scoreboard players add o5 vp_n 1
+    /execute if block ~ ~-1 ~ diamond_block run scoreboard players add c5 vp_n 1
+fill(type=gold_block, from=(4, 0, 13), to=(5, 0, 13))
+fill(type=diamond_block, from=(10, 0, 13), to=(11, 0, 13))
+
+# ---------- 按钮 2：清理 ----------
+block(type=stone_button, pos=(0, 2, 17), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 17), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /fill ~ ~ ~-12 ~21 ~ ~-4 air
+    /structure delete vp12_p1
+    /structure delete vp12_p2
+    /structure delete vp12_p3
+    /structure delete vp12_p4
+    /structure delete vp12_p5
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

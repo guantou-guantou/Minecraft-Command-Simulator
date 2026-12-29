@@ -2,6 +2,7 @@ import type { SavedEntity } from '../engine/structure.ts';
 import type { BlockData } from '../engine/types.ts';
 import { DIR_ID, type Dir, type Vec3 } from '../language/types.ts';
 import type { Nbt } from '../nbt/nbt.ts';
+import { summonType } from '../nbt/summon-type.ts';
 import type { BdxCell } from './bdx.ts';
 
 /**
@@ -35,9 +36,10 @@ export interface EntityCommandResult {
   button: Vec3 | null;
 }
 
+/** Checked in game (probe pack 11, B); the camel was too tall for the test. No event is known that summons a baby zombie_villager or zombie_pigman. */
 const BABY_EVENTS: Record<string, string> = {
-  ...Object.fromEntries(['cow', 'pig', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'mooshroom', 'rabbit', 'goat', 'ocelot', 'cat', 'wolf', 'panda', 'polar_bear', 'turtle', 'camel', 'sniffer'].map((t) => [`minecraft:${t}`, 'minecraft:ageable_set_baby'])),
-  ...Object.fromEntries(['zombie', 'husk', 'drowned', 'zombie_villager', 'zombie_pigman', 'fox'].map((t) => [`minecraft:${t}`, 'minecraft:as_baby'])),
+  ...Object.fromEntries(['cow', 'pig', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'mooshroom', 'rabbit', 'goat', 'ocelot', 'cat', 'wolf', 'panda', 'polar_bear', 'turtle', 'camel', 'sniffer', 'fox'].map((t) => [`minecraft:${t}`, 'minecraft:entity_born'])),
+  ...Object.fromEntries(['zombie', 'husk', 'drowned'].map((t) => [`minecraft:${t}`, 'minecraft:as_baby'])),
 };
 
 const short = (id: string) => id.replace(/^minecraft:/, '');
@@ -71,10 +73,13 @@ export function entityCommandCells(entities: SavedEntity[], o: EntityCommandOpti
     }
     return true;
   });
-  const close = (a: SavedEntity, b: SavedEntity) => a.type === b.type && a.name === b.name && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
+  const typeOf = (e: SavedEntity) => short(summonType(e.type));
+  // True when the selector written for `b` also matches `a`, which was summoned before it. Types and names are compared as the
+  // commands write them; without a name the selector has no name filter, so it matches entities of any name.
+  const close = (a: SavedEntity, b: SavedEntity) => typeOf(a) === typeOf(b) && (!b.name || nameArg(a.name ?? '') === nameArg(b.name)) && Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 0.6;
   let marked = false;
   usable.forEach((e, idx) => {
-    const type = short(e.type);
+    const type = typeOf(e);
     const baby = flag(e.raw, 'IsBaby');
     const babyEvent = baby ? BABY_EVENTS[e.type] : undefined;
     if (baby && !babyEvent) babyLost++;

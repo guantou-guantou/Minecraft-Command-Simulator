@@ -7,6 +7,9 @@ import { AIR, type World } from './world.ts';
 /** Blocks an entity can stand in: no collision box at all. From general Bedrock knowledge; the torch is measured (probe pack 03, C07). */
 const PASSABLE = /torch$|(^|_)sign$|button$|pressure_plate$|rail$|^redstone_wire$|^tripwire|^trip_wire$|^lever$|banner$|water$|lava$|^fire$|^soul_fire$|portal$|vine|^web$|coral_fan|coral$|seagrass|kelp|roots$|sprouts$|^wheat$|^carrots$|^potatoes$|^beetroot$|_stem$|^nether_wart$|^glow_lichen$|^sculk_vein$|^scaffolding$|^double_plant$|^sunflower$|^lilac$|^peony$|^rose_bush$/;
 
+/** Not counted as ground by spreadplayers. Leaves and carpet are measured (probe pack 11b, B02 and B04), the passable blocks are assumed. */
+export const isGround = (id: string): boolean => id !== AIR && !PASSABLE.test(id.replace(/^minecraft:/, '')) && !/leaves\d?$|carpet$/.test(id);
+
 const FULL: Box = { lo: [0, 0, 0], hi: [1, 1, 1] };
 
 function collisionBoxes(world: World, cell: Vec3, dim: Dimension): Box[] {
@@ -35,6 +38,20 @@ function collisionBoxes(world: World, cell: Vec3, dim: Dimension): Box[] {
   if (shape.kind === 'cube') return [FULL];
   // Fences and walls keep entities from jumping over them.
   return /_fence$|^fence$|_wall$/.test(name) ? shape.boxes.map((b) => ({ lo: [b.lo[0], 0, b.lo[2]], hi: [b.hi[0], 1.5, b.hi[2]] })) : shape.boxes;
+}
+
+/** The top of the highest collision box under pos, in the middle of its column, or null when there is none in the region. */
+export function groundUnder(world: World, pos: Vec3, dim: Dimension): number | null {
+  const [x, , z] = pos;
+  for (let y = Math.floor(pos[1]); y >= world.region.min[1]; y--) {
+    const cell: Vec3 = [Math.floor(x), y, Math.floor(z)];
+    if (!world.inRegion(cell)) continue;
+    const tops = collisionBoxes(world, cell, dim)
+      .filter((b) => cell[0] + b.lo[0] <= x && x <= cell[0] + b.hi[0] && cell[2] + b.lo[2] <= z && z <= cell[2] + b.hi[2] && y + b.hi[1] <= pos[1])
+      .map((b) => y + b.hi[1]);
+    if (tops.length) return Math.max(...tops);
+  }
+  return null;
 }
 
 /**

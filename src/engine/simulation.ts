@@ -53,7 +53,8 @@ export interface LineStat {
   leaves: number;
 }
 
-type Job = { tick: number; chain: Chain; idx: number } | { tick: number; pos: Vec3; dim?: Dimension };
+/** `passed` marks a chain block that waits for its delay after the block in front of it triggered it. */
+type Job = { tick: number; passed?: boolean } & ({ chain: Chain; idx: number } | { pos: Vec3; dim?: Dimension });
 
 const CHAIN_BLOCK = 'minecraft:chain_command_block';
 const key = (p: Vec3) => p.join(',');
@@ -360,7 +361,11 @@ export class Simulation {
   private cloned = (pos: Vec3, old: BlockData, dim: Dimension, waiting: number[] = []): void => {
     const data = this.blockAt(pos, dim)!;
     const active = (b: BlockData) => !!b.cb && b.cb.power === 'always_on' && COMMAND_BLOCK_MODE[b.id] !== undefined && b.id !== CHAIN_BLOCK;
-    const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim }));
+    // The structure stores only the ticks left. A chain block can only wait because the block in front of it triggered it, so its run is
+    // `passed` like the original one: it takes the same place in its tick and is dropped when the block becomes another kind
+    // (verified in game, probe pack 12b, P02 and P03).
+    const passed = data.id === CHAIN_BLOCK ? { passed: true } : {};
+    const stored = () => waiting.forEach((left) => this.enqueueOnce({ tick: this.tick + left, pos, dim, ...passed }));
     if (!active(old) && !active(data)) return stored();
     const cell = ck(pos, dim);
     this.queue = this.queue.filter((j) => !('pos' in j) || ck(j.pos, j.dim) !== cell);
@@ -369,12 +374,15 @@ export class Simulation {
     stored();
   };
 
-  /** Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. */
+  /**
+   * Without a signal a copied impulse or repeating block does not run, so only always active blocks and chain blocks count. Runs a block
+   * was waiting for as a chain block are not stored once it is another kind: the original would drop them (verified in game, probe pack 12b, P05).
+   */
   private waitingAt = (pos: Vec3, dim: Dimension): number[] => {
     const data = this.blockAt(pos, dim);
     if (!data || (data.id !== CHAIN_BLOCK && cbOf(data).power !== 'always_on')) return [];
     const cell = ck(pos, dim);
-    return this.queue.flatMap((j) => ('pos' in j && ck(j.pos, j.dim) === cell ? [Math.max(0, j.tick - this.tick)] : []));
+    return this.queue.flatMap((j) => ('pos' in j && ck(j.pos, j.dim) === cell && !(j.passed && data.id !== CHAIN_BLOCK) ? [Math.max(0, j.tick - this.tick)] : []));
   };
 
   private cancelVirtual(chain: Chain): void {
@@ -424,7 +432,7 @@ export class Simulation {
   nextStep(): Omit<StepInfo, 'kind' | 'ok' | 'skipped'> | null {
     if (!this.inTick) this.beginTick();
     if (this.jobsDone >= Number(this.world.gamerules.maxcommandchainlength)) return null;
-    const job = this.queue.find((j) => j.tick <= this.tick);
+    const job = this.queue[this.dueIndex()];
     if (!job) return null;
     if ('pos' in job) {
       const data = this.blockAt(job.pos, job.dim);
@@ -458,10 +466,19 @@ export class Simulation {
     this.inTick = true;
   }
 
+  /**
+   * Chain blocks whose delay ends in this tick run after the impulse and repeating blocks of the tick: a repeating block that keeps
+   * triggering a delayed chain gets in once more before the end of the chain can stop it (probe pack 12, A03 and A04).
+   */
+  private dueIndex(): number {
+    const i = this.queue.findIndex((j) => j.tick <= this.tick && !j.passed);
+    return i >= 0 ? i : this.queue.findIndex((j) => j.tick <= this.tick);
+  }
+
   /** The next job due in this tick, or null when the tick is done (or the chain limit cut it off). */
   private nextJob(): Job | null {
     const cap = Number(this.world.gamerules.maxcommandchainlength);
-    const i = this.queue.findIndex((j) => j.tick <= this.tick);
+    const i = this.dueIndex();
     if (i < 0) return null;
     if (++this.jobsDone > cap) {
       this.queue = this.queue.filter((j) => j.tick > this.tick);
@@ -499,7 +516,7 @@ export class Simulation {
       command = cb?.command ?? '';
       chain = d?.chain ?? null;
       index = d?.index ?? -1;
-      this.runBlock(job.pos, job.dim);
+      this.runBlock(job.pos, job.dim, job.passed);
       ok = this.rt(job.pos, job.dim).last;
     } else {
       this.runVirtual(job.chain, job.idx);
@@ -563,13 +580,15 @@ export class Simulation {
   /** Triggers the next chain block. Without a delay it runs right away, before any other block that is due: a chain runs to its end before the next one starts (verified in game, probe pack 04). */
   private passSignal(job: Job): void {
     if (job.tick <= this.tick) this.queue.unshift(job);
-    else this.queue.push(job);
+    else this.queue.push({ ...job, passed: true });
   }
 
-  private runBlock(pos: Vec3, dim?: Dimension): void {
+  private runBlock(pos: Vec3, dim?: Dimension, passed = false): void {
     const data = this.blockAt(pos, dim);
     const mode = data && COMMAND_BLOCK_MODE[data.id];
     if (!data || !mode) return;
+    // A waiting chain block that setblock turned into another kind forgets the runs it was waiting for (probe pack 12, A05). Only what it is when the delay ends counts: turned back in time, it runs (pack 12b, P04).
+    if (passed && mode !== 'cha') return;
     const cb = cbOf(data);
     const rt = this.rt(pos, dim);
     if (!this.enabled(cb.line)) return;

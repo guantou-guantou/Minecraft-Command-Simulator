@@ -1,11 +1,11 @@
 import { EFFECT_IDS } from '../language/ids.generated.ts';
 import { syntax, trace } from './args.ts';
 import { applyInstant } from './health-commands.ts';
-import { GAMERULE_DEFAULTS, isIntRule } from './gamerules.ts';
+import { GAMERULE_DEFAULTS, isIntRule, listGamerules } from './gamerules.ts';
 import { parseJson, renderRawtext } from './rawtext.ts';
 import type { Cmd } from './registry.ts';
 import { resolveTargets } from './selector.ts';
-import { CommandError, feedback, label, type Env } from './types.ts';
+import { CommandError, feedback, label, shownName, typedFeedback, type Env } from './types.ts';
 
 const failed = (m: string) => new CommandError('failed', m);
 
@@ -24,6 +24,8 @@ function effectId(text: string | undefined): string {
   if (!EFFECTS.has(id)) throw syntax(`Unknown effect "${text}"`);
   return id;
 }
+
+const effectName = (id: string) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
 function intRange(text: string | undefined, what: string, fallback: number, lo: number, hi: number): number {
   if (text === undefined) return fallback;
@@ -48,6 +50,7 @@ export function effect({ tokens, ctx, env }: Cmd): number {
       if (!ids.length) continue;
       for (const id of ids) delete e.effects[id];
       env.emit({ type: 'change', tick: env.tick, line: env.line, target: label(e), what: `cleared effect(s) ${ids.join(', ')}` });
+      if (!only) feedback(env, `Took all effects from ${shownName(e)}`);
       n++;
     }
     if (!n) trace(env, ctx, 'effect clear: the targets have no such effect', 'failed');
@@ -85,6 +88,7 @@ export function effect({ tokens, ctx, env }: Cmd): number {
       type: 'change', tick: env.tick, line: env.line, target: label(e),
       what: `effect ${id} amplifier ${amplifier}, ${seconds === null ? 'infinite' : `${seconds}s`}${hide === 'true' ? ', particles hidden' : ''}`,
     });
+    if (seconds !== null) feedback(env, `Gave ${effectName(id)} * ${amplifier} to ${shownName(e)} for ${seconds} seconds`);
     n++;
   }
   if (!n) trace(env, ctx, 'effect: nothing was changed', 'failed');
@@ -93,11 +97,14 @@ export function effect({ tokens, ctx, env }: Cmd): number {
 
 export function gamerule({ tokens, ctx, env }: Cmd): number {
   const raw = tokens[1]?.text;
-  if (!raw) throw new CommandError('unimplemented', 'Listing all game rules is not implemented; name a rule, for example /gamerule pvp');
+  if (!raw) {
+    typedFeedback(env, listGamerules(env.world.gamerules));
+    return 1;
+  }
   const rule = raw.toLowerCase();
   if (!(rule in GAMERULE_DEFAULTS)) throw syntax(`Unknown game rule "${raw}"`);
   if (tokens[2] === undefined) {
-    feedback(env, `${rule} = ${env.world.gamerules[rule]}`);
+    typedFeedback(env, `${rule} = ${env.world.gamerules[rule]}`);
     return 1;
   }
   if (tokens[3]) throw syntax(`gamerule: unexpected argument "${tokens[3].text}"`);
@@ -146,5 +153,6 @@ export function titleraw({ src, tokens, ctx, env }: Cmd): number {
   for (const p of players) {
     env.emit({ type: 'screen', tick: env.tick, line: env.line, to: p.name ?? label(p), slot: slot as 'title', text });
   }
+  feedback(env, 'Titleraw command successfully executed');
   return players.length;
 }

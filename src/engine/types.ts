@@ -85,7 +85,7 @@ export interface Entity {
 }
 
 export type SimEvent =
-  | { type: 'chat'; kind: 'say' | 'error' | 'system' | 'plain'; tick: number; line: number; sender: string | null; text: string; to?: string; /** An error of a command block: the game writes it to the block's last output only, not to the chat. */ block?: true }
+  | { type: 'chat'; kind: 'say' | 'error' | 'system' | 'plain'; tick: number; line: number; sender: string | null; text: string; to?: string; /** Output of a command block that the game writes to the block's last output only, not to the chat: errors and a few receipts. */ block?: true }
   | { type: 'screen'; tick: number; line: number; to: string; slot: 'title' | 'subtitle' | 'actionbar' | 'clear' | 'reset' | 'times'; text: string }
   | { type: 'effect'; kind: 'particle'; tick: number; line: number; id: string; pos: Vec3 }
   | { type: 'trace'; tick: number; line: number; branch: string | null; status: Status | null; message: string }
@@ -143,6 +143,11 @@ export class CommandError extends Error {
 
 /** The name command feedback uses: the name tag, else the type in words (the game prints the translated type). */
 export const shownName = (e: Entity): string => e.name ?? e.type.replace(/^minecraft:/, '').split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+
+/** Output the chat shows when a player typed the command, while a command block keeps it as its last output (probe pack 10, A and C). */
+export function typedFeedback(env: Env, text: string): void {
+  if (env.world.gamerules.sendcommandfeedback !== false) env.emit({ type: 'chat', kind: 'system', tick: env.tick, line: env.line, sender: null, text, ...(env.source === 'block' ? { block: true as const } : {}) });
+}
 
 /** The output of a command, as the chat shows it. The simulation adds the `[!: ...]` form for command blocks. */
 export function feedback(env: Env, text: string): void {

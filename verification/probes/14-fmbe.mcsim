@@ -1,0 +1,182 @@
+# 游戏内核对 · 探测包 14：FMBE（动画的求值顺序、EX 版的拉伸）
+#
+# 可以粘贴到任何地方（只用相对坐标）。结果要看画面，不看聊天栏：每组截图。运行和填写方法见同名 .md 文件。
+# 从 z- 往 z+ 有 3 个按钮：A 求值顺序、B EX 版拉伸、清理。
+
+region(from=(-16, -64, -16), to=(66, 319, 61))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 31))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：同一刻里几个动画谁先求值 ----------
+block(type=white_wool, pos=(2, 0, 5))
+block(type=yellow_wool, pos=(3, 0, 5))
+block(type=orange_wool, pos=(4, 0, 5))
+block(type=red_wool, pos=(5, 0, 5))
+block(type=white_wool, pos=(2, 0, 8))
+block(type=yellow_wool, pos=(3, 0, 8))
+block(type=orange_wool, pos=(4, 0, 8))
+block(type=red_wool, pos=(5, 0, 8))
+block(type=white_wool, pos=(2, 0, 11))
+block(type=yellow_wool, pos=(3, 0, 11))
+block(type=orange_wool, pos=(4, 0, 11))
+block(type=red_wool, pos=(5, 0, 11))
+block(type=white_wool, pos=(16, 0, 5))
+block(type=yellow_wool, pos=(17, 0, 5))
+block(type=orange_wool, pos=(18, 0, 5))
+block(type=red_wool, pos=(19, 0, 5))
+block(type=white_wool, pos=(16, 0, 8))
+block(type=yellow_wool, pos=(17, 0, 8))
+block(type=orange_wool, pos=(18, 0, 8))
+block(type=red_wool, pos=(19, 0, 8))
+block(type=white_wool, pos=(16, 0, 11))
+block(type=yellow_wool, pos=(17, 0, 11))
+block(type=orange_wool, pos=(18, 0, 11))
+block(type=red_wool, pos=(19, 0, 11))
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain order(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=fox,dx=35,dy=6,dz=14]
+    cb(delay=25)
+    /summon fox ~-4 ~-0.5 ~3 0 0 minecraft:as_adult "o0a"
+    /summon fox ~-5 ~-0.5 ~6 0 0 minecraft:as_adult "o0b"
+    /summon fox ~-6 ~-0.5 ~9 0 0 minecraft:as_adult "o0c"
+    /summon fox ~7 ~-0.5 ~3 0 0 minecraft:as_adult "o1a"
+    /summon fox ~6 ~-0.5 ~6 0 0 minecraft:as_adult "o1b"
+    /summon fox ~5 ~-0.5 ~9 0 0 minecraft:as_adult "o1c"
+    cb(delay=5)
+    /replaceitem entity @e[type=fox,name="o0a"] slot.weapon.mainhand 0 gold_block
+    /effect @e[type=fox,name="o0a"] slowness 9999 255 true
+    /effect @e[type=fox,name="o0a"] invisibility 9999 0 true
+    /tag @e[type=fox,name="o0a"] add vp14o
+    /tag @e[type=fox,name="o0a"] add vp14g0
+    /replaceitem entity @e[type=fox,name="o0b"] slot.weapon.mainhand 0 diamond_block
+    /effect @e[type=fox,name="o0b"] slowness 9999 255 true
+    /effect @e[type=fox,name="o0b"] invisibility 9999 0 true
+    /tag @e[type=fox,name="o0b"] add vp14o
+    /tag @e[type=fox,name="o0b"] add vp14g0
+    /replaceitem entity @e[type=fox,name="o0c"] slot.weapon.mainhand 0 emerald_block
+    /effect @e[type=fox,name="o0c"] slowness 9999 255 true
+    /effect @e[type=fox,name="o0c"] invisibility 9999 0 true
+    /tag @e[type=fox,name="o0c"] add vp14o
+    /tag @e[type=fox,name="o0c"] add vp14g0
+    /replaceitem entity @e[type=fox,name="o1a"] slot.weapon.mainhand 0 gold_block
+    /effect @e[type=fox,name="o1a"] slowness 9999 255 true
+    /effect @e[type=fox,name="o1a"] invisibility 9999 0 true
+    /tag @e[type=fox,name="o1a"] add vp14o
+    /tag @e[type=fox,name="o1a"] add vp14g1
+    /replaceitem entity @e[type=fox,name="o1b"] slot.weapon.mainhand 0 diamond_block
+    /effect @e[type=fox,name="o1b"] slowness 9999 255 true
+    /effect @e[type=fox,name="o1b"] invisibility 9999 0 true
+    cb(facing=north)
+    /tag @e[type=fox,name="o1b"] add vp14o
+    cb(facing=west)
+    /tag @e[type=fox,name="o1b"] add vp14g1
+    /replaceitem entity @e[type=fox,name="o1c"] slot.weapon.mainhand 0 emerald_block
+    /effect @e[type=fox,name="o1c"] slowness 9999 255 true
+    /effect @e[type=fox,name="o1c"] invisibility 9999 0 true
+    /tag @e[type=fox,name="o1c"] add vp14o
+    /tag @e[type=fox,name="o1c"] add vp14g1
+    cb(delay=5)
+    /playanimation @e[tag=vp14o] animation.player.sleeping none 0 "" controller.animation.fox.move
+    /playanimation @e[tag=vp14o] animation.creeper.swelling none 0 "v.xbasepos=v.xbasepos??0;v.ybasepos=v.ybasepos??0;v.zbasepos=v.zbasepos??0;v.xpos=v.xpos??0;v.ypos=v.ypos??0;v.zpos=v.zpos??0;v.xrot=v.xrot??0;v.yrot=v.yrot??0;v.zrot=v.zrot??0;v.scale=v.scale??1;v.xzscale=v.xzscale??1;v.yscale=v.yscale??1;v.swelling_scale1=2.1385*math.sqrt(v.xzscale*v.scale);v.swelling_scale2=2.1385*math.sqrt(v.yscale*v.scale);" wiki.scale
+    /playanimation @e[tag=vp14o] animation.ender_dragon.neck_head_movement none 0 "v.head_rotation_x=0;v.head_rotation_y=0;v.head_rotation_z=0;v.head_position_x=(v.xbasepos*0.433875)*math.sqrt(v.xzscale*v.scale);v.head_position_y=(10.05185375+v.ybasepos*0.467625)*math.sqrt(v.yscale*v.scale);v.head_position_z=(17.108-v.zbasepos*0.433875)*math.sqrt(v.xzscale*v.scale);" wiki.shift_pos
+    /playanimation @e[tag=vp14o] animation.warden.move none 0 "v.body_x_rot=90+v.xrot;v.body_z_rot=90+v.yrot;" wiki.xrot
+    /playanimation @e[tag=vp14o] animation.player.attack.rotations none 0 "v.attack_body_rot_y=-v.zrot;" wiki.zrot
+    /playanimation @e[tag=vp14o] animation.parrot.moving none 0 "v.wing_flap=(16-v.xpos)*3.3333333;" wiki.xpos
+    /playanimation @e[tag=vp14o] animation.minecart.move.v1.0 none 0 "v.rail_offset.x=0;v.rail_offset.y=1.6485+v.ypos/16;v.rail_offset.z=0;" wiki.ypos
+    /playanimation @e[tag=vp14o] animation.parrot.dance none 0 "v.dance.x=-v.zpos;v.dance.y=0;" wiki.zpos
+    /playanimation @e[type=fox,tag=vp14g0] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.vc=v.vn;" vp14.c
+    /playanimation @e[type=fox,tag=vp14g0] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.va=v.vn;" vp14.a
+    /playanimation @e[type=fox,tag=vp14g0] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.vb=v.vn;" vp14.b
+    /playanimation @e[type=fox,tag=vp14g1] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.vb=v.vn;" vp14.b
+    /playanimation @e[type=fox,tag=vp14g1] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.vc=v.vn;" vp14.c
+    /playanimation @e[type=fox,tag=vp14g1] animation.player.attack.positions none 0 "v.vn=((v.vt??-1)==q.life_time)?(v.vn??0)+1:1;v.vt=q.life_time;v.va=v.vn;" vp14.a
+    /playanimation @e[type=fox,name="o0a"] animation.player.attack.positions none 0 "v.xpos=16*(v.va??0);" wiki:setvariable
+    /playanimation @e[type=fox,name="o0b"] animation.player.attack.positions none 0 "v.xpos=16*(v.vb??0);" wiki:setvariable
+    /playanimation @e[type=fox,name="o0c"] animation.player.attack.positions none 0 "v.xpos=16*(v.vc??0);" wiki:setvariable
+    /playanimation @e[type=fox,name="o1a"] animation.player.attack.positions none 0 "v.xpos=16*(v.va??0);" wiki:setvariable
+    /playanimation @e[type=fox,name="o1b"] animation.player.attack.positions none 0 "v.xpos=16*(v.vb??0);" wiki:setvariable
+    /playanimation @e[type=fox,name="o1c"] animation.player.attack.positions none 0 "v.xpos=16*(v.vc??0);" wiki:setvariable
+    /tellraw @a {"rawtext":[{"text":"A 组：截图。左边一组启动顺序是 c、a、b，右边一组是 b、c、a；金块=a，钻石块=b，绿宝石块=c"}]}
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：EX 版 FMBE 的拉伸 ----------
+fill(type=glass, from=(2, 0, 20), to=(4, 0, 22))
+fill(type=glass, from=(7, 0, 20), to=(9, 0, 22))
+fill(type=glass, from=(12, 0, 20), to=(14, 0, 22))
+fill(type=glass, from=(17, 0, 20), to=(19, 0, 22))
+fill(type=glass, from=(22, 0, 20), to=(24, 0, 22))
+fill(type=glass, from=(27, 0, 20), to=(29, 0, 22))
+block(type=stone_button, pos=(0, 2, 16), states=["facing_direction"=1])
+chain extend(pos=(0, 1, 16), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /execute positioned ~-5 ~ ~2 run kill @e[type=fox,dx=35,dy=6,dz=14]
+    cb(delay=25)
+    /summon fox ~-3 ~-0.5 ~5 0 0 minecraft:as_adult "e1"
+    /summon fox ~1 ~-0.5 ~5 0 0 minecraft:as_adult "e2"
+    /summon fox ~5 ~-0.5 ~5 0 0 minecraft:as_adult "e3"
+    /summon fox ~9 ~-0.5 ~5 0 0 minecraft:as_adult "e4"
+    /summon fox ~13 ~-0.5 ~5 0 0 minecraft:as_adult "e5"
+    /summon fox ~17 ~-0.5 ~5 0 0 minecraft:as_adult "e6"
+    cb(delay=5)
+    /replaceitem entity @e[type=fox,name="e1"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e1"] slowness 9999 255 true
+    /effect @e[type=fox,name="e1"] invisibility 9999 0 true
+    /tag @e[type=fox,name="e1"] add vp14e
+    /replaceitem entity @e[type=fox,name="e2"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e2"] slowness 9999 255 true
+    /effect @e[type=fox,name="e2"] invisibility 9999 0 true
+    /tag @e[type=fox,name="e2"] add vp14e
+    /replaceitem entity @e[type=fox,name="e3"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e3"] slowness 9999 255 true
+    /effect @e[type=fox,name="e3"] invisibility 9999 0 true
+    /tag @e[type=fox,name="e3"] add vp14e
+    /replaceitem entity @e[type=fox,name="e4"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e4"] slowness 9999 255 true
+    /effect @e[type=fox,name="e4"] invisibility 9999 0 true
+    /tag @e[type=fox,name="e4"] add vp14e
+    /replaceitem entity @e[type=fox,name="e5"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e5"] slowness 9999 255 true
+    /effect @e[type=fox,name="e5"] invisibility 9999 0 true
+    /tag @e[type=fox,name="e5"] add vp14e
+    /replaceitem entity @e[type=fox,name="e6"] slot.weapon.mainhand 0 grass_block
+    /effect @e[type=fox,name="e6"] slowness 9999 255 true
+    /effect @e[type=fox,name="e6"] invisibility 9999 0 true
+    cb(facing=north)
+    /tag @e[type=fox,name="e6"] add vp14e
+    cb(facing=west, delay=5)
+    /playanimation @e[tag=vp14e] animation.player.sleeping _ 0 "v.xpos=v.xpos??0;v.ypos=v.ypos??0;v.zpos=v.zpos??0;v.xrot=v.xrot??0;v.yrot=v.yrot??0;v.zrot=v.zrot??0;v.scale=v.scale??1;v.extend_scale=v.extend_scale??1;v.extend_xrot=v.extend_xrot??-90;v.extend_yrot=v.extend_yrot??0;v.xbasepos=v.xbasepos??0;v.ybasepos=v.ybasepos??0;v.zbasepos=v.zbasepos??0;v.F.r5=-math.sin(v.xrot);v.F.r2=-math.sin(v.yrot);v.F.r3=-math.sin(v.zrot);v.F.r4=math.cos(v.zrot);v.F.r8=math.cos(v.yrot);v.F.r0=-v.F.r5*v.F.r2*v.F.r3+v.F.r8*v.F.r4;v.F.r1=-v.F.r5*v.F.r2*v.F.r4-v.F.r8*v.F.r3;v.F.r6=-v.F.r5*v.F.r8*v.F.r3-v.F.r2*v.F.r4;v.F.r7=-v.F.r5*v.F.r8*v.F.r4+v.F.r2*v.F.r3;v.F.r2=v.F.r2*math.cos(v.xrot);v.F.r3=v.F.r3*math.cos(v.xrot);v.F.r4=v.F.r4*math.cos(v.xrot);v.F.r8=v.F.r8*math.cos(v.xrot);v.F.e0=math.cos(v.extend_yrot);v.F.e4=math.cos(v.extend_xrot);v.F.e5=-math.sin(v.extend_xrot);v.F.e6=math.sin(v.extend_yrot);v.F.e1=v.F.e5*v.F.e6;v.F.e2=-v.F.e4*v.F.e6;v.F.e7=-v.F.e5*v.F.e0;v.F.e8=v.F.e4*v.F.e0;v.F.p0=v.F.r0*v.F.e0+v.F.r2*v.F.e6;v.F.p1=v.F.r0*v.F.e1+v.F.r1*v.F.e4+v.F.r2*v.F.e7;v.F.p2=v.F.r0*v.F.e2+v.F.r1*v.F.e5+v.F.r2*v.F.e8;v.F.p3=v.F.r3*v.F.e0+v.F.r5*v.F.e6;v.F.p4=v.F.r3*v.F.e1+v.F.r4*v.F.e4+v.F.r5*v.F.e7;v.F.p5=v.F.r3*v.F.e2+v.F.r4*v.F.e5+v.F.r5*v.F.e8;v.F.p6=v.F.r6*v.F.e0+v.F.r8*v.F.e6;v.F.p7=v.F.r6*v.F.e1+v.F.r7*v.F.e4+v.F.r8*v.F.e7;v.F.p8=v.F.r6*v.F.e2+v.F.r7*v.F.e5+v.F.r8*v.F.e8;" controller.animation.fox.move
+    /playanimation @e[tag=vp14e] animation.creeper.swelling _ 0 "v.swelling_scale2=v.extend_scale*(v.swelling_scale1=(v.F.s=math.sqrt(32/7*v.scale)));" wiki.fmbe.3d_blocks.anim1
+    /playanimation @e[tag=vp14e] animation.ender_dragon.neck_head_movement _ 0 "v.head_position_x=-16/v.F.s*((v.xpos-1)*v.F.p1+(v.ypos-1/128)*v.F.p4+v.zpos*v.F.p7+(v.xbasepos*v.F.e1+(v.ybasepos+10/7)*v.extend_scale*v.F.e4+(v.zbasepos-16/7)*v.F.e7)*v.scale);v.head_position_y=16/v.F.s*(((v.xpos-1)*v.F.p2+(v.ypos-1/128)*v.F.p5+v.zpos*v.F.p8)/v.extend_scale+(v.xbasepos*v.F.e2+(v.ybasepos+10/7)*v.extend_scale*v.F.e5+(v.zbasepos-16/7)*v.F.e8)*v.scale);v.head_position_z=16/v.F.s*((v.xpos-1)*v.F.p0+(v.ypos-1/128)*v.F.p3+v.zpos*v.F.p6+(v.xbasepos*v.F.e0+(v.zbasepos-16/7)*v.F.e6)*v.scale);v.head_rotation_x=v.F.e6?math.atan2(0,-v.F.e6):math.atan2(-v.F.e8,v.F.e5);v.head_rotation_y=math.asin(-v.F.e0);v.head_rotation_z=v.F.e6?math.atan2(-v.F.e2,-v.F.e1):0;" wiki.fmbe.3d_blocks.anim2
+    /playanimation @e[tag=vp14e] animation.warden.move _ 0 "v.body_x_rot=v.F.p5||v.F.p3?math.atan2(v.F.p5,-v.F.p3):math.atan2(-v.F.p0,-v.F.p2);v.body_z_rot=v.F.p5||v.F.p3?math.atan2(-v.F.p1,v.F.p7):0;" wiki.fmbe.3d_blocks.anim3
+    /playanimation @e[tag=vp14e] animation.player.attack.rotations _ 0 "v.attack_body_rot_y=math.asin(-v.F.p4);" wiki.fmbe.3d_blocks.anim4
+    /playanimation @e[type=fox,name="e2"] animation.player.attack.positions none 0 "v.extend_scale=2;" wiki:setvariable
+    /playanimation @e[type=fox,name="e3"] animation.player.attack.positions none 0 "v.extend_scale=2;v.extend_xrot=45;" wiki:setvariable
+    /playanimation @e[type=fox,name="e4"] animation.player.attack.positions none 0 "v.extend_scale=2;v.extend_xrot=0;" wiki:setvariable
+    /playanimation @e[type=fox,name="e5"] animation.player.attack.positions none 0 "v.extend_scale=2;v.extend_yrot=90;" wiki:setvariable
+    /playanimation @e[type=fox,name="e6"] animation.player.attack.positions none 0 "v.extend_scale=0.5;v.extend_xrot=45;" wiki:setvariable
+    /tellraw @a {"rawtext":[{"text":"B 组：从 x- 往 x+ 1 不拉伸；2 extend_scale=2，朝向默认；3 extend_scale=2，extend_xrot=45；4 extend_scale=2，extend_xrot=0；5 extend_scale=2，extend_yrot=90；6 extend_scale=0.5，extend_xrot=45"}]}
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：清理 ----------
+block(type=stone_button, pos=(0, 2, 27), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 27), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /execute positioned ~-2 ~-1 ~-27 run kill @e[type=fox,dx=35,dy=8,dz=30]
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

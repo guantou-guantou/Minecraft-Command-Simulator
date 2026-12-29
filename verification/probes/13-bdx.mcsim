@@ -1,0 +1,169 @@
+# 游戏内核对 · 探测包 13：BDX 导入
+#
+# 不要直接导入这个脚本：在模拟器里导出成 .bdx，再用 BDX 导入器放进游戏。步骤见同名 .md 文件。
+# 可以粘贴到任何地方（只用相对坐标）。从北往南 3 个按钮：A 方块和命令方块、B 实体转命令、清理。
+
+region(from=(-16, -64, -16), to=(66, 319, 51))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 21))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：方块、容器和命令方块 ----------
+block(type=stone, pos=(1, 1, 4))
+block(type=oak_stairs, pos=(3, 1, 4), states=["weirdo_direction"=3,"upside_down_bit"=true])
+block(type=trapdoor, pos=(5, 1, 4), states=["direction"=2,"open_bit"=true,"upside_down_bit"=true])
+block(type=oak_log, pos=(7, 1, 4), states=["pillar_axis"="x"])
+block(type=smooth_stone_slab, pos=(9, 1, 4), states=["minecraft:vertical_half"="top"])
+block(type=lever, pos=(11, 1, 4), states=["lever_direction"="up_north_south","open_bit"=true])
+block(type=barrel, pos=(13, 1, 4), states=["facing_direction"=4])
+block(type=furnace, pos=(15, 1, 4), states=["minecraft:cardinal_direction"="east"])
+block(type=white_wool, pos=(17, 1, 4))
+block(type=unpowered_repeater, pos=(19, 1, 4), states=["repeater_delay"=2,"minecraft:cardinal_direction"="west"])
+block(type=oak_leaves, pos=(21, 1, 4), states=["persistent_bit"=true])
+block(type=end_rod, pos=(23, 1, 4), states=["facing_direction"=2])
+block(type=chest, pos=(1, 1, 6))
+item(target=(1, 1, 6), slot=slot.container, index=0, type=diamond, count=5)
+item(target=(1, 1, 6), slot=slot.container, index=13, type=iron_sword)
+item(target=(1, 1, 6), slot=slot.container, index=26, type=apple, count=64)
+block(type=standing_sign, pos=(4, 1, 6), states=["ground_sign_direction"=8], nbt={id:"Sign",FrontText:{Text:"第一行\n第二行 A1"},BackText:{Text:"背面"}})
+chain cond(pos=(9, 1, 6), facing=up):
+    cb(mode=imp, power=needs_redstone, conditional=true)
+    /say vp13
+chain loop(pos=(11, 1, 6), facing=east):
+    cb(mode=rep, power=always_on)
+    /scoreboard players add t1 vp_n 1
+    /scoreboard players add t2 vp_n 1
+chain slow(pos=(15, 1, 6), facing=east):
+    cb(mode=rep, power=always_on, delay=10)
+    /scoreboard players add t3 vp_n 1
+chain idle(pos=(18, 1, 6), facing=east):
+    cb(mode=rep, power=needs_redstone)
+    /scoreboard players add t4 vp_n 1
+chain text(pos=(21, 1, 6), facing=east):
+    cb(mode=rep, power=always_on)
+    /execute unless entity @e[name="没有 这个",c=1] run scoreboard players add t5 vp_n 1
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain blocks(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /scoreboard players set t1 vp_n 0
+    /scoreboard players set t2 vp_n 0
+    /scoreboard players set t3 vp_n 0
+    /scoreboard players set t4 vp_n 0
+    /scoreboard players set t5 vp_n 0
+    /scoreboard players set ok vp_n 0
+    /scoreboard players set bad vp_n 0
+    cb(delay=41)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /execute if block ~-13 ~ ~2 stone run scoreboard players add ok vp_n 1
+    /execute if block ~-12 ~ ~2 oak_stairs ["weirdo_direction"=3,"upside_down_bit"=true] run scoreboard players add ok vp_n 1
+    /execute if block ~-11 ~ ~2 trapdoor ["direction"=2,"open_bit"=true,"upside_down_bit"=true] run scoreboard players add ok vp_n 1
+    /execute if block ~-10 ~ ~2 oak_log ["pillar_axis"="x"] run scoreboard players add ok vp_n 1
+    /execute if block ~-9 ~ ~2 smooth_stone_slab ["minecraft:vertical_half"="top"] run scoreboard players add ok vp_n 1
+    /execute if block ~-8 ~ ~2 lever ["lever_direction"="up_north_south","open_bit"=true] run scoreboard players add ok vp_n 1
+    /execute if block ~-7 ~ ~2 barrel ["facing_direction"=4] run scoreboard players add ok vp_n 1
+    /execute if block ~-6 ~ ~2 furnace ["minecraft:cardinal_direction"="east"] run scoreboard players add ok vp_n 1
+    /execute if block ~-5 ~ ~2 white_wool run scoreboard players add ok vp_n 1
+    /execute if block ~-4 ~ ~2 unpowered_repeater ["repeater_delay"=2,"minecraft:cardinal_direction"="west"] run scoreboard players add ok vp_n 1
+    /execute if block ~-3 ~ ~2 oak_leaves ["persistent_bit"=true] run scoreboard players add ok vp_n 1
+    /execute if block ~-2 ~ ~2 end_rod ["facing_direction"=2] run scoreboard players add ok vp_n 1
+    /execute if block ~-25 ~ ~4 chest run scoreboard players add ok vp_n 1
+    /execute if block ~-18 ~ ~4 command_block ["facing_direction"=1,"conditional_bit"=true] run scoreboard players add ok vp_n 1
+    /execute if block ~-17 ~ ~4 repeating_command_block ["facing_direction"=5,"conditional_bit"=false] run scoreboard players add ok vp_n 1
+    /execute if score t1 vp_n matches 1.. run scoreboard players add ok vp_n 1
+    /execute if score t2 vp_n matches 1.. run scoreboard players add ok vp_n 1
+    /execute if score t3 vp_n matches 3..6 run scoreboard players add ok vp_n 1
+    /execute if score t4 vp_n matches 0 run scoreboard players add ok vp_n 1
+    /execute if score t5 vp_n matches 1.. run scoreboard players add ok vp_n 1
+    /execute unless block ~-33 ~ ~2 stone run tellraw @a {"rawtext":[{"text":"A01 不对：stone"}]}
+    cb(facing=north)
+    /execute unless block ~-32 ~ ~2 oak_stairs ["weirdo_direction"=3,"upside_down_bit"=true] run tellraw @a {"rawtext":[{"text":"A02 不对：oak_stairs"}]}
+    cb(facing=west)
+    /execute unless block ~-30 ~ ~3 trapdoor ["direction"=2,"open_bit"=true,"upside_down_bit"=true] run tellraw @a {"rawtext":[{"text":"A03 不对：trapdoor"}]}
+    /execute unless block ~-27 ~ ~3 oak_log ["pillar_axis"="x"] run tellraw @a {"rawtext":[{"text":"A04 不对：oak_log"}]}
+    /execute unless block ~-24 ~ ~3 smooth_stone_slab ["minecraft:vertical_half"="top"] run tellraw @a {"rawtext":[{"text":"A05 不对：smooth_stone_slab"}]}
+    /execute unless block ~-21 ~ ~3 lever ["lever_direction"="up_north_south","open_bit"=true] run tellraw @a {"rawtext":[{"text":"A06 不对：lever"}]}
+    /execute unless block ~-18 ~ ~3 barrel ["facing_direction"=4] run tellraw @a {"rawtext":[{"text":"A07 不对：barrel"}]}
+    /execute unless block ~-15 ~ ~3 furnace ["minecraft:cardinal_direction"="east"] run tellraw @a {"rawtext":[{"text":"A08 不对：furnace"}]}
+    /execute unless block ~-12 ~ ~3 white_wool run tellraw @a {"rawtext":[{"text":"A09 不对：white_wool"}]}
+    /execute unless block ~-9 ~ ~3 unpowered_repeater ["repeater_delay"=2,"minecraft:cardinal_direction"="west"] run tellraw @a {"rawtext":[{"text":"A10 不对：unpowered_repeater"}]}
+    /execute unless block ~-6 ~ ~3 oak_leaves ["persistent_bit"=true] run tellraw @a {"rawtext":[{"text":"A11 不对：oak_leaves"}]}
+    /execute unless block ~-3 ~ ~3 end_rod ["facing_direction"=2] run tellraw @a {"rawtext":[{"text":"A12 不对：end_rod"}]}
+    /execute unless block ~-24 ~ ~5 chest run tellraw @a {"rawtext":[{"text":"A13 不对：箱子"}]}
+    /execute unless block ~-15 ~ ~5 command_block ["facing_direction"=1,"conditional_bit"=true] run tellraw @a {"rawtext":[{"text":"A14 不对：脉冲、有条件的命令方块"}]}
+    /execute unless block ~-12 ~ ~5 repeating_command_block ["facing_direction"=5,"conditional_bit"=false] run tellraw @a {"rawtext":[{"text":"A15 不对：循环命令方块"}]}
+    /execute unless score t1 vp_n matches 1.. run tellraw @a {"rawtext":[{"text":"A16 不对：命令方块里的指令（循环，保持开启）运行过"}]}
+    /execute unless score t2 vp_n matches 1.. run tellraw @a {"rawtext":[{"text":"A17 不对：接在后面的连锁方块运行过"}]}
+    /execute unless score t3 vp_n matches 3..6 run tellraw @a {"rawtext":[{"text":"A18 不对：循环方块的延迟 10：40 刻里 3 到 6 次"}]}
+    /execute unless score t4 vp_n matches 0 run tellraw @a {"rawtext":[{"text":"A19 不对：需要红石的循环方块没有自己运行"}]}
+    /execute unless score t5 vp_n matches 1.. run tellraw @a {"rawtext":[{"text":"A20 不对：中文和引号：指令完整"}]}
+    /replaceitem block ~-16 ~ ~5 slot.container 0 keep barrier
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A21 不对：箱子第 0 格是空的，应该有 diamond"}]}
+    /replaceitem block ~-14 ~ ~5 slot.container 13 keep barrier
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A22 不对：箱子第 13 格是空的，应该有 iron_sword"}]}
+    /replaceitem block ~-12 ~ ~5 slot.container 26 keep barrier
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"A23 不对：箱子第 26 格是空的，应该有 apple"}]}
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"A 组：20 项里符合 "},{"score":{"name":"ok","objective":"vp_n"}},{"text":" 项（箱子的 3 项只在不对时打印）"}]}
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：实体转命令（先按结构外侧那个按钮召唤） ----------
+show = ent(type=armor_stand, pos=(4.5, 1, 13.5), name="展示 1", rot=(90, 0), tags=["bdx1", "bdx2"])
+item(target=show, slot=slot.weapon.mainhand, type=diamond_sword)
+item(target=show, slot=slot.armor.head, type=iron_helmet)
+twin1 = ent(type=armor_stand, pos=(8.5, 1, 13.5), name=twin, tags=["ta"])
+twin2 = ent(type=armor_stand, pos=(8.5, 1, 13.5), name=twin, tags=["tb"])
+plain = ent(type=armor_stand, pos=(12.5, 1, 13.5), tags=["noname"])
+block(type=stone_button, pos=(0, 2, 10), states=["facing_direction"=1])
+chain ents(pos=(0, 1, 10), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /scoreboard players set ok vp_n 0
+    /execute positioned ~11 ~ ~3 if entity @e[type=armor_stand,name="展示 1",tag=bdx1,tag=bdx2,r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~10 ~ ~3 unless entity @e[type=armor_stand,name="展示 1",tag=bdx1,tag=bdx2,r=30] run tellraw @a {"rawtext":[{"text":"B01 不对：盔甲架：名字和标签"}]}
+    /execute positioned ~9 ~ ~3 if entity @e[type=armor_stand,name="展示 1",hasitem={item=diamond_sword,location=slot.weapon.mainhand},r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~8 ~ ~3 unless entity @e[type=armor_stand,name="展示 1",hasitem={item=diamond_sword,location=slot.weapon.mainhand},r=30] run tellraw @a {"rawtext":[{"text":"B02 不对：盔甲架：手里的钻石剑"}]}
+    /execute positioned ~7 ~ ~3 if entity @e[type=armor_stand,name="展示 1",hasitem={item=iron_helmet,location=slot.armor.head},r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~6 ~ ~3 unless entity @e[type=armor_stand,name="展示 1",hasitem={item=iron_helmet,location=slot.armor.head},r=30] run tellraw @a {"rawtext":[{"text":"B03 不对：盔甲架：头盔"}]}
+    /execute positioned ~5 ~ ~3 if entity @e[type=armor_stand,name="展示 1",rym=89,ry=91,r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~4 ~ ~3 unless entity @e[type=armor_stand,name="展示 1",rym=89,ry=91,r=30] run tellraw @a {"rawtext":[{"text":"B04 不对：盔甲架：偏航 90"}]}
+    /execute positioned ~3 ~ ~3 if entity @e[type=armor_stand,name=twin,tag=ta,tag=!tb,r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~2 ~ ~3 unless entity @e[type=armor_stand,name=twin,tag=ta,tag=!tb,r=30] run tellraw @a {"rawtext":[{"text":"B05 不对：两个重叠的盔甲架：甲的标签"}]}
+    /execute positioned ~1 ~ ~3 if entity @e[type=armor_stand,name=twin,tag=tb,tag=!ta,r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~ ~ ~3 unless entity @e[type=armor_stand,name=twin,tag=tb,tag=!ta,r=30] run tellraw @a {"rawtext":[{"text":"B06 不对：两个重叠的盔甲架：乙的标签"}]}
+    /execute positioned ~-1 ~ ~3 if entity @e[type=armor_stand,tag=noname,r=30] run scoreboard players add ok vp_n 1
+    /execute positioned ~-2 ~ ~3 unless entity @e[type=armor_stand,tag=noname,r=30] run tellraw @a {"rawtext":[{"text":"B07 不对：没有名字的盔甲架"}]}
+    /execute if entity @e[tag=mcsim_tmp] run tellraw @a {"rawtext":[{"text":"B08 不对：还有临时标签 mcsim_tmp"}]}
+    /execute if entity @e[tag=mcsim_old] run tellraw @a {"rawtext":[{"text":"B08 不对：还有临时标签 mcsim_old"}]}
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B 组：7 项里符合 "},{"score":{"name":"ok","objective":"vp_n"}},{"text":" 项"}]}
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：清理 ----------
+block(type=stone_button, pos=(0, 2, 17), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 17), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /execute positioned ~-2 ~-1 ~-17 run kill @e[type=armor_stand,dx=35,dy=5,dz=20]
+    /scoreboard objectives remove vp_n
+    /fill ~-3 ~ ~-13 ~30 ~ ~-10 air
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

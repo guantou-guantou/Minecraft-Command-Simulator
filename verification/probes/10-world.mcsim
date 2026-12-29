@@ -1,0 +1,373 @@
+# 游戏内核对 · 探测包 10：时间、天气、游戏规则、回执
+#
+# 可以粘贴到任何地方（只用相对坐标）。运行和填写方法见同名 .md 文件。
+# 从北往南 5 个按钮：A 游戏规则默认值、B 时间、C 天气、D 回执、清理。
+# A 组不修改任何规则，要第一个按；B、C 组会改世界的时间和天气，D 组会清掉最近玩家的出生点和效果。
+
+region(from=(-16, -64, -16), to=(66, 319, 57))
+fill(type=stone, from=(-1, 0, -1), to=(36, 0, 27))
+player = ent(type=player, pos=(-0.5, 1, 0.5), name=玩家)
+
+# ---------- 按钮 1：A 组：游戏规则默认值（只在没改过规则的新世界里有意义） ----------
+block(type=stone_button, pos=(0, 2, 2), states=["facing_direction"=1])
+chain rules(pos=(0, 1, 2), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /say ==== A 组开始，等到「结束」再按下一个 ====
+    /tellraw @a {"rawtext":[{"text":"A00 下面每条规则一行，少了的就是这个版本没有的规则"}]}
+    /gamerule commandblockoutput
+    /gamerule dodaylightcycle
+    /gamerule doentitydrops
+    /gamerule dofiretick
+    /gamerule recipesunlock
+    /gamerule dolimitedcrafting
+    /gamerule domobloot
+    /gamerule domobspawning
+    /gamerule dotiledrops
+    /gamerule doweathercycle
+    /gamerule drowningdamage
+    /gamerule falldamage
+    /gamerule firedamage
+    /gamerule keepinventory
+    /gamerule mobgriefing
+    /gamerule pvp
+    /gamerule showcoordinates
+    /gamerule showdaysplayed
+    /gamerule naturalregeneration
+    /gamerule tntexplodes
+    /gamerule sendcommandfeedback
+    /gamerule doinsomnia
+    /gamerule commandblocksenabled
+    /gamerule doimmediaterespawn
+    /gamerule showdeathmessages
+    /gamerule showtags
+    /gamerule freezedamage
+    /gamerule respawnblocksexplode
+    /gamerule showbordereffect
+    /gamerule showrecipemessages
+    /gamerule projectilescanbreakblocks
+    /gamerule tntexplosiondropdecay
+    /gamerule maxcommandchainlength
+    cb(facing=north)
+    /gamerule randomtickspeed
+    cb(facing=west)
+    /gamerule functioncommandlimit
+    /gamerule spawnradius
+    /gamerule playerssleepingpercentage
+    /say ==== A 组结束 ====
+
+# ---------- 按钮 2：B 组：时间 ----------
+block(type=stone_button, pos=(0, 2, 8), states=["facing_direction"=1])
+chain clock(pos=(0, 1, 8), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== B 组开始，等到「结束」再按下一个 ====
+    /gamerule dodaylightcycle true
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"B00 原来的时间（想改回去就记下）"}]}
+    /time query daytime
+    /time query day
+    /tellraw @a {"rawtext":[{"text":"B01 time set day"}]}
+    /time set day
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B01 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B02 time set noon"}]}
+    /time set noon
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B02 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B03 time set sunset"}]}
+    /time set sunset
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B03 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B04 time set night"}]}
+    /time set night
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B04 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B05 time set midnight"}]}
+    /time set midnight
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B05 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B06 time set sunrise"}]}
+    /time set sunrise
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B06 成功"}]}
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B07 先加 48000，再 time set 1000：天数会不会归零"}]}
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /time add 48000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B07 成功"}]}
+    /time query day
+    /time set 1000
+    /time query day
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B08 14000 时 time set day：会不会跳到第二天"}]}
+    /time set 14000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B08 成功"}]}
+    /time query day
+    /time set day
+    /time query day
+    /tellraw @a {"rawtext":[{"text":"B09 time set 30000（超过一天）"}]}
+    /time set 30000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B09 成功"}]}
+    /time query day
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B10 time add -1000"}]}
+    /time add -1000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B10 成功"}]}
+    /time query day
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B11 time add 100 会不会改变 gametime"}]}
+    /time query gametime
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B11 成功"}]}
+    /time add 100
+    /time query gametime
+    /tellraw @a {"rawtext":[{"text":"B12 13000 时 daylock true"}]}
+    /time set 13000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B12 成功"}]}
+    /daylock true
+    /time query daytime
+    /gamerule dodaylightcycle
+    /tellraw @a {"rawtext":[{"text":"B13 过 40 刻，时间有没有走"}]}
+    cb(delay=40)
+    /time query daytime
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"B14 daylock false，再过 40 刻"}]}
+    cb(facing=east)
+    /daylock false
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B14 成功"}]}
+    /time query daytime
+    /gamerule dodaylightcycle
+    cb(delay=40)
+    /time query daytime
+    /tellraw @a {"rawtext":[{"text":"B15 13000 时 alwaysday true"}]}
+    /time set 13000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B15 成功"}]}
+    /alwaysday true
+    /time query daytime
+    /alwaysday false
+    /tellraw @a {"rawtext":[{"text":"B16 13000 时 daylock 不写参数"}]}
+    /time set 13000
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"B16 成功"}]}
+    /daylock
+    /time query daytime
+    /gamerule dodaylightcycle
+    /gamerule commandblockoutput false
+    /daylock false
+    /gamerule dodaylightcycle true
+    /time set day
+    /gamerule commandblockoutput true
+    /say ==== B 组结束 ====
+
+# ---------- 按钮 3：C 组：天气 ----------
+block(type=stone_button, pos=(0, 2, 13), states=["facing_direction"=1])
+chain weather(pos=(0, 1, 13), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== C 组开始，等到「结束」再按下一个 ====
+    /gamerule doweathercycle true
+    /weather clear
+    /gamerule commandblockoutput true
+    cb(delay=20)
+    /tellraw @a {"rawtext":[{"text":"C01 weather rain 100：刚下、第 10、90、110、150 刻"}]}
+    /weather rain 100
+    /weather query
+    cb(delay=10)
+    /weather query
+    cb(delay=80)
+    /weather query
+    cb(delay=20)
+    /weather query
+    cb(delay=40)
+    /weather query
+    /tellraw @a {"rawtext":[{"text":"C02 weather rain 5：刚下、第 20、90、110 刻"}]}
+    /weather clear
+    /weather rain 5
+    /weather query
+    cb(delay=20)
+    /weather query
+    cb(delay=70)
+    /weather query
+    cb(delay=20)
+    /weather query
+    /tellraw @a {"rawtext":[{"text":"C03 weather thunder 40：第 10、60 刻"}]}
+    /weather clear
+    /weather thunder 40
+    cb(delay=10)
+    /weather query
+    cb(delay=50)
+    /weather query
+    /tellraw @a {"rawtext":[{"text":"C04 weather clear 40：第 10、60 刻"}]}
+    /weather rain
+    /weather clear 40
+    cb(delay=10)
+    /weather query
+    cb(delay=50)
+    /weather query
+    /tellraw @a {"rawtext":[{"text":"C05 weather rain 不写时间：第 60 刻"}]}
+    /weather rain
+    cb(delay=60)
+    /weather query
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"C06 在主世界下雨时，execute in nether 查询"}]}
+    cb(facing=west)
+    /execute in nether run weather query
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"C07 weather rain 0"}]}
+    /weather rain 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"C07 成功"}]}
+    /gamerule commandblockoutput false
+    /weather clear
+    /gamerule commandblockoutput true
+    /say ==== C 组结束 ====
+
+# ---------- 按钮 4：D 组：回执的文字 ----------
+block(type=stone_button, pos=(0, 2, 19), states=["facing_direction"=1])
+chain texts(pos=(0, 1, 19), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /scoreboard objectives remove vp_n
+    /scoreboard objectives add vp_n dummy
+    /say ==== D 组开始，等到「结束」再按下一个 ====
+    /gamerule commandblockoutput true
+    /tellraw @a {"rawtext":[{"text":"D01 难度，写名字"}]}
+    /difficulty normal
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D01 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D02 难度，写数字"}]}
+    /difficulty 2
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D02 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D03 出生点，不写坐标"}]}
+    /spawnpoint @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D03 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D04 出生点，写坐标"}]}
+    /spawnpoint @p ~ ~1 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D04 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D05 清除出生点"}]}
+    /clearspawnpoint @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D05 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D06 effect 给予"}]}
+    /effect @p speed 1 0
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D06 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D07 effect 清除"}]}
+    /effect @p clear
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D07 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D08 没有效果时再清除"}]}
+    /effect @p clear
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D08 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D09 给 0 点经验"}]}
+    /xp 0 @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D09 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D10 给 0 级经验"}]}
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=north)
+    /execute if block ~ ~ ~ air run say 0
+    cb(facing=west)
+    /xp 0L @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D10 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D11 播放声音"}]}
+    /playsound random.orb @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D11 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D12 停止声音"}]}
+    /stopsound @p
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D12 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D13 粒子"}]}
+    /particle minecraft:heart_particle ~ ~2 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D13 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D14 title 清除"}]}
+    /title @p clear
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D14 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D15 titleraw"}]}
+    /titleraw @p actionbar {"rawtext":[{"text":"vp"}]}
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D15 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D16 添加常加载区域"}]}
+    /tickingarea add ~ ~ ~ ~ ~ ~ vp10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D16 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D17 列出常加载区域"}]}
+    /tickingarea list
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D17 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D18 移除常加载区域"}]}
+    /tickingarea remove vp10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D18 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D19 检测方块，符合"}]}
+    /testforblock ~ ~-1 ~ stone
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D19 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D20 比较区域，相同"}]}
+    /testforblocks ~ ~-1 ~ ~1 ~-1 ~ ~ ~-1 ~
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D20 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D21 在线玩家列表"}]}
+    /list
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D21 成功"}]}
+    cb(facing=north)
+    /tellraw @a {"rawtext":[{"text":"D22 查询输入权限"}]}
+    cb(facing=east)
+    /inputpermission query @p jump
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D22 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D23 停止镜头抖动"}]}
+    /camerashake stop
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D23 成功"}]}
+    /tellraw @a {"rawtext":[{"text":"D24 播放动画"}]}
+    /playanimation @p animation.player.sleeping none 0 "1" vp10
+    cb(conditional=true)
+    /tellraw @a {"rawtext":[{"text":"D24 成功"}]}
+    /gamerule commandblockoutput true
+    /say ==== D 组结束 ====
+
+# ---------- 按钮 5：清理 ----------
+block(type=stone_button, pos=(0, 2, 23), states=["facing_direction"=1])
+chain cleanup(pos=(0, 1, 23), facing=east):
+    cb(mode=imp, power=needs_redstone)
+    /gamerule commandblockoutput true
+    /gamerule commandblockoutput false
+    /weather clear
+    /gamerule dodaylightcycle true
+    /gamerule doweathercycle true
+    /tickingarea remove vp10
+    /scoreboard objectives remove vp_n
+    /gamerule commandblockoutput true
+    /say ==== 已清理 ====

@@ -19,6 +19,19 @@ export interface TokenProblem {
   message: string;
 }
 
+/** Names the grammar takes as any word but the game refuses (probe pack 11, D17 and D26; 11b, C01). */
+function diagnoseNames(words: string[]): TokenProblem | null {
+  const at = words[0] === 'execute' ? words.indexOf('run') + 1 : 0;
+  const name = words[at]?.replace(/^\//, '');
+  if (name === 'loot') {
+    const i = words.indexOf('loot', at + 1) + 1;
+    if (i && words[i]?.includes('/') && !words[i].startsWith('"')) return { index: i, message: `Unexpected "/" in ${words[i]}; put the loot table in quotes: "${words[i]}"` };
+  }
+  if (name === 'summon' && /^(minecraft:)?villager_v2$/.test(words[at + 1])) return { index: at + 1, message: `Unexpected "${words[at + 1]}"; write villager` };
+  if (name === 'locate' && words[at + 1] === 'biome' && !words[at + 2].includes(':')) return { index: at + 2, message: `Unexpected "${words[at + 2]}"; write minecraft:${words[at + 2]}` };
+  return null;
+}
+
 /** The first word of a command (without the slash) that does not fit the grammar, or null when it fits. */
 export function diagnoseWords(words: string[]): TokenProblem | null {
   if (!words.length) return { index: 0, message: 'Empty command' };
@@ -27,7 +40,7 @@ export function diagnoseWords(words: string[]): TokenProblem | null {
     return { index: 0, message: `Unknown command /${words[0]}` };
   }
   const full = matchCommand(words);
-  if (full.state === 'ok') return null;
+  if (full.state === 'ok') return diagnoseNames(words);
   if (full.state === 'incomplete') return { index: words.length - 1, message: `Incomplete command: expected ${describe(full.expected)} after "${words[words.length - 1]}"` };
   for (let k = 1; k <= words.length; k++) {
     if (matchCommand(words.slice(0, k)).state !== 'error') continue;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from './I18n.tsx';
 import { Icon } from './Icon.tsx';
 import { Logo } from './docview/Logo.tsx';
-import { docName, isUnsaved, type Doc } from './docs.ts';
+import { docName, isDirty, type Doc } from './docs.ts';
 
 interface Props {
   docs: Doc[];
@@ -80,7 +80,7 @@ export function TabBar({ docs, welcome, activeId, onSelect, onClose, onNew, onHo
       >
         {!doc && <Logo size={17} />}
         <span className="tabname">{name}</span>
-        {doc && isUnsaved(doc) && <span className="dot" title={t('tab.unsaved')}>●</span>}
+        {doc && isDirty(doc) && <span className="dot" title={t('tab.unsaved')}>●</span>}
         <button
           className="tabclose"
           title={t('tab.close')}

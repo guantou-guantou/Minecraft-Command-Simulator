@@ -107,7 +107,7 @@ test('gamerule: query, set, validation, feedback switch', () => {
   assert.equal(run(s, '/gamerule randomtickspeed x'), false);
   assert.equal(run(s, '/gamerule randomtickspeed -1'), false);
   assert.equal(run(s, '/gamerule nonsense'), false);
-  assert.equal(run(s, '/gamerule'), false);
+  assert.equal(run(s, '/gamerule'), true);
   assert.equal(run(s, '/gamerule pvp true extra'), false);
   const before = chats(s, 'system').length;
   run(s, '/gamerule sendcommandfeedback false');

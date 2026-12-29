@@ -8,17 +8,19 @@ const O: [number, number, number] = [0, 0, 0];
 const make = (src = 'a = ent(type=player, position=(1, 65, 2), name=alice)\nent(type=player, position=(5, 65, 5), name=bob)') => new Simulation(parse(src));
 const chats = (s: Simulation) => s.events.flatMap((e) => (e.type === 'chat' ? [e.text] : []));
 
-test('time set keeps the current day; add and query work on the same clock', () => {
+test('time set: a name moves on to its next occurrence, a number is the total tick count; add and query work on the same clock', () => {
   const s = make();
   assert.equal(s.runCommand('/time set night', null, O), true);
   assert.equal(s.world.time, 13000);
   s.world.time = 2 * 24000 + 500;
   assert.equal(s.runCommand('/time set noon', null, O), true);
   assert.equal(s.world.time, 2 * 24000 + 6000);
+  assert.equal(s.runCommand('/time set day', null, O), true);
+  assert.equal(s.world.time, 3 * 24000 + 1000);
   assert.equal(s.runCommand('/time set 30000', null, O), true);
-  assert.equal(s.world.time, 2 * 24000 + 6000);
+  assert.equal(s.world.time, 30000);
   assert.equal(s.runCommand('/time add 24000', null, O), true);
-  assert.equal(s.world.time, 3 * 24000 + 6000);
+  assert.equal(s.world.time, 54000);
   assert.equal(s.runCommand('/time add -999999', null, O), true);
   assert.equal(s.world.time, 0);
   s.world.time = 2 * 24000 + 100;
@@ -38,13 +40,13 @@ test('the clock runs with the ticks and stops when the daylight cycle is locked'
   assert.equal(s.runCommand('/daylock true', null, O), true);
   assert.equal(s.world.gamerules.dodaylightcycle, false);
   s.advance(50);
-  assert.deepEqual([s.world.time, s.world.gameTime], [100, 150]);
+  assert.deepEqual([s.world.time, s.world.gameTime], [6000, 150]);
   assert.equal(s.runCommand('/daylock false', null, O), true);
   s.advance(10);
-  assert.equal(s.world.time, 110);
+  assert.equal(s.world.time, 6010);
   assert.equal(s.runCommand('/gamerule dodaylightcycle false', null, O), true);
   s.advance(10);
-  assert.equal(s.world.time, 110);
+  assert.equal(s.world.time, 6010);
   assert.equal(s.runCommand('/daylock maybe', null, O), false);
   assert.equal(clockText(0), '06:00');
   assert.equal(clockText(6000), '12:00');
@@ -59,17 +61,17 @@ test('weather: set, timed expiry, query; difficulty names, letters and numbers',
   s.advance(19);
   assert.equal(s.world.weather, 'rain');
   s.advance(1);
-  assert.equal(s.world.weather, 'clear');
+  assert.equal(s.world.weather, 'thunder');
   s.runCommand('/weather thunder', null, O);
   s.advance(5000);
   assert.equal(s.world.weather, 'thunder');
   s.runCommand('/weather query', null, O);
-  assert.equal(chats(s).at(-1), 'Weather is thunder');
+  assert.equal(chats(s).at(-1), 'Weather state is: thunder');
   s.runCommand('/weather rain 5', null, O);
   s.runCommand('/weather clear', null, O);
   s.advance(10);
   assert.equal(s.world.weather, 'clear');
-  for (const bad of ['/weather', '/weather snow', '/weather rain 0', '/weather rain x', '/weather rain 5 5', '/weather query x']) assert.equal(s.runCommand(bad, null, O), false, bad);
+  for (const bad of ['/weather', '/weather snow', '/weather rain -1', '/weather rain x', '/weather rain 5 5', '/weather query x']) assert.equal(s.runCommand(bad, null, O), false, bad);
   for (const [c, d] of [['hard', 'hard'], ['0', 'peaceful'], ['e', 'easy'], ['2', 'normal'], ['p', 'peaceful']]) {
     assert.equal(s.runCommand(`/difficulty ${c}`, null, O), true, c);
     assert.equal(s.world.difficulty, d);

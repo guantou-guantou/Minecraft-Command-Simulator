@@ -299,7 +299,7 @@ test('enchant, gamemode, xp, inputpermission, kick and list act on players', () 
   assert.equal(run('/inputpermission set @a fly enabled'), false);
   assert.equal(run('/list'), true);
   const chat = s.events.flatMap((e) => (e.type === 'chat' ? [e.text] : []));
-  assert.ok(chat.some((t) => t === 'There are 2 players online: alice, bob'));
+  assert.ok(chat.some((t) => t === 'There are 2/4 players online:') && chat.includes('alice, bob'));
   assert.equal(run('/kick @a[name=bob] being rude'), true);
   assert.equal(s.world.entities.some((e) => e.name === 'bob'), false);
   assert.ok(s.events.some((e) => e.type === 'chat' && e.text === 'Kicked bob from the game: being rude'));
