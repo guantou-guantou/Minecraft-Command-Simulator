@@ -1,5 +1,5 @@
 import { toGl } from '../resources/mat4.ts';
-import { sortFarToNear, type Batch } from './mesh.ts';
+import { orderBlended, type Batch } from './mesh.ts';
 import { eyeOf, viewProjection, type Orbit } from './camera.ts';
 
 const TRI_VS = `#version 300 es
@@ -55,6 +55,12 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
   return p;
 }
 
+/**
+ * How sorted see-through faces reach the GPU. true: all runs of a frame one after another in two buffers that stay. false: two new
+ * buffers for every run in every frame, as up to 0.13.0. The picture is the same; false is the way back should a driver dislike the other.
+ */
+export const SHARED_BLEND = true;
+
 /** A small WebGL2 renderer: textured triangles (nearest filtering, alpha cut-out, flat light) and coloured lines. */
 export class GlView {
   gl: WebGL2RenderingContext;
@@ -64,10 +70,15 @@ export class GlView {
   buf2: WebGLBuffer;
   /** The vertex buffers of the batches drawn so far: a batch that is kept between frames (a chunk of the scene) is uploaded once. */
   private gpu = new Map<Batch, { pos: WebGLBuffer; uv: WebGLBuffer; count: number }>();
+  /** See SHARED_BLEND. May change between two frames. */
+  sharedBlend: boolean;
+  /** The sorted see-through faces of one frame, and the arrays they are collected in. Made when there are any for the first time. */
+  private blend: { pos: WebGLBuffer; uv: WebGLBuffer; positions: Float32Array; uvs: Float32Array } | null = null;
   textures = new Map<string, WebGLTexture>();
   missing: WebGLTexture;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, options: { sharedBlend?: boolean } = {}) {
+    this.sharedBlend = options.sharedBlend ?? SHARED_BLEND;
     const gl = canvas.getContext('webgl2', { antialias: true });
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
@@ -135,6 +146,35 @@ export class GlView {
     return g;
   }
 
+  /** Writes all runs into the shared buffers, in their order, and points the attributes at them. Everything is written anew in every frame. */
+  private uploadRuns(runs: Batch[]): void {
+    const gl = this.gl;
+    const vertices = runs.reduce((n, b) => n + b.positions.length / 3, 0);
+    if (!vertices) return;
+    const s = (this.blend ??= { pos: gl.createBuffer()!, uv: gl.createBuffer()!, positions: new Float32Array(0), uvs: new Float32Array(0) });
+    if (s.positions.length < vertices * 3) {
+      // Room for half as much again. The limit of the sorting keeps both together under 3 MB.
+      const room = Math.ceil(vertices * 1.5);
+      s.positions = new Float32Array(room * 3);
+      s.uvs = new Float32Array(room * 2);
+    }
+    let first = 0;
+    for (const b of runs) {
+      s.positions.set(b.positions, first * 3);
+      s.uvs.set(b.uvs, first * 2);
+      const end = first + b.positions.length / 3;
+      // Do not expose UVs from the previous frame if a run is incomplete.
+      if (b.uvs.length < (end - first) * 2) s.uvs.fill(0, first * 2 + b.uvs.length, end * 2);
+      first = end;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, s.pos);
+    gl.bufferData(gl.ARRAY_BUFFER, s.positions, gl.STREAM_DRAW, 0, vertices * 3);
+    gl.bindBuffer(gl.ARRAY_BUFFER, s.uv);
+    gl.bufferData(gl.ARRAY_BUFFER, s.uvs, gl.STREAM_DRAW, 0, vertices * 2);
+    this.bind(this.tri, 'aPos', s.pos, 3);
+    this.bind(this.tri, 'aUv', s.uv, 2);
+  }
+
   /** `tanHalf` is tan(fov / 2) of the vertical field of view (the default is 45 degrees). */
   draw(camera: Orbit, batches: Iterable<Batch>, lines: Lines, background: [number, number, number] = [0.08, 0.08, 0.08], tanHalf = Math.tan(Math.PI / 8)): void {
     const gl = this.gl;
@@ -169,10 +209,21 @@ export class GlView {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
       const todo = all.filter((b) => (b.overlay ? 2 : b.alpha !== undefined && b.alpha < 1 ? 1 : 0) === pass);
-      for (const b of pass === 1 ? sortFarToNear(todo, eyeOf(camera)) : todo) {
+      const order = pass === 1 ? orderBlended(todo, eyeOf(camera)) : { sorted: false, batches: todo };
+      // Only sorted runs are new in every frame; all other batches are kept, and so are their own buffers.
+      const shared = order.sorted && this.sharedBlend;
+      if (shared) this.uploadRuns(order.batches);
+      let first = 0;
+      for (const b of order.batches) {
         const t = b.tint ?? [1, 1, 1];
         gl.uniform4f(tint, t[0], t[1], t[2], b.alpha ?? 1);
         gl.bindTexture(gl.TEXTURE_2D, this.textures.get(b.texture) ?? this.missing);
+        if (shared) {
+          const count = b.positions.length / 3;
+          gl.drawArrays(gl.TRIANGLES, first, count);
+          first += count;
+          continue;
+        }
         const g = this.buffersOf(b);
         used.add(b);
         this.bind(this.tri, 'aPos', g.pos, 3);
@@ -202,6 +253,11 @@ export class GlView {
       gl.deleteBuffer(g.uv);
     }
     this.gpu.clear();
+    if (this.blend) {
+      gl.deleteBuffer(this.blend.pos);
+      gl.deleteBuffer(this.blend.uv);
+      this.blend = null;
+    }
     gl.deleteProgram(this.tri);
     gl.deleteProgram(this.line);
   }
