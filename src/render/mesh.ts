@@ -195,13 +195,23 @@ export function boxFrame(out: Batches, lo: Vec3, hi: Vec3, texture: string, eye:
   }
 }
 
+/** Blended batches in the order in which to draw them. */
+export interface BlendOrder {
+  /**
+   * true: `batches` are runs cut out of the given ones, new objects in every call, so nothing can be kept for them between frames.
+   * false: too many triangles to sort; `batches` are the given ones, which the scene keeps between frames.
+   */
+  sorted: boolean;
+  batches: Batch[];
+}
+
 /**
  * The blended triangles of several batches in one list ordered far to near from `eye`, cut into runs that share a texture and
  * tint, so blending looks right where translucent faces overlap. With more than `max` triangles the order is left as it is.
  */
-export function sortFarToNear(batches: Batch[], eye: Vec3, max = 30000): Batch[] {
+export function orderBlended(batches: Batch[], eye: Vec3, max = 30000): BlendOrder {
   const total = batches.reduce((n, b) => n + b.positions.length / 9, 0);
-  if (total > max) return batches;
+  if (total > max) return { sorted: false, batches };
   const tris: { b: Batch; i: number; d: number }[] = [];
   for (const b of batches) {
     for (let i = 0; i < b.positions.length / 9; i++) {
@@ -225,5 +235,8 @@ export function sortFarToNear(batches: Batch[], eye: Vec3, max = 30000): Batch[]
     cur.positions.push(...t.b.positions.slice(t.i * 9, t.i * 9 + 9));
     cur.uvs.push(...t.b.uvs.slice(t.i * 6, t.i * 6 + 6));
   }
-  return out;
+  return { sorted: true, batches: out };
 }
+
+/** The batches of `orderBlended` alone. */
+export const sortFarToNear = (batches: Batch[], eye: Vec3, max?: number): Batch[] => orderBlended(batches, eye, max).batches;
